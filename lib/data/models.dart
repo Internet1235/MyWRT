@@ -1315,7 +1315,10 @@ class StaticIpResponse {
       );
 }
 
+enum WifiConfigBackend { uci, mtwifi }
+
 class WifiConfigItem {
+  final WifiConfigBackend backend;
   final String ifaceSection;
   final String deviceSection;
   final String ssid;
@@ -1334,6 +1337,7 @@ class WifiConfigItem {
   final String? liveHtmode;
 
   const WifiConfigItem({
+    this.backend = WifiConfigBackend.uci,
     required this.ifaceSection,
     required this.deviceSection,
     required this.ssid,
@@ -1353,6 +1357,8 @@ class WifiConfigItem {
   });
 
   bool get is5g => band.contains('5');
+  bool get isMtwifi => backend == WifiConfigBackend.mtwifi;
+  String get txpowerUnit => isMtwifi ? '%' : 'dBm';
 
   WifiConfigItem copyWithLive({
     String? liveIfname,
@@ -1361,6 +1367,7 @@ class WifiConfigItem {
     String? liveHtmode,
     String? band,
   }) => WifiConfigItem(
+    backend: backend,
     ifaceSection: ifaceSection,
     deviceSection: deviceSection,
     ssid: ssid,

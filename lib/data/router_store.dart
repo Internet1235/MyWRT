@@ -1882,6 +1882,7 @@ class RouterStore extends ChangeNotifier {
     final prevWifi = wifiConfigs;
     final prevIfaces = interfaces;
     final prevUpnp = upnpConfig;
+    String? wifiError;
     loadingNetwork = true;
     networkError = null;
     if (showIndicator) _pushBusy(true);
@@ -1890,7 +1891,10 @@ class RouterStore extends ChangeNotifier {
       final results = await Future.wait<Object?>([
         activeClient
             .fetchWifiConfigs(snapshot?.radios ?? const [])
-            .catchError((_) => prevWifi),
+            .catchError((Object error) {
+              wifiError = error.toString();
+              return prevWifi;
+            }),
         activeClient.fetchNetworkInterfaces().catchError((_) => prevIfaces),
         activeClient.fetchUpnpRules().catchError((_) => const <UpnpRule>[]),
         activeClient
@@ -1898,6 +1902,7 @@ class RouterStore extends ChangeNotifier {
             .catchError((_) => prevUpnp ?? const UpnpConfig()),
       ]);
       if (_disposed || gen != _sessionGen) return;
+      networkError = wifiError;
       wifiConfigs = results[0]! as List<WifiConfigItem>;
       interfaces = results[1]! as List<NetworkInterfaceDetail>;
       upnpRules = results[2]! as List<UpnpRule>;

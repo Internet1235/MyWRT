@@ -104,6 +104,7 @@ sh -c "$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/huladab
 | **路由器基础服务** | OpenWrt / ImmortalWrt，需启用 `uhttpd` 与 `rpcd`（`/ubus`） |
 | **MaoFan 插件（核心依赖）** | 需安装 `luci-app-maofan`（已适配 `1.1.0` / `1.2.0`），驱动状态采集、终端流量、NAT 探测与面板配置 |
 | **SSH（推荐配置）** | Dropbear / OpenSSH；用于内置终端以及 `rpcd` ACL 受限时的自动命令回退 |
+| **mtwifi 无线（可选）** | 兼容 `luci-app-mtwifi` 的 MTK 专有驱动，自动识别设备及多 SSID，支持开关、SSID / 密码、隐藏、信道、带宽及百分比发射功率；需路由器具备 Lua、`mtkwifi` 库和 `/sbin/mtkwifi`，并允许 `file.exec` 或配置 SSH 回退。开关与原插件一致，仅改变当前接口运行状态，不保证重启后保留 |
 | **OpenClash（可选）** | 需安装 `luci-app-openclash` 并开启外部控制面板（Mihomo / Clash API） |
 
 ---

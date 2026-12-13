@@ -9,6 +9,7 @@ import 'format_utils.dart';
 import 'json_offload.dart';
 import 'models.dart';
 import 'security_utils.dart';
+import 'ubus_mtwifi_ext.dart';
 import 'ubus_openclash_ext.dart';
 import 'ssh_service.dart';
 
@@ -123,6 +124,9 @@ class UbusClient {
     final s = (name ?? '').trim().toLowerCase();
     return s.startsWith('mld-') || s.contains('mld-phy');
   }
+
+  static bool isMtwifiWirelessDevice(String? name) =>
+      RegExp(r'^ra[ixyez]?\d+$').hasMatch(name ?? '');
 
   void adoptSession(UbusClient other) {
     _baseUrl = other._baseUrl;
@@ -1342,7 +1346,13 @@ class UbusClient {
   Future<List<WifiConfigItem>> fetchWifiConfigs(
     List<RadioSummary> liveRadios,
   ) async {
-    final uciRes = await call('uci', 'get', {'config': 'wireless'});
+    Map<String, dynamic> uciRes = const {};
+    Object? uciError;
+    try {
+      uciRes = await call('uci', 'get', {'config': 'wireless'});
+    } catch (error) {
+      uciError = error;
+    }
     Map<String, dynamic> liveStatus = const {};
     // luci-rpc.getWirelessDevices is allowed in default rpcd ACLs where
     // network.wireless.status is often restricted (status 6).
@@ -1355,6 +1365,44 @@ class UbusClient {
     }
 
     var items = parseWifiConfigs(uciRes, liveStatus, liveRadios);
+    final mtwifiDevices = <String>{};
+    for (final entry in asMap(uciRes['values']).entries) {
+      final section = asMap(entry.value);
+      if (asStr(section['.type']) != 'wifi-device') continue;
+      final type = (asStr(section['type']) ?? '').toLowerCase();
+      final vendor = (asStr(section['vendor']) ?? '').toLowerCase();
+      if (type == 'mtwifi' ||
+          type == 'mt_wifi' ||
+          RegExp(r'^mt\d').hasMatch(type) ||
+          vendor == 'ralink') {
+        mtwifiDevices.add(entry.key);
+      }
+    }
+    if (items.isEmpty ||
+        mtwifiDevices.isNotEmpty ||
+        liveRadios.any((radio) => isMtwifiWirelessDevice(radio.device))) {
+      List<WifiConfigItem>? mtwifi;
+      try {
+        mtwifi = await fetchMtwifiConfigs(liveRadios);
+      } catch (_) {
+        if (mtwifiDevices.isNotEmpty || uciError != null) rethrow;
+      }
+      if (mtwifi != null && mtwifi.isNotEmpty) {
+        final ifnames = mtwifi.map((item) => item.liveIfname).toSet();
+        items = [
+          ...mtwifi,
+          ...items.where((item) =>
+              !mtwifiDevices.contains(item.deviceSection) &&
+              !ifnames.contains(item.liveIfname)),
+        ];
+        items.sort((left, right) {
+          if (left.is5g != right.is5g) return left.is5g ? -1 : 1;
+          return left.ssid.compareTo(right.ssid);
+        });
+      } else if (uciError != null) {
+        throw uciError;
+      }
+    }
 
     // Detect Wi-Fi 7 MLO interfaces (`mld-*`) before issuing any direct ubus
     // `iwinfo` RPC that could crash `rpcd-mod-iwinfo` (MaoFan Issue #11).
@@ -1540,6 +1588,10 @@ class UbusClient {
   }
 
   Future<void> toggleWifiInterface(String ifaceSection, bool disabled) async {
+    if (ifaceSection.startsWith('mtwifi:')) {
+      await toggleMtwifiInterface(ifaceSection, disabled);
+      return;
+    }
     await call('uci', 'set', {
       'config': 'wireless',
       'section': ifaceSection,
@@ -1562,6 +1614,22 @@ class UbusClient {
     required String country,
     required String txpower,
   }) async {
+    if (ifaceSection.startsWith('mtwifi:')) {
+      await saveMtwifiConfig(
+        ifaceSection: ifaceSection,
+        deviceSection: deviceSection,
+        ssid: ssid,
+        key: key,
+        encryption: encryption,
+        disabled: disabled,
+        hidden: hidden,
+        channel: channel,
+        htmode: htmode,
+        country: country,
+        txpower: txpower,
+      );
+      return;
+    }
     final ifaceValues = <String, dynamic>{
       'ssid': ssid,
       'encryption': encryption,

@@ -12,6 +12,7 @@ import 'package:maofan_router/data/prefs_store.dart';
 import 'package:maofan_router/data/router_store.dart';
 import 'package:maofan_router/data/security_utils.dart';
 import 'package:maofan_router/data/ubus_client.dart';
+import 'package:maofan_router/data/ubus_mtwifi_ext.dart';
 import 'package:maofan_router/data/ubus_openwrt_ext.dart';
 import 'package:maofan_router/main.dart';
 import 'package:maofan_router/ui/app_icons.dart';
@@ -855,6 +856,328 @@ UbusClient _buildMockClient({
 }
 
 void main() {
+  group('mtwifi wireless compatibility', () {
+    Map<String, dynamic> fixture() => {
+      'installed': true,
+      'devices': [
+        {
+          'devname': 'MT7615.1.1',
+          'config': {
+            'WirelessMode': '9',
+            'Channel': '0',
+            'HT_BW': '1',
+            'VHT_BW': '0',
+            'CountryCode': 'CN',
+            'TxPower': '100',
+            'SSID1': 'Shared',
+            'WPAPSK1': 'secret24',
+            'AuthMode': 'WPA2PSK',
+            'EncrypType': 'AES',
+            'HideSSID': '0',
+          },
+          'vifs': [
+            {'vifname': 'ra0', 'vifidx': 1, 'state': 'up'},
+          ],
+        },
+        {
+          'devname': 'MT7615.1.2',
+          'config': {
+            'WirelessMode': '14',
+            'Channel': '149',
+            'HT_BW': '1',
+            'VHT_BW': '1',
+            'CountryCode': 'CN',
+            'TxPower': '75',
+            'SSID1': 'Shared',
+            'SSID2': 'Guest',
+            'SSID3': 'Legacy',
+            'WPAPSK1': 'secret5g',
+            'WPAPSK2': 'guestsecret',
+            'AuthMode': 'WPA2PSK;WPAPSKWPA2PSK;SHARED',
+            'EncrypType': 'AES;TKIPAES;WEP',
+            'HideSSID': '0;;1',
+          },
+          'vifs': [
+            {'vifname': 'rai0', 'vifidx': 1, 'state': 'up'},
+            {'vifname': 'rai1', 'vifidx': 2, 'state': 'up'},
+            {'vifname': 'rai2', 'vifidx': 3, 'state': 'down'},
+          ],
+        },
+      ],
+    };
+
+    UbusClient mockClient(
+      List<Map<String, dynamic>> requests, {
+      bool uciAvailable = false,
+      bool installed = true,
+      int execCode = 0,
+      Map<String, dynamic>? wirelessValues,
+      Map<String, dynamic>? mtwifiResponse,
+    }) => UbusClient(
+      postOverride: (_, body) async {
+        final request = asMap(jsonDecode(body));
+        final params = asList(request['params']);
+        final object = params[1];
+        final method = params[2];
+        final args = asMap(params[3]);
+        requests.add({'object': object, 'method': method, 'args': args});
+        Object payload = <String, dynamic>{};
+        var status = 0;
+        if (object == 'session' && method == 'login') {
+          payload = {'ubus_rpc_session': 'test-mtwifi'};
+        } else if (object == 'uci' && method == 'get') {
+          if (uciAvailable) {
+            payload = {
+              'values': wirelessValues ?? {
+                'radio0': {'.type': 'wifi-device', 'band': '5g'},
+                'default_radio0': {
+                  '.type': 'wifi-iface',
+                  'device': 'radio0',
+                  'ssid': 'Native',
+                },
+              },
+            };
+          } else {
+            status = 4;
+          }
+        } else if (object == 'file' && method == 'exec') {
+          final script = asList(args['params']).last.toString();
+          payload = {
+            'code': execCode,
+            'stdout': jsonEncode(script.contains('devices=result')
+              ? installed ? mtwifiResponse ?? fixture() : {'installed': false}
+                : {'installed': installed, 'ok': true}),
+          };
+        }
+        return jsonEncode({
+          'jsonrpc': '2.0',
+          'id': request['id'],
+          'result': [status, if (status == 0) payload],
+        });
+      },
+    );
+
+    Future<void> login(UbusClient client) => client.login(
+      baseUrl: '192.0.2.1',
+      username: 'root',
+      password: 'test',
+    );
+
+    Map<String, dynamic> inputFor(Map<String, dynamic> request) {
+      final script = asList(asMap(request['args'])['params']).last.toString();
+      final encoded = RegExp(r'local input = json.parse\("([^\"]*)"\)')
+          .firstMatch(script)!.group(1)!;
+      final bytes = RegExp(r'\\(\d{3})').allMatches(encoded)
+          .map((match) => int.parse(match.group(1)!)).toList();
+      return asMap(jsonDecode(utf8.decode(bytes)));
+    }
+
+    test('parses DBDC profiles, BSS tokens, states and live client counts', () {
+      final radios = [
+        RadioSummary.fromJson({
+          'device': 'ra0', 'ssid': 'Shared', 'band': '2.4 GHz', 'clients': 2,
+        }),
+        RadioSummary.fromJson({
+          'device': 'rai0', 'ssid': 'Shared', 'band': '5 GHz', 'clients': 7,
+        }),
+      ];
+      final items = UbusMtwifiExtensions.parseMtwifiConfigs(fixture(), radios);
+      final byIfname = {for (final item in items) item.liveIfname: item};
+      expect(items.length, 4);
+      expect(byIfname['ra0']!.band, '2.4 GHz');
+      expect(byIfname['ra0']!.channel, 'auto');
+      expect(byIfname['ra0']!.liveClients, 2);
+      expect(byIfname['rai0']!.liveClients, 7);
+      expect(byIfname['rai0']!.htmode, 'VHT80');
+      expect(byIfname['rai1']!.key, 'guestsecret');
+      expect(byIfname['rai1']!.hidden, isFalse);
+      expect(byIfname['rai1']!.encryption, 'psk-mixed+tkip+ccmp');
+      expect(byIfname['rai2']!.hidden, isTrue);
+      expect(byIfname['rai2']!.disabled, isTrue);
+      expect(byIfname['rai2']!.encryption, 'mtwifi:SHARED/WEP');
+      expect(items.every((item) => item.isMtwifi), isTrue);
+      expect(items.first.copyWithLive(liveClients: 3).txpowerUnit, '%');
+    });
+
+    test('loads mtwifi when UCI wireless does not exist', () async {
+      final requests = <Map<String, dynamic>>[];
+      final client = mockClient(requests);
+      addTearDown(client.dispose);
+      await login(client);
+      final items = await client.fetchWifiConfigs(const []);
+      expect(items.length, 4);
+      expect(items.every((item) => item.isMtwifi), isTrue);
+      expect(requests.where((request) => request['object'] == 'file').length, 1);
+    });
+
+    test('preserves leading and trailing spaces in SSIDs and keys', () {
+      final response = fixture();
+      final devices = asList(response['devices']);
+      final device = asMap(devices.first);
+      final config = asMap(device['config']);
+      config['SSID1'] = ' Shared ';
+      config['WPAPSK1'] = ' secret24 ';
+      device['config'] = config;
+      devices[0] = device;
+      final items = UbusMtwifiExtensions.parseMtwifiConfigs(response, const []);
+      final item = items.firstWhere((item) => item.liveIfname == 'ra0');
+      expect(item.ssid, ' Shared ');
+      expect(item.key, ' secret24 ');
+    });
+
+    test('merges native UCI with current and legacy mtwifi markers', () async {
+      for (final marker in [
+        {'type': 'mtwifi'},
+        {'type': 'mt_wifi'},
+        {'type': 'MT7615.1.2'},
+        {'vendor': 'ralink'},
+      ]) {
+        final requests = <Map<String, dynamic>>[];
+        final client = mockClient(requests, uciAvailable: true,
+          wirelessValues: {
+            'radio0': {'.type': 'wifi-device', 'type': 'mac80211', 'band': '5g'},
+            'default_radio0': {
+              '.type': 'wifi-iface', 'device': 'radio0', 'ssid': 'Native',
+            },
+            'mtk_radio': {'.type': 'wifi-device', ...marker},
+            'mtk_iface': {
+              '.type': 'wifi-iface', 'device': 'mtk_radio', 'ssid': 'Stale UCI',
+            },
+          },
+        );
+        addTearDown(client.dispose);
+        await login(client);
+        final items = await client.fetchWifiConfigs(const []);
+        expect(items.length, 5);
+        expect(items.where((item) => item.isMtwifi).length, 4);
+        expect(items.where((item) => !item.isMtwifi).single.ssid, 'Native');
+        expect(items.any((item) => item.ssid == 'Stale UCI'), isFalse);
+        expect(requests.where((request) => request['object'] == 'file').length, 1);
+      }
+    });
+
+    test('detects every vendor interface prefix without matching native radios', () async {
+      for (final prefix in ['ra', 'rai', 'rax', 'rae', 'ray', 'raz']) {
+        final requests = <Map<String, dynamic>>[];
+        final client = mockClient(requests, uciAvailable: true);
+        addTearDown(client.dispose);
+        await login(client);
+        final items = await client.fetchWifiConfigs([
+          RadioSummary.fromJson({'device': '${prefix}0', 'ssid': 'Shared'}),
+        ]);
+        expect(items.where((item) => item.isMtwifi).length, 4);
+        expect(requests.any((request) => request['object'] == 'file'), isTrue);
+      }
+      for (final ifname in ['phy0-ap0', 'wlan0', 'radio0', 'br-lan', 'ra0;reboot']) {
+        expect(UbusClient.isMtwifiWirelessDevice(ifname), isFalse);
+      }
+    });
+
+    test('keeps native entries when mtwifi has no devices', () async {
+      final client = mockClient([], uciAvailable: true,
+        wirelessValues: {
+          'radio0': {'.type': 'wifi-device', 'type': 'mtwifi'},
+          'default_radio0': {
+            '.type': 'wifi-iface', 'device': 'radio0', 'ssid': 'Native',
+          },
+        },
+        mtwifiResponse: {'installed': true, 'devices': <dynamic>[]},
+      );
+      addTearDown(client.dispose);
+      await login(client);
+      expect((await client.fetchWifiConfigs(const [])).single.ssid, 'Native');
+    });
+
+    test('20 MHz overrides stale VHT width and unknown ciphers are preserved', () {
+      final response = fixture();
+      final device = asMap(asList(response['devices'])[1]);
+      final config = asMap(device['config']);
+      config['HT_BW'] = '0';
+      config['VHT_BW'] = '2';
+      config['EncrypType'] = 'AES;VENDOR;WEP';
+      device['config'] = config;
+      asList(response['devices'])[1] = device;
+      final items = UbusMtwifiExtensions.parseMtwifiConfigs(response, const []);
+      expect(items.firstWhere((item) => item.liveIfname == 'rai0').htmode, 'VHT20');
+      expect(items.firstWhere((item) => item.liveIfname == 'rai1').encryption,
+          'mtwifi:WPAPSKWPA2PSK/VENDOR');
+    });
+
+    test('preserves native UCI path and reports failed mtwifi probes', () async {
+      final requests = <Map<String, dynamic>>[];
+      final native = mockClient(requests, uciAvailable: true);
+      addTearDown(native.dispose);
+      await login(native);
+      final items = await native.fetchWifiConfigs(const []);
+      expect(items.single.backend, WifiConfigBackend.uci);
+      expect(items.single.txpowerUnit, 'dBm');
+      expect(requests.any((request) => request['object'] == 'file'), isFalse);
+
+      for (final client in [
+        mockClient([], installed: false),
+        mockClient([], execCode: 1),
+      ]) {
+        addTearDown(client.dispose);
+        await login(client);
+        await expectLater(client.fetchWifiConfigs(const []),
+            throwsA(isA<UbusException>()));
+      }
+    });
+
+    test('toggle and save only execute mtwifi, with data-safe UTF-8 input', () async {
+      final requests = <Map<String, dynamic>>[];
+      final client = mockClient(requests);
+      addTearDown(client.dispose);
+      await login(client);
+      requests.clear();
+      await client.toggleWifiInterface('mtwifi:MT7615.1.2:rai1', true);
+      expect(inputFor(requests.single)['disabled'], isTrue);
+      requests.clear();
+      const ssid = '\u65e0\u7ebf\u7f51\u7edc \'\$(echo test)';
+      await client.saveWifiConfig(
+        ifaceSection: 'mtwifi:MT7615.1.2:rai1',
+        deviceSection: 'MT7615.1.2',
+        ssid: ssid,
+        key: 'testsecret',
+        encryption: 'psk2',
+        disabled: false,
+        hidden: true,
+        channel: 'auto',
+        htmode: 'VHT80',
+        country: 'CN',
+        txpower: '75',
+      );
+      expect(requests.single['object'], 'file');
+      final input = inputFor(requests.single);
+      expect(input['ssid'], ssid);
+      expect(input['ifname'], 'rai1');
+      expect(input['auth'], 'WPA2PSK');
+      expect(input['channel'], '0');
+      expect(input['width'], '80');
+      expect(input['txpower'], '75');
+    });
+
+    test('rejects profile injection and invalid targets before execution', () async {
+      final requests = <Map<String, dynamic>>[];
+      final client = mockClient(requests);
+      addTearDown(client.dispose);
+      await login(client);
+      requests.clear();
+      await expectLater(
+        client.toggleWifiInterface('mtwifi:MT7615.1.2:rai0;reboot', false),
+        throwsA(isA<UbusException>()),
+      );
+      await expectLater(client.saveWifiConfig(
+        ifaceSection: 'mtwifi:MT7615.1.2:rai1',
+        deviceSection: 'MT7615.1.2',
+        ssid: 'guest\nAuthMode=OPEN',
+        key: 'testsecret', encryption: 'psk2', disabled: false, hidden: false,
+        channel: '149', htmode: 'VHT80', country: 'CN', txpower: '75',
+      ), throwsA(isA<UbusException>()));
+      expect(requests, isEmpty);
+    });
+  });
+
   group('FormatUtils & Icons', () {
     test('formats rates, bytes, uptime, IPv4 and IP sorting', () {
       expect(FormatUtils.formatRate(512), '512 B/s');

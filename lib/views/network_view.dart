@@ -400,7 +400,7 @@ class _WifiItemCard extends StatelessWidget {
                 ),
                 if (item.txpower.isNotEmpty)
                   StatusPill(
-                    label: '${item.txpower} dBm',
+                    label: '${item.txpower} ${item.txpowerUnit}',
                     tone: StatusTone.muted,
                   ),
                 if (item.hidden)
@@ -503,7 +503,9 @@ class _WifiEditorSheetState extends State<_WifiEditorSheet> {
     _txpower = i.txpower.trim();
     _encryption = i.encryption.trim().isEmpty ? 'none' : i.encryption.trim();
     _htmode = i.htmode.trim();
-    _country = i.country.trim().isNotEmpty ? i.country.trim() : 'CN';
+    _country = i.country.trim().isNotEmpty || i.isMtwifi
+      ? i.country.trim()
+      : 'CN';
     _disabled = i.disabled;
     _hidden = i.hidden;
     unawaited(_loadCapabilities());
@@ -540,6 +542,10 @@ class _WifiEditorSheetState extends State<_WifiEditorSheet> {
   }
 
   bool get _requiresPskKey {
+    if (widget.item.isMtwifi) {
+      return const {'psk', 'psk2', 'psk-mixed', 'sae', 'sae-mixed'}
+          .contains(_encryption.split('+').first);
+    }
     for (final (code, _, needsKey) in _encryptionModes) {
       if (code == _encryption) return needsKey;
     }
@@ -554,6 +560,22 @@ class _WifiEditorSheetState extends State<_WifiEditorSheet> {
   }
 
   List<String> _supportedHtModes(WirelessRadioCapabilities caps) {
+    if (widget.item.isMtwifi) {
+      final mode = widget.item.htmode;
+      final prefix = mode.startsWith('HE')
+          ? 'HE'
+          : mode.startsWith('VHT')
+              ? 'VHT'
+              : 'HT';
+      return [
+        '${prefix}20',
+        '${prefix}40',
+        if (widget.item.is5g && prefix != 'HT') '${prefix}80',
+        if (_htmode.isNotEmpty &&
+            !['${prefix}20', '${prefix}40', '${prefix}80'].contains(_htmode))
+          _htmode,
+      ];
+    }
     final raw = caps.htmodes;
     final list = <String>[];
     if (raw.isNotEmpty) {
@@ -586,6 +608,9 @@ class _WifiEditorSheetState extends State<_WifiEditorSheet> {
   }
 
   String _txPowerSummary() {
+    if (widget.item.isMtwifi) {
+      return _txpower.isEmpty || _txpower == 'auto' ? '100 %' : '$_txpower %';
+    }
     if (_txpower.isEmpty || _txpower == 'auto') {
       final cur = _caps.currentTxPower;
       return cur != null ? '驱动默认 (当前 $cur dBm)' : '驱动默认 (自动)';
@@ -675,13 +700,17 @@ class _WifiEditorSheetState extends State<_WifiEditorSheet> {
   }
 
   void _pickEncryption() {
+    final modes = widget.item.isMtwifi
+      ? _encryptionModes.where((mode) =>
+        const {'none', 'psk', 'psk2', 'psk-mixed'}.contains(mode.$1))
+      : _encryptionModes;
     _openOptionPicker(
       title: '加密方式',
       currentValue: _encryption,
       options: [
-        for (final (code, label, _) in _encryptionModes)
+        for (final (code, label, _) in modes)
           (value: code, label: label, subtitle: code),
-        if (!_encryptionModes.any((e) => e.$1 == _encryption))
+        if (!modes.any((e) => e.$1 == _encryption))
           (value: _encryption, label: _encryption, subtitle: '当前配置'),
       ],
       onSelected: (v) => setState(() => _encryption = v),
@@ -715,6 +744,22 @@ class _WifiEditorSheetState extends State<_WifiEditorSheet> {
   }
 
   void _pickTxPower() {
+    if (widget.item.isMtwifi) {
+      _openOptionPicker(
+        title: '发射功率 (%)',
+        currentValue: _txpower.isEmpty || _txpower == 'auto' ? '100' : _txpower,
+        options: [
+          for (final value in [100, 75, 50, 25, 10, 5, 1])
+            (value: '$value', label: '$value %', subtitle: null),
+          if (_txpower.isNotEmpty &&
+              _txpower != 'auto' &&
+              !['100', '75', '50', '25', '10', '5', '1'].contains(_txpower))
+            (value: _txpower, label: '$_txpower %', subtitle: '当前配置'),
+        ],
+        onSelected: (value) => setState(() => _txpower = value),
+      );
+      return;
+    }
     final opts = <({String value, String label, String? subtitle})>[
       (value: '', label: '驱动默认 (自动)', subtitle: '按当前国家法规自动控制最大功率'),
       for (final p in _caps.txpowers)
@@ -751,7 +796,8 @@ class _WifiEditorSheetState extends State<_WifiEditorSheet> {
 
   Future<void> _save() async {
     dismissKeyboardFocus();
-    if (_ssidCtrl.text.trim().isEmpty) {
+    final ssid = widget.item.isMtwifi ? _ssidCtrl.text : _ssidCtrl.text.trim();
+    if (ssid.isEmpty) {
       showToast(context, 'SSID 不能为空', level: ui.BannerLevel.warning);
       return;
     }
@@ -762,7 +808,7 @@ class _WifiEditorSheetState extends State<_WifiEditorSheet> {
     setState(() => _saving = true);
     final res = await widget.store.updateWifi(
       item: widget.item,
-      ssid: _ssidCtrl.text.trim(),
+      ssid: ssid,
       key: _keyCtrl.text,
       encryption: _encryption,
       disabled: _disabled,
