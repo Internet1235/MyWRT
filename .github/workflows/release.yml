@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy,rustfmt
+
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+
+      - name: Generate release tag
+        id: tag
+        if: (!cancelled())
+        shell: bash
+        run: |
+          echo "release_tag=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')" >> $GITHUB_OUTPUT
+          touch release.txt
+
+      - name: Generate signing keys
+        run: |
+          cd android
+          echo ${{ secrets.SIGNING_KEY }} | base64 -d > app/sign_key.jks
+          cat > key.properties << EOF
+          storeFile=app/sign_key.jks
+          storePassword=${{ secrets.KEYSTORE_PASSWD }}
+          keyAlias=${{ secrets.KEYALIAS }}
+          keyPassword=${{ secrets.KEYALIAS_PASSWD }}
+          EOF
+
+      - name: Build Android
+        run: |
+          flutter build apk --release --target-platform android-arm64
+
+      - name: Upload a Build Artifact
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: Facetory-android
+          path: build/app/outputs/flutter-apk/*
+
+      - name: Upload firmware to release
+        uses: softprops/action-gh-release@master
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: v${{ steps.tag.outputs.release_tag }}
+          name: Release ${{ steps.tag.outputs.release_tag }}
+          body_path: release.txt
+          files: |
+            build/app/outputs/flutter-apk/*
