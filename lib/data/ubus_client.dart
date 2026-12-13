@@ -953,11 +953,21 @@ class UbusClient {
       if (!SnapshotResponse.isValidPayload(data)) {
         throw const UbusException('$maofanRequiredMessage (ubus 4)', code: 4);
       }
-      final snap = SnapshotResponse.fromJson(data);
+      var raw = data;
+      var snap = SnapshotResponse.fromJson(raw);
+      if (snap.radios.isEmpty) {
+        try {
+          final mtwifiRadios = await fetchMtwifiRadioSummaries();
+          if (mtwifiRadios.isNotEmpty) {
+            raw = {...raw, 'radios': mtwifiRadios};
+            snap = SnapshotResponse.fromJson(raw);
+          }
+        } catch (_) {}
+      }
       if (snap.radios.any((r) => isMldWirelessDevice(r.device))) {
         detectedMldWifi = true;
       }
-      return (snapshot: snap, raw: data);
+      return (snapshot: snap, raw: raw);
     } on UbusException catch (e) {
       if (isMissingObjectCode(e.code)) {
         final code = e.code ?? 4;
@@ -1096,6 +1106,12 @@ class UbusClient {
       'connections': const {'count': 0, 'max': 0},
       'update': const {'enabled': false, 'version': ''},
     };
+    if (radios.isEmpty) {
+      try {
+        final mtwifiRadios = await fetchMtwifiRadioSummaries();
+        if (mtwifiRadios.isNotEmpty) raw['radios'] = mtwifiRadios;
+      } catch (_) {}
+    }
     return (snapshot: SnapshotResponse.fromJson(raw), raw: raw);
   }
 

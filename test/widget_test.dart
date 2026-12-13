@@ -913,6 +913,9 @@ void main() {
       int execCode = 0,
       Map<String, dynamic>? wirelessValues,
       Map<String, dynamic>? mtwifiResponse,
+      Map<String, dynamic>? snapshotPayload,
+      Map<String, int>? assocCounts,
+      int assocStatus = 0,
     }) => UbusClient(
       postOverride: (_, body) async {
         final request = asMap(jsonDecode(body));
@@ -925,6 +928,8 @@ void main() {
         var status = 0;
         if (object == 'session' && method == 'login') {
           payload = {'ubus_rpc_session': 'test-mtwifi'};
+        } else if (object == 'maofan' && method == 'snapshot') {
+          payload = snapshotPayload ?? <String, dynamic>{};
         } else if (object == 'uci' && method == 'get') {
           if (uciAvailable) {
             payload = {
@@ -947,6 +952,12 @@ void main() {
             'stdout': jsonEncode(script.contains('devices=result')
               ? installed ? mtwifiResponse ?? fixture() : {'installed': false}
                 : {'installed': installed, 'ok': true}),
+          };
+        } else if (object == 'iwinfo' && method == 'assoclist') {
+          status = assocStatus;
+          final count = assocCounts?[asStr(args['device'])] ?? 0;
+          payload = {
+            'results': List.generate(count, (index) => {'mac': '00:00:00:00:00:$index'}),
           };
         }
         return jsonEncode({
@@ -1008,6 +1019,66 @@ void main() {
       expect(items.length, 4);
       expect(items.every((item) => item.isMtwifi), isTrue);
       expect(requests.where((request) => request['object'] == 'file').length, 1);
+    });
+
+    test('enriches an empty snapshot with mtwifi radios and client counts', () async {
+      final requests = <Map<String, dynamic>>[];
+      final client = mockClient(
+        requests,
+        uciAvailable: true,
+        wirelessValues: {
+          'mtk_radio': {'.type': 'wifi-device', 'type': 'mtwifi'},
+        },
+        snapshotPayload: {
+          'time': 1765018800,
+          'uptime': 86400,
+          'board': {'model': 'MTK Router'},
+          'radios': <dynamic>[],
+        },
+        assocCounts: {'ra0': 2, 'rai0': 3, 'rai1': 1},
+      );
+      addTearDown(client.dispose);
+      await login(client);
+
+      final result = await client.fetchSnapshotWithRaw();
+
+      expect(result.snapshot.radios.length, 3);
+      expect({for (final radio in result.snapshot.radios) radio.device: radio.band}, {
+        'ra0': '2.4 GHz', 'rai0': '5 GHz', 'rai1': '5 GHz',
+      });
+      expect(
+        result.snapshot.radios.fold<int>(0, (sum, radio) => sum + radio.clients),
+        6,
+      );
+      expect(result.raw['radios'], hasLength(3));
+      expect(requests.where((request) => request['object'] == 'iwinfo'), hasLength(3));
+    });
+
+    test('uses mtwifi station counts without UCI wireless or ubus iwinfo', () async {
+      final requests = <Map<String, dynamic>>[];
+      final response = fixture();
+      for (final device in asList(response['devices'])) {
+        for (final vif in asList(asMap(device)['vifs'])) {
+          vif['clients'] = const {'ra0': 2, 'rai0': 3, 'rai1': 0}[vif['vifname']];
+        }
+      }
+      final client = mockClient(
+        requests,
+        snapshotPayload: {'board': {'model': 'MTK Router'}, 'radios': []},
+        mtwifiResponse: response,
+        assocStatus: 4,
+      );
+      addTearDown(client.dispose);
+      await login(client);
+
+      final result = await client.fetchSnapshotWithRaw();
+      expect({for (final radio in result.snapshot.radios) radio.device: radio.clients}, {
+        'ra0': 2, 'rai0': 3, 'rai1': 0,
+      });
+      expect(jsonEncode(result.raw), isNot(contains('secret24')));
+      final items = await client.fetchWifiConfigs(result.snapshot.radios);
+      expect(items.singleWhere((item) => item.liveIfname == 'rai0').liveClients, 3);
+      expect(requests.where((request) => request['object'] == 'iwinfo'), isEmpty);
     });
 
     test('preserves leading and trailing spaces in SSIDs and keys', () {

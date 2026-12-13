@@ -184,6 +184,32 @@ emit({installed=true, ok=true})
     return parseMtwifiConfigs(response, liveRadios);
   }
 
+  Future<List<Map<String, dynamic>>> fetchMtwifiRadioSummaries() async {
+    final configs = await fetchMtwifiConfigs(const []);
+    if (configs == null) return const [];
+    final activeConfigs = configs.where(
+      (item) => !item.disabled && (item.liveIfname?.isNotEmpty ?? false),
+    );
+    return Future.wait(activeConfigs.map((item) async {
+      final ifname = item.liveIfname!;
+      var clients = 0;
+      try {
+        final assoc = await call('iwinfo', 'assoclist', {'device': ifname});
+        clients = asList(assoc['results']).length;
+      } catch (_) {}
+      return <String, dynamic>{
+        'device': ifname,
+        'ssid': item.ssid,
+        'band': item.band,
+        if (item.liveChannel != null || int.tryParse(item.channel) != null)
+          'channel': item.liveChannel ?? int.tryParse(item.channel),
+        'htmode': item.liveHtmode ?? item.htmode,
+        'encryption': item.encryption,
+        'clients': clients,
+      };
+    }));
+  }
+
   Map<String, dynamic> _mtwifiTarget(String ifaceSection) {
     final parts = ifaceSection.split(':');
     if (parts.length != 3 ||
