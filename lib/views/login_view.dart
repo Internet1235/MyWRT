@@ -218,8 +218,6 @@ class _LoginViewState extends State<LoginView> {
                               _FieldGroup(
                                 label: '连接协议',
                                 child: ui.SegmentedControl<bool>(
-                                  size: ui.TonalButtonSize.section,
-                                  stretches: true,
                                   value: _useHttps,
                                   segments: const [
                                     (false, 'HTTP'),
@@ -322,8 +320,6 @@ class _LoginViewState extends State<LoginView> {
                               _FieldGroup(
                                 label: 'SSH 登录方式',
                                 child: ui.SegmentedControl<SshAuthMode>(
-                                  size: ui.TonalButtonSize.section,
-                                  stretches: true,
                                   value: _sshAuthMode,
                                   segments: const [
                                     (SshAuthMode.password, '密码登录'),

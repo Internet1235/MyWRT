@@ -199,8 +199,6 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                     ],
                   ),
                   ui.SegmentedControl<String>(
-                    stretches: true,
-                    size: ui.TonalButtonSize.section,
                     value: (mode == 'global' || mode == 'direct') ? mode : 'rule',
                     onChanged: (v) async {
                       final res = await ctrl.setOutboundMode(v);

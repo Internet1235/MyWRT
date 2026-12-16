@@ -209,7 +209,7 @@ class _FlClashStartToggleButtonState extends State<FlClashStartToggleButton>
       message: widget.tooltip ?? (widget.running ? '停止服务' : '启动服务'),
       child: ui.PressRegion(
         onTap: enabled ? widget.onPressed : null,
-        onPressedChanged: (v) => setState(() => _pressed = v),
+        onPressChange: (v) => setState(() => _pressed = v),
         child: ui.ElasticPress(
           enabled: enabled,
           child: AnimatedBuilder(
@@ -223,11 +223,13 @@ class _FlClashStartToggleButtonState extends State<FlClashStartToggleButton>
                   shadow: cs.primary.withValues(alpha: 0.32),
                 ),
                 child: glass
-                    ? ui.LiquidGlass(
-                        style: ui.LiquidGlassStyle.tinted(cs, fill),
+                    ? ClipPath(
                         clipper: _MorphClipper(progress),
-                        pressed: _pressed,
-                        child: child,
+                        child: ui.LiquidGlass(
+                          style: ui.LiquidGlassStyle.tinted(cs, fill),
+                          pressed: _pressed,
+                          child: child,
+                        ),
                       )
                     : child,
               );
@@ -539,9 +541,7 @@ class _BouncySearchAppBarRowState extends State<_BouncySearchAppBarRow>
                                   Navigator.of(context).maybePop();
                                 },
                                 icon: ui.GlyphIcon(
-                                  ui.Glyphs.backFor(
-                                    ui.Theme.of(context).platform,
-                                  ),
+                                  ui.Glyphs.backFor(defaultTargetPlatform),
                                   size: 20,
                                 ),
                               ),

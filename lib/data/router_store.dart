@@ -14,9 +14,11 @@ import 'passwall_models.dart';
 import 'prefs_store.dart';
 import 'ssh_service.dart';
 import 'ubus_client.dart';
+import 'ubus_homeproxy_ext.dart';
 import 'ubus_openwrt_ext.dart';
 import 'ubus_passwall_ext.dart';
 
+export 'homeproxy_models.dart';
 export 'passwall_models.dart';
 
 typedef ActionResult = ({bool ok, String message});
@@ -163,7 +165,7 @@ class RouterStore extends ChangeNotifier {
   ClientSortMode clientSortMode = ClientSortMode.rate;
   bool clientSortAsc = false;
   String clientStatusFilter = 'online'; // online | offline | all
-  String clientAccessFilter = 'all'; // all | wifi | wired
+  String clientAccessFilter = 'all'; // all | wifi | 2.4g | 5g | 6g | wired
   String clientCategoryFilter = 'all'; // all | phone | laptop | tablet | ...
   bool clientGroupByCategory = false;
 
@@ -207,7 +209,7 @@ class RouterStore extends ChangeNotifier {
   int historyRevision = 0;
   bool _historyBootstrapped = false;
 
-  // Connections (secondary page)
+  // Connections (secondary page; MaoFan v1.3.0 supports list + flow graph)
   ConnectionsResponse? connections;
   bool loadingConnections = false;
   bool connectionsPaused = false;
@@ -215,10 +217,15 @@ class RouterStore extends ChangeNotifier {
   String connFilterProto = 'all';
   String connFilterState = 'all';
   String connFilterQuery = '';
+  String connViewMode = 'list'; // list | graph
+  String connGraphGroupBy = 'ip'; // ip | ip_port | subnet
+  String connGraphScope = 'external'; // external | all
+  String connGraphWeight = 'rate'; // rate | bytes | count
 
-  // Network (Wireless / Interfaces / UPnP)
+  // Network (Wireless / Interfaces / Physical Devices / UPnP)
   List<WifiConfigItem> wifiConfigs = const [];
   List<NetworkInterfaceDetail> interfaces = const [];
+  Map<String, NetworkDeviceStatus> deviceStatuses = const {};
   List<UpnpRule> upnpRules = const [];
   UpnpConfig? upnpConfig;
   bool loadingNetwork = false;
@@ -230,9 +237,10 @@ class RouterStore extends ChangeNotifier {
   bool loadingSystem = false;
   String? systemError;
 
-  // Apps (OpenClash, PassWall & Network Share) + Proxy Outbound IP
+  // Apps (OpenClash, PassWall, HomeProxy & Network Share) + Proxy Outbound IP
   OpenClashSummary openClash = const OpenClashSummary();
   PassWallSummary passWall = const PassWallSummary();
+  HomeProxySummary homeProxy = const HomeProxySummary();
   NetworkShareState networkShare = const NetworkShareState();
   ProxyOutboundIpInfo? proxyOutboundIp;
   bool loadingApps = false;
@@ -679,6 +687,9 @@ class RouterStore extends ChangeNotifier {
           if (m['passWall'] is Map) {
             passWall = PassWallSummary.fromJson(asMap(m['passWall']));
           }
+          if (m['homeProxy'] is Map) {
+            homeProxy = HomeProxySummary.fromJson(asMap(m['homeProxy']));
+          }
           if (m['networkShare'] is Map) {
             networkShare = NetworkShareState.fromJson(asMap(m['networkShare']));
           }
@@ -722,6 +733,7 @@ class RouterStore extends ChangeNotifier {
         jsonEncode({
           'openClash': openClash.toJson(),
           'passWall': passWall.toJson(),
+          'homeProxy': homeProxy.toJson(),
           'networkShare': networkShare.toJson(),
           if (proxyOutboundIp != null)
             'proxyOutboundIp': proxyOutboundIp!.toJson(),
@@ -1409,39 +1421,7 @@ class RouterStore extends ChangeNotifier {
       await _persistProfiles();
 
       // Clear stale runtime state from the previous router cleanly.
-      snapshot = null;
-      _clearClientItemsCache();
-      connections = null;
-      wifiConfigs = const [];
-      interfaces = const [];
-      upnpRules = const [];
-      upnpConfig = null;
-      services = const [];
-      syslog = const [];
-      openClash = const OpenClashSummary();
-      networkShare = const NetworkShareState();
-      proxyOutboundIp = null;
-      appsEverLoaded = false;
-      _lastProxyIpFetchAt = null;
-      routerPackages = const [];
-      packageMounts = const [];
-      realtimeStats = const RealtimeStatsSnapshot();
-      maofanInstalledVersion = '';
-      maofanMissing = false;
-      maofanLatestRelease = null;
-      maofanUpdateCheckError = null;
-      maofanUpdateBannerDismissed = false;
-      offloadNoticeDismissed = false;
-      _maofanAutoCheckedThisSession = false;
-      selectedWanName = null;
-      lastError = null;
-      _prevCpu = null;
-      _prevCounters = null;
-      _prevSnapshotTime = null;
-      _historyBootstrapped = false;
-      rxSeries.clear();
-      txSeries.clear();
-      historyRevision++;
+      _resetRuntimeSessionState(clearSelectedWan: true);
 
       // Immediately restore cached Home/Apps memory for the target router!
       _hydrateProfileCache(activeProfileId);
@@ -1496,16 +1476,24 @@ class RouterStore extends ChangeNotifier {
     }
     loggedIn = false;
     autoConnecting = false;
+    _resetRuntimeSessionState();
+    _bumpApp();
+  }
+
+  void _resetRuntimeSessionState({bool clearSelectedWan = false}) {
     snapshot = null;
     _clearClientItemsCache();
     connections = null;
     wifiConfigs = const [];
     interfaces = const [];
+    deviceStatuses = const {};
     upnpRules = const [];
     upnpConfig = null;
     services = const [];
     syslog = const [];
     openClash = const OpenClashSummary();
+    passWall = const PassWallSummary();
+    homeProxy = const HomeProxySummary();
     networkShare = const NetworkShareState();
     proxyOutboundIp = null;
     appsEverLoaded = false;
@@ -1520,6 +1508,7 @@ class RouterStore extends ChangeNotifier {
     maofanUpdateBannerDismissed = false;
     offloadNoticeDismissed = false;
     _maofanAutoCheckedThisSession = false;
+    if (clearSelectedWan) selectedWanName = null;
     lastError = null;
     _prevCpu = null;
     _prevCounters = null;
@@ -1528,7 +1517,6 @@ class RouterStore extends ChangeNotifier {
     rxSeries.clear();
     txSeries.clear();
     historyRevision++;
-    _bumpApp();
   }
 
   void startPolling() {
@@ -1818,11 +1806,19 @@ class RouterStore extends ChangeNotifier {
     String? proto,
     String? state,
     String? q,
+    String? viewMode,
+    String? groupBy,
+    String? scope,
+    String? weight,
   }) {
     if (ip != null) connFilterIp = ip;
     if (proto != null) connFilterProto = proto;
     if (state != null) connFilterState = state;
     if (q != null) connFilterQuery = q;
+    if (viewMode != null) connViewMode = viewMode;
+    if (groupBy != null) connGraphGroupBy = groupBy;
+    if (scope != null) connGraphScope = scope;
+    if (weight != null) connGraphWeight = weight;
     _bumpConnections();
     unawaited(refreshConnections());
   }
@@ -1838,12 +1834,17 @@ class RouterStore extends ChangeNotifier {
       _bumpConnections();
     }
     try {
+      final wantGraph = connViewMode == 'graph';
       final res = await activeClient.fetchConnections(
         ip: connFilterIp,
         proto: connFilterProto == 'all' ? '' : connFilterProto,
         state: connFilterState == 'all' ? '' : connFilterState,
         q: connFilterQuery,
         limit: 120,
+        view: wantGraph ? 'both' : 'list',
+        groupBy: wantGraph ? connGraphGroupBy : null,
+        scope: wantGraph ? connGraphScope : null,
+        weight: wantGraph ? connGraphWeight : null,
       );
       if (_disposed || gen != _sessionGen) return;
       connections = res;
@@ -1851,12 +1852,13 @@ class RouterStore extends ChangeNotifier {
       if (_disposed || gen != _sessionGen) return;
       if (UbusClient.isMissingObjectCode(e.code) &&
           (e.message.contains('maofan') || e.message.contains('MaoFan'))) {
-        stopPolling();
-        loggedIn = false;
-        loginError = e.message.contains('MaoFan')
-            ? e.message
-            : '${UbusClient.maofanRequiredMessage} (${e.code ?? 4})';
-        _bumpApp();
+        final wasMissing = maofanMissing;
+        maofanMissing = true;
+        connections = const ConnectionsResponse(
+          time: 0,
+          summary: ConnectionsSummary(),
+        );
+        if (!wasMissing) _bumpApp();
       } else {
         lastError = e.toString();
       }
@@ -1881,27 +1883,72 @@ class RouterStore extends ChangeNotifier {
     final activeClient = _client;
     final prevWifi = wifiConfigs;
     final prevIfaces = interfaces;
+    final prevDevs = deviceStatuses;
     final prevUpnp = upnpConfig;
     loadingNetwork = true;
     networkError = null;
     if (showIndicator) _pushBusy(true);
     _bumpNetwork();
     try {
+      final devs = await activeClient
+          .fetchDeviceStatuses()
+          .catchError((_) => prevDevs);
+      if (_disposed || gen != _sessionGen) return;
       final results = await Future.wait<Object?>([
         activeClient
             .fetchWifiConfigs(snapshot?.radios ?? const [])
             .catchError((_) => prevWifi),
-        activeClient.fetchNetworkInterfaces().catchError((_) => prevIfaces),
+        activeClient
+            .fetchNetworkInterfaces(deviceStatuses: devs)
+            .catchError((_) => prevIfaces),
         activeClient.fetchUpnpRules().catchError((_) => const <UpnpRule>[]),
         activeClient
             .fetchUpnpConfig()
             .catchError((_) => prevUpnp ?? const UpnpConfig()),
       ]);
       if (_disposed || gen != _sessionGen) return;
+      deviceStatuses = devs;
       wifiConfigs = results[0]! as List<WifiConfigItem>;
       interfaces = results[1]! as List<NetworkInterfaceDetail>;
       upnpRules = results[2]! as List<UpnpRule>;
       upnpConfig = results[3] as UpnpConfig?;
+    } catch (e) {
+      if (_disposed || gen != _sessionGen) return;
+      networkError = e.toString();
+    } finally {
+      if (showIndicator) _pushBusy(false);
+      if (!_disposed && gen == _sessionGen) {
+        loadingNetwork = false;
+        _bumpNetwork();
+      }
+    }
+  }
+
+  /// Lightweight refresh of only kernel device counters (`network.device status`)
+  /// and network interfaces (avoids polling Wi-Fi & UPnP on every tick).
+  Future<void> refreshInterfacesAndDevices({bool showIndicator = false}) async {
+    if (!loggedIn || autoConnecting || _disposed) return;
+    final gen = _sessionGen;
+    final activeClient = _client;
+    final prevDevs = deviceStatuses;
+    final prevIfaces = interfaces;
+    if (interfaces.isEmpty) {
+      loadingNetwork = true;
+      _bumpNetwork();
+    }
+    if (showIndicator) _pushBusy(true);
+    try {
+      final devs = await activeClient
+          .fetchDeviceStatuses()
+          .catchError((_) => prevDevs);
+      if (_disposed || gen != _sessionGen) return;
+      final ifaces = await activeClient
+          .fetchNetworkInterfaces(deviceStatuses: devs)
+          .catchError((_) => prevIfaces);
+      if (_disposed || gen != _sessionGen) return;
+      deviceStatuses = devs;
+      interfaces = ifaces;
+      networkError = null;
     } catch (e) {
       if (_disposed || gen != _sessionGen) return;
       networkError = e.toString();
@@ -1998,12 +2045,14 @@ class RouterStore extends ChangeNotifier {
           forceVersionProbe: forceVersionProbe,
         ),
         activeClient.fetchPassWallSummary(svcs, previous: passWall),
+        activeClient.fetchHomeProxySummary(svcs, previous: homeProxy),
         activeClient.fetchNetworkShareState(svcs),
       ]);
       if (_disposed || gen != _sessionGen) return;
       openClash = res[0] as OpenClashSummary;
       passWall = res[1] as PassWallSummary;
-      networkShare = res[2] as NetworkShareState;
+      homeProxy = res[2] as HomeProxySummary;
+      networkShare = res[3] as NetworkShareState;
       appsEverLoaded = true;
       unawaited(_persistAppsCache(profileId: profId));
       if (openClash.running &&
@@ -2079,7 +2128,10 @@ class RouterStore extends ChangeNotifier {
           req = await http
               .getUrl(Uri.parse(url))
               .timeout(const Duration(seconds: 3));
-          req.headers.set(HttpHeaders.userAgentHeader, 'MyWRT/1.5');
+          req.headers.set(
+            HttpHeaders.userAgentHeader,
+            'MyWRT/${PrefsStore.fallbackVersionName}',
+          );
           req.headers.set(HttpHeaders.acceptHeader, 'application/json');
           final resp = await req.close().timeout(const Duration(seconds: 4));
           if (resp.statusCode != 200) {
@@ -2132,6 +2184,14 @@ class RouterStore extends ChangeNotifier {
     return null;
   }
 
+  static String _serviceActionLabel(String action) => switch (action) {
+    'start' => '启动',
+    'stop' => '停止',
+    'restart' => '重启',
+    'reload' => '重载',
+    _ => action,
+  };
+
   Future<ActionResult> controlNetworkShare(String action) async {
     final backend = networkShare.backend;
     if (backend == NetworkShareBackend.none) {
@@ -2141,13 +2201,10 @@ class RouterStore extends ChangeNotifier {
       await client.controlService(backend.uciConfig, action);
       await Future<void>.delayed(const Duration(milliseconds: 450));
       await refreshApps();
-      final label = switch (action) {
-        'start' => '启动',
-        'stop' => '停止',
-        'restart' => '重启',
-        _ => action,
-      };
-      return (ok: true, message: '${backend.label} 网络共享已$label');
+      return (
+        ok: true,
+        message: '${backend.label} 网络共享已${_serviceActionLabel(action)}',
+      );
     } catch (e) {
       return (ok: false, message: '网络共享操作失败：$e');
     }
@@ -2225,12 +2282,7 @@ class RouterStore extends ChangeNotifier {
           }
         });
       }
-      final label = switch (action) {
-        'start' => '启动',
-        'stop' => '停止',
-        'restart' => '重启',
-        _ => action,
-      };
+      final label = _serviceActionLabel(action);
       AppLogger.instance.info('OpenClash', '服务操作成功：$action');
       return (ok: true, message: 'OpenClash 已$label');
     } catch (e) {
@@ -2249,17 +2301,34 @@ class RouterStore extends ChangeNotifier {
       if (!_disposed && gen == _sessionGen) {
         await refreshApps();
       }
-      final label = switch (action) {
-        'start' => '启动',
-        'stop' => '停止',
-        'restart' => '重启',
-        _ => action,
-      };
+      final label = _serviceActionLabel(action);
       AppLogger.instance.info('PassWall', '$labelName 服务操作成功：$action');
       return (ok: true, message: '$labelName 已$label');
     } catch (e) {
       AppLogger.instance.error('PassWall', '$labelName 服务操作失败：$action', e);
       return (ok: false, message: '$labelName 操作失败：$e');
+    }
+  }
+
+  Future<ActionResult> controlHomeProxy(String action) async {
+    final gen = _sessionGen;
+    try {
+      if (action == 'start' &&
+          homeProxy.routingMode != 'custom' &&
+          (homeProxy.mainNodeId.isEmpty || homeProxy.mainNodeId == 'nil')) {
+        return (ok: false, message: '请先进入 HomeProxy 选择一个主节点后再启动');
+      }
+      await _client.controlHomeProxyService(action);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!_disposed && gen == _sessionGen) {
+        await refreshApps();
+      }
+      final label = _serviceActionLabel(action);
+      AppLogger.instance.info('HomeProxy', '服务操作成功：$action');
+      return (ok: true, message: 'HomeProxy 已$label');
+    } catch (e) {
+      AppLogger.instance.error('HomeProxy', '服务操作失败：$action', e);
+      return (ok: false, message: 'HomeProxy 操作失败：$e');
     }
   }
 
@@ -2541,6 +2610,55 @@ class RouterStore extends ChangeNotifier {
       return (ok: false, message: res.error ?? '保存失败');
     } catch (e) {
       return (ok: false, message: e.toString());
+    }
+  }
+
+  Future<({bool ok, bool unsupported, String? jsonText, String message})>
+  exportMaofanConfig() async {
+    try {
+      final res = await _client.exportMaofanConfig();
+      if (!res.ok || res.payload == null) {
+        return (
+          ok: false,
+          unsupported: res.unsupported,
+          jsonText: null,
+          message: res.error ?? '导出配置失败',
+        );
+      }
+      const encoder = JsonEncoder.withIndent('  ');
+      return (
+        ok: true,
+        unsupported: false,
+        jsonText: encoder.convert(res.payload),
+        message: '已导出 MaoFan 配置备份',
+      );
+    } catch (e) {
+      return (
+        ok: false,
+        unsupported: false,
+        jsonText: null,
+        message: '导出配置失败：$e',
+      );
+    }
+  }
+
+  Future<ActionResult> importMaofanConfig(String payloadJson) async {
+    try {
+      final res = await _client.importMaofanConfig(payloadJson);
+      if (!res.ok) {
+        return (ok: false, message: res.error ?? '恢复配置失败');
+      }
+      await refreshSnapshot(includeHistory: false);
+      final parts = <String>[
+        if (res.updatedSettings) '面板配置',
+        if (res.importedDevices > 0) '${res.importedDevices} 台设备信息',
+      ];
+      return (
+        ok: true,
+        message: parts.isEmpty ? '配置已恢复' : '已恢复 ${parts.join('与')}',
+      );
+    } catch (e) {
+      return (ok: false, message: '恢复配置失败：$e');
     }
   }
 
@@ -3057,7 +3175,10 @@ class RouterStore extends ChangeNotifier {
           req = await http
               .getUrl(Uri.parse(url))
               .timeout(const Duration(seconds: 5));
-          req.headers.set(HttpHeaders.userAgentHeader, 'MyWRT/1.5');
+          req.headers.set(
+            HttpHeaders.userAgentHeader,
+            'MyWRT/${PrefsStore.fallbackVersionName}',
+          );
           req.headers.set(HttpHeaders.acceptHeader, 'application/json');
           final resp = await req.close().timeout(const Duration(seconds: 8));
           if (resp.statusCode != 200) {
@@ -3129,7 +3250,7 @@ class RouterStore extends ChangeNotifier {
     String? installCmd,
   }) async {
     if (activeDemoBackend != null) {
-      await startMaofanUpgrade(useMirror: useMirror, target: '1.2.1');
+      await startMaofanUpgrade(useMirror: useMirror, target: '1.3.0');
       unawaited(refreshSnapshot(includeHistory: false));
       return (ok: true, message: '测试路由器模拟 SSH 升级已启动');
     }

@@ -165,8 +165,6 @@ class _OpenClashConnectionsTabState extends State<OpenClashConnectionsTab> {
                   spacing: 10,
                   children: [
                     ui.SegmentedControl<bool>(
-                      stretches: true,
-                      size: ui.TonalButtonSize.section,
                       value: ctrl.showClosedConnections,
                       onChanged: ctrl.setShowClosedConnections,
                       segments: [

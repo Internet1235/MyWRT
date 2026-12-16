@@ -167,70 +167,11 @@ extension UbusOpenClashExtensions on UbusClient {
   /// database text (`/lib/apk/db/installed`, `/usr/lib/opkg/status`,
   /// `apk info -v`, `opkg list-installed`, or `package-manager-call` JSON).
   static String? extractOpenClashVersionFromPackageData(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return null;
-
-    // 1. JSON array output from `/usr/libexec/package-manager-call list-installed` (APK).
-    if (trimmed.startsWith('[')) {
-      try {
-        final decoded = jsonDecode(trimmed);
-        if (decoded is List) {
-          for (final item in decoded) {
-            if (item is Map) {
-              final m = asMap(item);
-              if (asStr(m['name']) == 'luci-app-openclash') {
-                final v = asStr(m['version']);
-                if (v != null) return _normalizePluginVersion(v);
-              }
-            }
-          }
-        }
-      } catch (_) {}
-    }
-
-    // 2. `/lib/apk/db/installed` stanza format (`P:luci-app-openclash` / `V:...`).
-    var inApkOpenClash = false;
-    var inOpkgOpenClash = false;
-    for (final rawLine in trimmed.split('\n')) {
-      final line = rawLine.trim();
-      if (line.isEmpty) {
-        inApkOpenClash = false;
-        inOpkgOpenClash = false;
-        continue;
-      }
-      if (line == 'P:luci-app-openclash') {
-        inApkOpenClash = true;
-        continue;
-      }
-      if (inApkOpenClash && line.startsWith('V:')) {
-        final v = line.substring(2).trim();
-        if (v.isNotEmpty) return _normalizePluginVersion(v);
-      }
-      if (line == 'Package: luci-app-openclash') {
-        inOpkgOpenClash = true;
-        continue;
-      }
-      if (inOpkgOpenClash && line.startsWith('Version:')) {
-        final v = line.substring('Version:'.length).trim();
-        if (v.isNotEmpty) return _normalizePluginVersion(v);
-      }
-      // 3. Single-line `opkg list-installed` or `apk info -v` output.
-      if (line.startsWith('luci-app-openclash')) {
-        final opkgMatch = RegExp(
-          r'^luci-app-openclash\s*-\s*([^\s]+)',
-        ).firstMatch(line);
-        if (opkgMatch != null) {
-          return _normalizePluginVersion(opkgMatch.group(1)!);
-        }
-        final apkMatch = RegExp(
-          r'^luci-app-openclash-([vV]?\d[^\s]*)',
-        ).firstMatch(line);
-        if (apkMatch != null) {
-          return _normalizePluginVersion(apkMatch.group(1)!);
-        }
-      }
-    }
-    return null;
+    final v = UbusClient.extractPackageVersionFromData(
+      raw,
+      'luci-app-openclash',
+    );
+    return v == null ? null : _normalizePluginVersion(v);
   }
 
   static String _normalizePluginVersion(String raw) {

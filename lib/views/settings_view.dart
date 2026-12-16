@@ -515,8 +515,6 @@ class AppearanceSettingsPage extends StatelessWidget {
                       glyph: AppIcons.palette,
                     ),
                     ui.SegmentedControl<String>(
-                      size: ui.TonalButtonSize.section,
-                      stretches: true,
                       value: store.themeModeKey,
                       segments: const [
                         ('system', '跟随系统'),
@@ -560,8 +558,6 @@ class AppearanceSettingsPage extends StatelessWidget {
                               .copyWith(color: cs.onSurfaceVariant),
                         ),
                         ui.SegmentedControl<String>(
-                          size: ui.TonalButtonSize.compact,
-                          stretches: true,
                           value: store.colorStyleKey,
                           segments: const [
                             ('vivid', '鲜艳'),
@@ -595,8 +591,6 @@ class AppearanceSettingsPage extends StatelessWidget {
                               .copyWith(color: cs.onSurfaceVariant),
                         ),
                         ui.SegmentedControl<String>(
-                          size: ui.TonalButtonSize.compact,
-                          stretches: true,
                           value: store.glassQualityKey,
                           segments: const [
                             ('standard', '标准'),
@@ -1634,13 +1628,14 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
   String _initialWifiQuery = 'auto';
   bool _saving = false;
 
-  // MaoFan 1.2.0 online updater state
+  // MaoFan 1.2.0 online updater & 1.3.0 config backup state
   bool _useMirror = true;
   bool _checkingUpdate = false;
   bool _startingUpgrade = false;
   bool _sshUpgrading = false;
   bool _upgradeUnsupported = false;
   bool _showUpgradeLog = false;
+  bool _backupBusy = false;
   String? _updateCheckMsg;
   MaofanUpgradeStatus? _upgradeStatus;
   Timer? _upgradePollTimer;
@@ -1901,6 +1896,129 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
     return lines.sublist(lines.length - 40).join('\n').trim();
   }
 
+  Future<void> _exportMaofanBackup() async {
+    if (_backupBusy) return;
+    dismissKeyboardFocus();
+    setState(() => _backupBusy = true);
+    File? tmp;
+    try {
+      final res = await widget.store.exportMaofanConfig();
+      if (!mounted) return;
+      if (!res.ok || res.jsonText == null) {
+        showToast(context, res.message, level: ui.BannerLevel.error);
+        return;
+      }
+      if (!widget.store.prefs.isNativeAvailable) {
+        await copyWithToast(context, 'MaoFan 配置备份 JSON', res.jsonText!);
+        return;
+      }
+      final now = DateTime.now();
+      final stamp =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+      final fileName = 'maofan-backup-$stamp.json';
+      tmp = File('${Directory.systemTemp.path}/$fileName');
+      await tmp.writeAsString(res.jsonText!);
+      final saved = await widget.store.prefs.saveFile(
+        srcPath: tmp.path,
+        fileName: fileName,
+        mimeType: 'application/json',
+      );
+      if (!mounted) return;
+      if (saved) {
+        showToast(context, '已保存 $fileName', level: ui.BannerLevel.success);
+      } else {
+        await copyWithToast(context, 'MaoFan 配置备份 JSON', res.jsonText!);
+      }
+    } finally {
+      try {
+        if (tmp != null && await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      if (mounted) setState(() => _backupBusy = false);
+    }
+  }
+
+  Future<void> _importMaofanBackup() async {
+    if (_backupBusy) return;
+    dismissKeyboardFocus();
+    String? jsonText;
+    if (widget.store.prefs.isNativeAvailable) {
+      final picked = await widget.store.prefs.pickFile(
+        mimeType: 'application/json',
+      );
+      if (picked != null && picked.path.isNotEmpty) {
+        try {
+          jsonText = await File(picked.path).readAsString();
+        } catch (e) {
+          if (mounted) {
+            showToast(context, '读取备份文件失败：$e', level: ui.BannerLevel.error);
+          }
+          return;
+        }
+      }
+    }
+    if (!mounted) return;
+    if (jsonText == null) {
+      final ctrl = TextEditingController();
+      final pasted = await ui.showFloatingDialog<bool>(
+        context: context,
+        child: ui.AlertDialog(
+          title: '粘贴备份 JSON',
+          hasFields: true,
+          actions: [
+            ui.TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            ui.TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('下一步'),
+            ),
+          ],
+          child: ui.TextField(
+            controller: ctrl,
+            maxLines: 6,
+            decoration: const ui.InputDecoration(
+              hintText: '{"schema":"maofan-backup-v1",...}',
+            ),
+          ),
+        ),
+      );
+      jsonText = pasted == true ? ctrl.text.trim() : null;
+      ctrl.dispose();
+    }
+    if (!mounted || jsonText == null || jsonText.isEmpty) return;
+
+    final confirmed = await showConfirmDialog(
+      context,
+      title: '确认恢复 MaoFan 配置',
+      message: '将覆盖面板配置并合并/更新备份中的自定义设备名称、图标与接入方式，确定继续吗？',
+      confirmLabel: '确认恢复',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _backupBusy = true);
+    try {
+      final res = await widget.store.importMaofanConfig(jsonText);
+      if (!mounted) return;
+      showActionToast(context, res);
+      if (res.ok) {
+        final next = widget.store.snapshot?.settings;
+        if (next != null) {
+          setState(() {
+            _wanCtrl.text = next.wan;
+            _brandCtrl.text = next.brandTitle;
+            _navLayout = next.navLayout;
+            _tempLayout = next.tempLayout;
+            _wallpaperMode = next.wallpaperMode;
+            _updateCheck = next.updateCheck;
+          });
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _backupBusy = false);
+    }
+  }
+
   Future<void> _save() async {
     dismissKeyboardFocus();
     setState(() => _saving = true);
@@ -2003,8 +2121,6 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
             const SizedBox(height: 14),
             const SheetFieldLabel('Web 导航布局'),
             ui.SegmentedControl<String>(
-              size: ui.TonalButtonSize.compact,
-              stretches: true,
               value: _navLayout,
               segments: const [('side', '侧边栏'), ('top', '顶部栏')],
               onChanged: (v) => setState(() => _navLayout = v),
@@ -2012,8 +2128,6 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
             const SizedBox(height: 14),
             const SheetFieldLabel('温度布局'),
             ui.SegmentedControl<String>(
-              size: ui.TonalButtonSize.compact,
-              stretches: true,
               value: _tempLayout,
               segments: const [('grid', '网格'), ('stack', '堆叠')],
               onChanged: (v) => setState(() => _tempLayout = v),
@@ -2021,8 +2135,6 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
             const SizedBox(height: 14),
             const SheetFieldLabel('Web 登录壁纸'),
             ui.SegmentedControl<String>(
-              size: ui.TonalButtonSize.compact,
-              stretches: true,
               value: const {'bing', 'local', 'gradient'}.contains(_wallpaperMode)
                   ? _wallpaperMode
                   : 'bing',
@@ -2036,8 +2148,6 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
             const SizedBox(height: 14),
             const SheetFieldLabel('无线状态查询方式 (Wi-Fi 7 兼容)'),
             ui.SegmentedControl<String>(
-              size: ui.TonalButtonSize.compact,
-              stretches: true,
               value: _wifiQuery,
               segments: const [
                 ('auto', '自动识别'),
@@ -2358,6 +2468,41 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                     ),
                   ),
                 const SizedBox(height: 8),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // ---- MaoFan 1.3.0 Config Backup & Restore ----
+            SheetSectionCard(
+              title: '配置备份与恢复 (v1.3.0+)',
+              children: [
+                const SizedBox(height: 4),
+                Text(
+                  '导出或恢复 MaoFan 面板设置以及全部自定义设备名称、图标与接入方式（JSON 格式，便于刷机或换机迁移）。',
+                  style: ui.AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: 12),
+                BentoTwoColumn(
+                  left: ui.TonalButton(
+                    label: _backupBusy ? '处理中…' : '导出备份',
+                    glyph: AppIcons.download,
+                    size: ui.TonalButtonSize.section,
+                    onPressed: _backupBusy
+                        ? null
+                        : () => unawaited(_exportMaofanBackup()),
+                  ),
+                  right: ui.TonalButton(
+                    label: _backupBusy ? '处理中…' : '恢复备份',
+                    glyph: AppIcons.backupCloud,
+                    size: ui.TonalButtonSize.section,
+                    onPressed: _backupBusy
+                        ? null
+                        : () => unawaited(_importMaofanBackup()),
+                  ),
+                ),
+                const SizedBox(height: 6),
               ],
             ),
 

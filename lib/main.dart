@@ -8,7 +8,6 @@ import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
 import 'data/app_logger.dart';
-import 'data/format_utils.dart';
 import 'data/models.dart';
 import 'data/router_store.dart';
 import 'ui/app_icons.dart';
@@ -129,10 +128,7 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
     _lightTheme = ui.ThemeData(colorScheme: lightScheme);
     // Keep bottom sheets cleanly elevated above dark / pureBlack surfaces
     // matching FlClash's visual separation.
-    _darkTheme = ui.ThemeData(
-      colorScheme: darkScheme,
-      elevatedColorScheme: baseDarkScheme.elevated,
-    );
+    _darkTheme = ui.ThemeData(colorScheme: darkScheme);
   }
 
   @override
@@ -512,95 +508,7 @@ class _RouterShellState extends State<RouterShell> {
 
   List<ui.PopupMenuItem> _clientsMenuItems() {
     final store = widget.store;
-    return [
-      ui.PopupMenuItem(
-        label: '排序方式',
-        glyph: ui.Glyphs.sort,
-        subItems: [
-          for (final mode in ClientSortMode.values)
-            ui.PopupMenuItem(
-              label: '按${mode.label}',
-              checked: store.clientSortMode == mode,
-              onPressed: () => store.setClientSort(mode),
-            ),
-        ],
-      ),
-      ui.PopupMenuItem(
-        label: '排序方向',
-        glyph: AppIcons.connections,
-        subItems: [
-          ui.PopupMenuItem(
-            label: '降序（高到低）',
-            checked: !store.clientSortAsc,
-            onPressed: () => store.setClientSortAsc(false),
-          ),
-          ui.PopupMenuItem(
-            label: '升序（低到高）',
-            checked: store.clientSortAsc,
-            onPressed: () => store.setClientSortAsc(true),
-          ),
-        ],
-      ),
-      ui.PopupMenuItem(
-        label: '在线状态',
-        glyph: AppIcons.devices,
-        section: const ui.PopupMenuSection(),
-        subItems: [
-          for (final s in const [
-            ('online', '在线设备'),
-            ('offline', '离线设备'),
-            ('all', '全部设备'),
-          ])
-            ui.PopupMenuItem(
-              label: s.$2,
-              checked: store.clientStatusFilter == s.$1,
-              onPressed: () => store.setClientStatusFilter(s.$1),
-            ),
-        ],
-      ),
-      ui.PopupMenuItem(
-        label: '按种类分组显示',
-        glyph: AppIcons.grid,
-        section: const ui.PopupMenuSection(),
-        checked: store.clientGroupByCategory,
-        onPressed: () =>
-            store.setClientGroupByCategory(!store.clientGroupByCategory),
-      ),
-      ui.PopupMenuItem(
-        label: '设备种类',
-        glyph: AppIcons.devices,
-        subItems: [
-          ui.PopupMenuItem(
-            label: '全部种类',
-            checked: store.clientCategoryFilter == 'all',
-            onPressed: () => store.setClientCategoryFilter('all'),
-          ),
-          for (final c in FormatUtils.deviceIconChoices)
-            if (c.$1 != 'auto')
-              ui.PopupMenuItem(
-                label: c.$2,
-                checked: store.clientCategoryFilter == c.$1,
-                onPressed: () => store.setClientCategoryFilter(c.$1),
-              ),
-        ],
-      ),
-      ui.PopupMenuItem(
-        label: '接入方式',
-        glyph: AppIcons.wifi,
-        subItems: [
-          for (final a in const [
-            ('all', '全部接入'),
-            ('wifi', '无线 Wi-Fi'),
-            ('wired', '有线 LAN'),
-          ])
-            ui.PopupMenuItem(
-              label: a.$2,
-              checked: store.clientAccessFilter == a.$1,
-              onPressed: () => store.setClientAccessFilter(a.$1),
-            ),
-        ],
-      ),
-    ];
+    return buildClientFilterMenuItems(store, includeStatusAndDirection: true);
   }
 
   List<ui.PopupMenuItem> _appsMenuItems(BuildContext context) {

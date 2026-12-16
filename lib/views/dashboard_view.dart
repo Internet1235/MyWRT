@@ -20,6 +20,7 @@ import 'clients_view.dart';
 import 'connections_view.dart';
 import 'network_view.dart';
 import 'openclash/flclash_components.dart';
+import 'ports_page.dart';
 import 'realtime_stats_page.dart';
 import 'settings_view.dart';
 
@@ -62,8 +63,7 @@ class DashboardView extends StatefulWidget {
 class _DashboardViewState extends State<DashboardView> {
   _TrafficMode _trafficMode = _TrafficMode.live;
   bool _redialing = false;
-  bool _openClashBusy = false;
-  bool _passWallBusy = false;
+  final Set<String> _busyProxyKeys = {};
   late TabVisibilityListenable _viewListenable;
 
   TabVisibilityListenable _createListenable() => TabVisibilityListenable(
@@ -85,7 +85,8 @@ class _DashboardViewState extends State<DashboardView> {
       final store = widget.store;
       final wantsProxyCard =
           store.dashboardCards.contains(DashboardCardId.openclash) ||
-          store.dashboardCards.contains(DashboardCardId.passwall);
+          store.dashboardCards.contains(DashboardCardId.passwall) ||
+          store.dashboardCards.contains(DashboardCardId.homeproxy);
       if (wantsProxyCard) {
         if (!store.appsEverLoaded && !store.loadingApps) {
           unawaited(store.refreshApps());
@@ -116,23 +117,21 @@ class _DashboardViewState extends State<DashboardView> {
     super.dispose();
   }
 
-  Future<void> _controlHomeOpenClash(String action) async {
-    if (_openClashBusy) return;
-    setState(() => _openClashBusy = true);
-    final res = await widget.store.controlOpenClash(action);
-    if (mounted) {
-      setState(() => _openClashBusy = false);
-      showActionToast(context, res);
-    }
-  }
-
-  Future<void> _controlHomePassWall(String action) async {
-    if (_passWallBusy) return;
-    setState(() => _passWallBusy = true);
-    final res = await widget.store.controlPassWall(action);
-    if (mounted) {
-      setState(() => _passWallBusy = false);
-      showActionToast(context, res);
+  Future<void> _runProxyAction(
+    String key,
+    Future<ActionResult> Function() task,
+  ) async {
+    if (_busyProxyKeys.contains(key)) return;
+    setState(() => _busyProxyKeys.add(key));
+    try {
+      final res = await task();
+      if (mounted) showActionToast(context, res);
+    } finally {
+      if (mounted) {
+        setState(() => _busyProxyKeys.remove(key));
+      } else {
+        _busyProxyKeys.remove(key);
+      }
     }
   }
 
@@ -152,11 +151,8 @@ class _DashboardViewState extends State<DashboardView> {
     }
   }
 
-  void _openHardwarePortsSheet() {
-    ui.showSheet<void>(
-      context: context,
-      builder: (_) => _HardwarePortsSheet(store: widget.store),
-    );
+  void _openHardwareInfoSheet() {
+    unawaited(showHardwareInfoSheet(context, widget.store));
   }
 
   Widget _buildCardById(
@@ -179,7 +175,7 @@ class _DashboardViewState extends State<DashboardView> {
       DashboardCardId.hero => DashboardCard(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         fill: cs.primary,
-        onPressed: _openHardwarePortsSheet,
+        onPressed: _openHardwareInfoSheet,
         child: Row(
           children: [
             Container(
@@ -524,164 +520,103 @@ class _DashboardViewState extends State<DashboardView> {
         listenable: store.appsRevision,
         builder: (context, _) => _buildPassWallMiniCard(context, store),
       ),
+      DashboardCardId.homeproxy => ListenableBuilder(
+        listenable: store.appsRevision,
+        builder: (context, _) => _buildHomeProxyMiniCard(context, store),
+      ),
     };
   }
 
   Widget _buildPortsCard(BuildContext context, SnapshotResponse snap) {
     final cs = context.colorScheme;
     final allPorts = [...snap.ports, ...snap.usbPorts];
-    return DashboardCard(
-      padding: const EdgeInsets.all(18),
-      onPressed: _openHardwarePortsSheet,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          CardSectionTitle(
-            title: '网口与加速',
-            glyph: AppIcons.ethernet,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 6,
+    final cong = FormatUtils.describeCongestion(snap.features.congestion);
+    return ui.OpenContainer<void>(
+      transition: ui.OpenContainerTransition.zoom,
+      closedShape: ui.AppShape.all(DashboardCorner.card),
+      closedBuilder: (context, open) => DashboardCard(
+        padding: const EdgeInsets.all(18),
+        onPressed: open,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            CardSectionTitle(
+              title: '网口与加速',
+              glyph: AppIcons.ethernet,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  StatusPill(
+                    label:
+                        '${snap.ports.where((p) => p.up).length}/${snap.ports.length} 连通',
+                    tone: StatusTone.success,
+                    compact: true,
+                  ),
+                  ui.GlyphIcon(
+                    ui.Glyphs.chevronForward,
+                    size: 15,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+            if (allPorts.isNotEmpty)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  const gap = 8.0;
+                  final cols = constraints.maxWidth >= 320 ? 3 : 2;
+                  final tileW =
+                      (constraints.maxWidth - gap * (cols - 1)) / cols;
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (final p in allPorts)
+                        SizedBox(width: tileW, child: PortStatusTile(port: p)),
+                    ],
+                  );
+                },
+              ),
+            Row(
+              spacing: 8,
               children: [
-                StatusPill(
-                  label:
-                      '${snap.ports.where((p) => p.up).length}/${snap.ports.length} 连通',
-                  tone: StatusTone.success,
-                  compact: true,
+                Expanded(
+                  child: _AccelMiniTile(
+                    label: '流量加速',
+                    value: snap.features.offload.enabled
+                        ? snap.features.offload.label
+                        : '未开启',
+                    tone: snap.features.offload.enabled
+                        ? (snap.features.offload.mode == 'hw'
+                              ? StatusTone.success
+                              : StatusTone.info)
+                        : StatusTone.muted,
+                  ),
                 ),
-                ui.GlyphIcon(
-                  ui.Glyphs.chevronForward,
-                  size: 15,
-                  color: cs.onSurfaceVariant,
+                Expanded(
+                  child: _AccelMiniTile(
+                    label: '拥塞控制',
+                    value: cong.label,
+                    tone: toneFromKey(cong.tone),
+                  ),
+                ),
+                Expanded(
+                  child: _AccelMiniTile(
+                    label: 'FullCone',
+                    value: snap.features.fullcone.enabled ? '已开启' : '未开启',
+                    tone: snap.features.fullcone.enabled
+                        ? StatusTone.success
+                        : StatusTone.muted,
+                  ),
                 ),
               ],
             ),
-          ),
-          if (allPorts.isNotEmpty)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                const gap = 8.0;
-                final cols = constraints.maxWidth >= 320 ? 3 : 2;
-                final tileW =
-                    (constraints.maxWidth - gap * (cols - 1)) / cols;
-                return Wrap(
-                  spacing: gap,
-                  runSpacing: gap,
-                  children: [
-                    for (final p in allPorts)
-                      SizedBox(
-                        width: tileW,
-                        child: DashboardBlock(
-                          radius: 15,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 9,
-                          ),
-                          fill: p.up
-                              ? (p.isWan
-                                    ? cs.primaryContainer
-                                    : cs.successContainer)
-                              : ui.SurfaceLevel.block.colorOf(cs),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            spacing: 4,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  ui.GlyphIcon(
-                                    p.isUsb ? AppIcons.usb : AppIcons.ethernet,
-                                    size: 15,
-                                    color: p.up
-                                        ? (p.isWan
-                                              ? cs.onPrimaryContainer
-                                              : cs.onSuccessContainer)
-                                        : cs.onSurfaceVariant,
-                                  ),
-                                  Container(
-                                    width: 6.5,
-                                    height: 6.5,
-                                    decoration: BoxDecoration(
-                                      color: p.up
-                                          ? (p.isWan
-                                                ? cs.primary
-                                                : cs.success)
-                                          : cs.outlineVariant,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Text(
-                                p.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: ui.AppTextStyle.footnote
-                                    .of(context, emphasized: true)
-                                    .copyWith(
-                                      color: p.up
-                                          ? (p.isWan
-                                                ? cs.onPrimaryContainer
-                                                : cs.onSuccessContainer)
-                                          : cs.onSurface,
-                                    ),
-                              ),
-                              Text(
-                                p.up ? FormatUtils.formatPortSpeed(p) : '未插线',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: ui.AppTextStyle.caption2
-                                    .of(context)
-                                    .toTabular
-                                    .copyWith(
-                                      color: p.up
-                                          ? (p.isWan
-                                                ? cs.onPrimaryContainer
-                                                : cs.onSuccessContainer)
-                                          : cs.onSurfaceVariant,
-                                    ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          Row(
-            spacing: 8,
-            children: [
-              Expanded(
-                child: _AccelMiniTile(
-                  label: '流量加速',
-                  value: snap.features.offload.enabled
-                      ? snap.features.offload.label
-                      : '未开启',
-                  active: snap.features.offload.enabled,
-                ),
-              ),
-              Expanded(
-                child: _AccelMiniTile(
-                  label: '拥塞控制',
-                  value: (snap.features.congestion.mode ?? 'CUBIC')
-                      .toUpperCase(),
-                  active: snap.features.congestion.enabled,
-                ),
-              ),
-              Expanded(
-                child: _AccelMiniTile(
-                  label: 'FullCone',
-                  value: snap.features.fullcone.enabled ? '已开启' : '未开启',
-                  active: snap.features.fullcone.enabled,
-                ),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
+      openBuilder: (_, _) => PortsPage(store: widget.store),
     );
   }
 
@@ -785,13 +720,16 @@ class _DashboardViewState extends State<DashboardView> {
                 if (oc.installed)
                   FlClashStartToggleButton(
                     running: oc.running,
-                    busy: _openClashBusy,
+                    busy: _busyProxyKeys.contains('openclash'),
                     size: 68,
                     tooltip: oc.running ? '停止 OpenClash' : '启动 OpenClash',
-                    onPressed: _openClashBusy
+                    onPressed: _busyProxyKeys.contains('openclash')
                         ? null
-                        : () => _controlHomeOpenClash(
-                            oc.running ? 'stop' : 'start',
+                        : () => _runProxyAction(
+                            'openclash',
+                            () => store.controlOpenClash(
+                              oc.running ? 'stop' : 'start',
+                            ),
                           ),
                   ),
               ],
@@ -901,12 +839,17 @@ class _DashboardViewState extends State<DashboardView> {
                 children: [
                   Expanded(
                     child: ui.TonalButton(
-                      label: _openClashBusy ? '处理中…' : '重启内核',
+                      label: _busyProxyKeys.contains('openclash')
+                          ? '处理中…'
+                          : '重启内核',
                       glyph: AppIcons.reset,
                       size: ui.TonalButtonSize.section,
-                      onPressed: _openClashBusy
+                      onPressed: _busyProxyKeys.contains('openclash')
                           ? null
-                          : () => _controlHomeOpenClash('restart'),
+                          : () => _runProxyAction(
+                              'openclash',
+                              () => store.controlOpenClash('restart'),
+                            ),
                     ),
                   ),
                   Expanded(
@@ -925,196 +868,51 @@ class _DashboardViewState extends State<DashboardView> {
   }
 
   Widget _buildPassWallMiniCard(BuildContext context, RouterStore store) {
-    final cs = context.colorScheme;
     final pw = store.passWall;
     final cleanVer = (pw.version ?? '').trim().replaceFirst(RegExp(r'^v'), '');
-
-    return ui.OpenContainer<void>(
-      transition: ui.OpenContainerTransition.zoom,
-      closedShape: ui.AppShape.all(DashboardCorner.card),
-      closedBuilder: (context, open) => FlClashHeroDecorationCard(
-        running: pw.running,
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 14,
-          children: [
-            Row(
-              spacing: 12,
-              children: [
-                Expanded(
-                  child: ui.PressRegion(
-                    onTap: pw.installed ? open : null,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 8,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            const PassWallBrandIcon(size: 24, radius: 7),
-                            Text(
-                              pw.displayName,
-                              style: ui.AppTextStyle.headline.of(context),
-                            ),
-                            StatusPill(
-                              label: !pw.installed
-                                  ? '未安装'
-                                  : (pw.running ? '运行中' : '已停止'),
-                              tone: !pw.installed
-                                  ? StatusTone.muted
-                                  : (pw.running
-                                        ? StatusTone.success
-                                        : StatusTone.muted),
-                              showDot: pw.installed,
-                              compact: true,
-                            ),
-                          ],
-                        ),
-                        if (pw.installed)
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              StatusPill(
-                                label: '模式 ${pw.modeLabel}',
-                                tone: StatusTone.info,
-                                compact: true,
-                              ),
-                              if (pw.nodeCount > 0)
-                                StatusPill(
-                                  label: '节点 ${pw.nodeCount}',
-                                  tone: StatusTone.muted,
-                                  compact: true,
-                                )
-                              else if (cleanVer.isNotEmpty)
-                                StatusPill(
-                                  label: '插件 $cleanVer',
-                                  tone: StatusTone.muted,
-                                  compact: true,
-                                ),
-                            ],
-                          )
-                        else
-                          Text(
-                            '当前路由器未检测到 PassWall 插件',
-                            style: ui.AppTextStyle.caption1
-                                .of(context)
-                                .copyWith(color: cs.onSurfaceVariant),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (pw.installed)
-                  FlClashStartToggleButton(
-                    running: pw.running,
-                    busy: _passWallBusy,
-                    size: 68,
-                    tooltip: pw.running
-                        ? '停止 ${pw.displayName}'
-                        : '启动 ${pw.displayName}',
-                    onPressed: _passWallBusy
-                        ? null
-                        : () => _controlHomePassWall(
-                            pw.running ? 'stop' : 'start',
-                          ),
-                  ),
-              ],
-            ),
-            if (pw.installed)
-              DashboardBlock(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                onPressed: open,
-                child: Row(
-                  spacing: 10,
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: ShapeDecoration(
-                        color: pw.running
-                            ? cs.primary.withValues(alpha: 0.14)
-                            : ui.SurfaceLevel.inset.colorOf(cs),
-                        shape: ui.AppShape.all(13),
-                      ),
-                      alignment: Alignment.center,
-                      child: ui.GlyphIcon(
-                        AppIcons.globe,
-                        size: 18,
-                        color: pw.running ? cs.primary : cs.onSurfaceVariant,
-                      ),
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 2,
-                        children: [
-                          Text(
-                            !pw.running
-                                ? '代理服务未运行'
-                                : (pw.tcpNodeLabel.isNotEmpty
-                                      ? pw.tcpNodeLabel
-                                      : '未选择 TCP 主节点'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: ui.AppTextStyle.subheadline.of(
-                              context,
-                              emphasized: true,
-                            ),
-                          ),
-                          Text(
-                            !pw.running
-                                ? '点击右侧按钮即可启动服务'
-                                : 'TCP 主节点 · ${pw.modeLabel}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: ui.AppTextStyle.caption2
-                                .of(context)
-                                .copyWith(color: cs.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    ),
-                    ui.GlyphIcon(
-                      ui.Glyphs.chevronForward,
-                      size: 15,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-              ),
-            if (pw.installed)
-              Row(
-                spacing: 8,
-                children: [
-                  Expanded(
-                    child: ui.TonalButton(
-                      label: _passWallBusy ? '处理中…' : '重启服务',
-                      glyph: AppIcons.reset,
-                      size: ui.TonalButtonSize.section,
-                      onPressed: _passWallBusy
-                          ? null
-                          : () => _controlHomePassWall('restart'),
-                    ),
-                  ),
-                  Expanded(
-                    child: ui.FilledButton(
-                      onPressed: open,
-                      child: const Text('控制面板'),
-                    ),
-                  ),
-                ],
-              ),
-          ],
-        ),
-      ),
+    return _NodeProxyMiniCard(
+      icon: const PassWallBrandIcon(size: 24, radius: 7),
+      title: pw.displayName,
+      notInstalledHint: '当前路由器未检测到 PassWall 插件',
+      installed: pw.installed,
+      running: pw.running,
+      busy: _busyProxyKeys.contains('passwall'),
+      primaryPill: '模式 ${pw.modeLabel}',
+      secondaryPill: pw.nodeCount > 0
+          ? '节点 ${pw.nodeCount}'
+          : (cleanVer.isNotEmpty ? '插件 $cleanVer' : null),
+      nodeTitle: pw.tcpNodeLabel.isNotEmpty ? pw.tcpNodeLabel : '未选择 TCP 主节点',
+      nodeSubtitle: 'TCP 主节点 · ${pw.modeLabel}',
+      onControl: (a) =>
+          _runProxyAction('passwall', () => store.controlPassWall(a)),
       openBuilder: (_, _) => PassWallPage(store: store),
+    );
+  }
+
+  Widget _buildHomeProxyMiniCard(BuildContext context, RouterStore store) {
+    final hp = store.homeProxy;
+    final cleanCore = (hp.coreVersion ?? '').trim().replaceFirst(
+      RegExp(r'^v'),
+      '',
+    );
+    return _NodeProxyMiniCard(
+      icon: const HomeProxyBrandIcon(size: 24, radius: 7),
+      title: 'HomeProxy',
+      notInstalledHint: '当前路由器未检测到 HomeProxy 插件',
+      installed: hp.installed,
+      running: hp.running,
+      busy: _busyProxyKeys.contains('homeproxy'),
+      primaryPill: cleanCore.isNotEmpty
+          ? 'sing-box $cleanCore'
+          : '模式 ${hp.routingModeLabel}',
+      secondaryPill: hp.nodeCount > 0
+          ? '节点 ${hp.nodeCount}'
+          : hp.proxyModeLabel,
+      nodeTitle: hp.mainNodeLabel.isNotEmpty ? hp.mainNodeLabel : '未选择主节点',
+      nodeSubtitle: '${hp.routingModeLabel} · ${hp.proxyModeLabel}',
+      onControl: (a) =>
+          _runProxyAction('homeproxy', () => store.controlHomeProxy(a)),
+      openBuilder: (_, _) => HomeProxyPage(store: store),
     );
   }
 
@@ -1507,7 +1305,6 @@ class _DashboardViewState extends State<DashboardView> {
             children: [
               Text('网络流量', style: ui.AppTextStyle.headline.of(context)),
               ui.SegmentedControl<_TrafficMode>(
-                size: ui.TonalButtonSize.compact,
                 value: _trafficMode,
                 segments: const [
                   (_TrafficMode.live, '实时'),
@@ -1891,22 +1688,24 @@ class _AccelMiniTile extends StatelessWidget {
   const _AccelMiniTile({
     required this.label,
     required this.value,
-    required this.active,
+    required this.tone,
   });
 
   final String label;
   final String value;
-  final bool active;
+  final StatusTone tone;
 
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
+    final muted = tone == StatusTone.muted;
+    final palette = statusPalette(context, tone);
     return DashboardBlock(
       radius: 14,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-      fill: active
-          ? cs.primaryContainer.withValues(alpha: 0.42)
-          : ui.SurfaceLevel.block.colorOf(cs),
+      fill: muted
+          ? ui.SurfaceLevel.block.colorOf(cs)
+          : palette.bg.withValues(alpha: 0.62),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 3,
@@ -1925,7 +1724,7 @@ class _AccelMiniTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: ui.AppTextStyle.footnote
                 .of(context, emphasized: true)
-                .copyWith(color: active ? cs.primary : cs.onSurface),
+                .copyWith(color: muted ? cs.onSurface : palette.dot),
           ),
         ],
       ),
@@ -2051,6 +1850,7 @@ class _EditableBentoBoardState extends State<_EditableBentoBoard>
     DashboardCardId.systemLoad => 186,
     DashboardCardId.openclash => 214,
     DashboardCardId.passwall => 206,
+    DashboardCardId.homeproxy => 206,
     _ => 124,
   };
 
@@ -2348,6 +2148,7 @@ class _AddDashboardCardSheet extends StatelessWidget {
     DashboardCardId.ports => AppIcons.ethernet,
     DashboardCardId.openclash => AppIcons.openclash,
     DashboardCardId.passwall => AppIcons.globe,
+    DashboardCardId.homeproxy => AppIcons.homeProxy,
   };
 
   @override
@@ -2478,6 +2279,10 @@ class _AddCardOptionTile extends StatelessWidget {
                     size: 24,
                     radius: 7,
                   ),
+                  DashboardCardId.homeproxy => const HomeProxyBrandIcon(
+                    size: 24,
+                    radius: 7,
+                  ),
                   _ => ui.GlyphIcon(
                     glyph,
                     size: 18,
@@ -2524,264 +2329,208 @@ class _AddCardOptionTile extends StatelessWidget {
   }
 }
 
-/// FlClash Screenshot-1 floating bottom sheet showing detailed hardware specs,
-/// acceleration flags, thermal sensors, and physical Ethernet/USB ports.
-class _HardwarePortsSheet extends StatelessWidget {
-  const _HardwarePortsSheet({required this.store});
+/// Shared FlClash-style Home mini card for node-based proxy apps (PassWall & HomeProxy).
+class _NodeProxyMiniCard extends StatelessWidget {
+  const _NodeProxyMiniCard({
+    required this.icon,
+    required this.title,
+    required this.notInstalledHint,
+    required this.installed,
+    required this.running,
+    required this.busy,
+    required this.primaryPill,
+    required this.secondaryPill,
+    required this.nodeTitle,
+    required this.nodeSubtitle,
+    required this.onControl,
+    required this.openBuilder,
+  });
 
-  final RouterStore store;
+  final Widget icon;
+  final String title;
+  final String notInstalledHint;
+  final bool installed;
+  final bool running;
+  final bool busy;
+  final String primaryPill;
+  final String? secondaryPill;
+  final String nodeTitle;
+  final String nodeSubtitle;
+  final ValueChanged<String> onControl;
+  final Widget Function(BuildContext, VoidCallback) openBuilder;
 
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
-    return ListenableBuilder(
-      listenable: store.snapshotRevision,
-      builder: (context, _) {
-        final snap = store.snapshot;
-        if (snap == null) return const SizedBox.shrink();
-        final allPorts = [...snap.ports, ...snap.usbPorts];
-        final cpuTemp = snap.temperatures.cpu;
-        return FlClashSheetScaffold(
-          title: snap.board.model,
-          loading: store.busyNotifier,
-          accentAction: ui.ElasticPress(
-            child: ui.PressSurface(
-              fill: cs.destructive,
-              shape: ui.AppShape.full,
-              onPressed: () async {
-                final confirmed = await showConfirmDialog(
-                  context,
-                  title: '确认重启路由器',
-                  message: '路由器将断开所有设备连接并重新启动，确定现在重启吗？',
-                  confirmLabel: '确认重启',
-                  destructive: true,
-                );
-                if (!confirmed || !context.mounted) return;
-                final res = await store.rebootRouter();
-                if (context.mounted) showActionToast(context, res);
-              },
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 5,
-                  children: [
-                    ui.GlyphIcon(
-                      AppIcons.power,
-                      size: 16,
-                      color: Color(0xFFFFFFFF),
+    return ui.OpenContainer<void>(
+      transition: ui.OpenContainerTransition.zoom,
+      closedShape: ui.AppShape.all(DashboardCorner.card),
+      closedBuilder: (context, open) => FlClashHeroDecorationCard(
+        running: running,
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: [
+            Row(
+              spacing: 12,
+              children: [
+                Expanded(
+                  child: ui.PressRegion(
+                    onTap: installed ? open : null,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            icon,
+                            Text(
+                              title,
+                              style: ui.AppTextStyle.headline.of(context),
+                            ),
+                            StatusPill(
+                              label: !installed
+                                  ? '未安装'
+                                  : (running ? '运行中' : '已停止'),
+                              tone: !installed
+                                  ? StatusTone.muted
+                                  : (running
+                                        ? StatusTone.success
+                                        : StatusTone.muted),
+                              showDot: installed,
+                              compact: true,
+                            ),
+                          ],
+                        ),
+                        if (installed)
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              StatusPill(
+                                label: primaryPill,
+                                tone: StatusTone.info,
+                                compact: true,
+                              ),
+                              if (secondaryPill != null &&
+                                  secondaryPill!.isNotEmpty)
+                                StatusPill(
+                                  label: secondaryPill!,
+                                  tone: StatusTone.muted,
+                                  compact: true,
+                                ),
+                            ],
+                          )
+                        else
+                          Text(
+                            notInstalledHint,
+                            style: ui.AppTextStyle.caption1
+                                .of(context)
+                                .copyWith(color: cs.onSurfaceVariant),
+                          ),
+                      ],
                     ),
-                    Text(
-                      '重启',
-                      style: TextStyle(
-                        color: Color(0xFFFFFFFF),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (installed)
+                  FlClashStartToggleButton(
+                    running: running,
+                    busy: busy,
+                    size: 68,
+                    tooltip: running ? '停止 $title' : '启动 $title',
+                    onPressed: busy
+                        ? null
+                        : () => onControl(running ? 'stop' : 'start'),
+                  ),
+              ],
+            ),
+            if (installed)
+              DashboardBlock(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                onPressed: open,
+                child: Row(
+                  spacing: 10,
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: ShapeDecoration(
+                        color: running
+                            ? cs.primary.withValues(alpha: 0.14)
+                            : ui.SurfaceLevel.inset.colorOf(cs),
+                        shape: ui.AppShape.all(13),
                       ),
+                      alignment: Alignment.center,
+                      child: ui.GlyphIcon(
+                        AppIcons.globe,
+                        size: 18,
+                        color: running ? cs.primary : cs.onSurfaceVariant,
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 2,
+                        children: [
+                          Text(
+                            running ? nodeTitle : '代理服务未运行',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ui.AppTextStyle.subheadline.of(
+                              context,
+                              emphasized: true,
+                            ),
+                          ),
+                          Text(
+                            running ? nodeSubtitle : '点击右侧按钮即可启动服务',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ui.AppTextStyle.caption2
+                                .of(context)
+                                .copyWith(color: cs.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ui.GlyphIcon(
+                      ui.Glyphs.chevronForward,
+                      size: 15,
+                      color: cs.onSurfaceVariant,
                     ),
                   ],
                 ),
               ),
-            ),
-          ),
-          children: [
-            // 2x2 Bento summary matching FlClash Screenshot 1
-            BentoTwoColumn(
-              gap: 10,
-              left: SheetStatTile(
-                value: snap.cpuCores != null ? '${snap.cpuCores} 核' : '--',
-                label: snap.cpuFreqMhz != null
-                    ? '${snap.cpuFreqMhz} MHz'
-                    : '处理器',
-              ),
-              right: SheetStatTile(
-                value: cpuTemp != null ? '${cpuTemp.toStringAsFixed(1)}°C' : '--',
-                label: 'CPU 温度',
-                valueColor: cpuTemp != null && cpuTemp >= 75
-                    ? cs.warning
-                    : null,
-              ),
-            ),
-            const SizedBox(height: 10),
-            BentoTwoColumn(
-              gap: 10,
-              left: SheetStatTile(
-                value: '${snap.memory.percent.toStringAsFixed(0)}%',
-                label:
-                    '内存 ${FormatUtils.formatBytes(snap.memory.used)} / ${FormatUtils.formatBytes(snap.memory.total)}',
-              ),
-              right: SheetStatTile(
-                value: '${snap.ports.where((p) => p.up).length}/${snap.ports.length}',
-                label: '网口连通',
-                valueColor: cs.success,
-              ),
-            ),
-            const SizedBox(height: 16),
-            SheetSectionCard(
-              title: '系统与加速',
-              children: [
-                KeyValueRow(
-                  label: '固件版本',
-                  value: snap.board.release,
-                ),
-                const ui.Divider(height: 1),
-                KeyValueRow(
-                  label: '运行时长',
-                  value: FormatUtils.formatUptime(snap.uptime),
-                ),
-                if (snap.storage != null) ...[
-                  const ui.Divider(height: 1),
-                  KeyValueRow(
-                    label: '闪存空间',
-                    value:
-                        '${FormatUtils.formatBytes(snap.storage!.usedBytes)} / ${FormatUtils.formatBytes(snap.storage!.totalBytes)}',
-                  ),
-                ],
-                const ui.Divider(height: 1),
-                KeyValueRow(
-                  label: '流量加速',
-                  value: snap.features.offload.label,
-                ),
-                const ui.Divider(height: 1),
-                KeyValueRow(
-                  label: '拥塞控制',
-                  value: (snap.features.congestion.mode ?? 'CUBIC')
-                      .toUpperCase(),
-                ),
-                const ui.Divider(height: 1),
-                KeyValueRow(
-                  label: 'FullCone NAT',
-                  value: snap.features.fullcone.enabled ? '已开启' : '未开启',
-                ),
-              ],
-            ),
-            if (snap.temperatures.wifiDetails.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              SheetSectionCard(
-                title: '温度传感器',
-                padding: const EdgeInsets.all(14),
+            if (installed)
+              Row(
+                spacing: 8,
                 children: [
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      if (cpuTemp != null)
-                        StatusPill(
-                          label: 'CPU ${cpuTemp.toStringAsFixed(1)}°C',
-                          tone: cpuTemp >= 75
-                              ? StatusTone.warning
-                              : StatusTone.success,
-                        ),
-                      for (final t in snap.temperatures.wifiDetails)
-                        StatusPill(
-                          label: '${t.band} ${t.temp.toStringAsFixed(1)}°C',
-                          tone: t.temp >= 75
-                              ? StatusTone.warning
-                              : StatusTone.muted,
-                        ),
-                    ],
+                  Expanded(
+                    child: ui.TonalButton(
+                      label: busy ? '处理中…' : '重启服务',
+                      glyph: AppIcons.reset,
+                      size: ui.TonalButtonSize.section,
+                      onPressed: busy ? null : () => onControl('restart'),
+                    ),
+                  ),
+                  Expanded(
+                    child: ui.FilledButton(
+                      onPressed: open,
+                      child: const Text('控制面板'),
+                    ),
                   ),
                 ],
               ),
-            ],
-            if (allPorts.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              SheetSectionCard(
-                title: '物理端口',
-                padding: const EdgeInsets.all(14),
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final p in allPorts)
-                        SizedBox(
-                          width: 96,
-                          child: DashboardBlock(
-                            radius: 16,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 9,
-                            ),
-                            fill: p.up
-                                ? (p.isWan
-                                      ? cs.primaryContainer
-                                      : cs.successContainer)
-                                : ui.SurfaceLevel.block.colorOf(cs),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              spacing: 4,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    ui.GlyphIcon(
-                                      p.isUsb ? AppIcons.usb : AppIcons.ethernet,
-                                      size: 15,
-                                      color: p.up
-                                          ? (p.isWan
-                                                ? cs.onPrimaryContainer
-                                                : cs.onSuccessContainer)
-                                          : cs.onSurfaceVariant,
-                                    ),
-                                    Container(
-                                      width: 6.5,
-                                      height: 6.5,
-                                      decoration: BoxDecoration(
-                                        color: p.up
-                                            ? (p.isWan
-                                                  ? cs.primary
-                                                  : cs.success)
-                                            : cs.outlineVariant,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Text(
-                                  p.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: ui.AppTextStyle.footnote
-                                      .of(context, emphasized: true)
-                                      .copyWith(
-                                        color: p.up
-                                            ? (p.isWan
-                                                  ? cs.onPrimaryContainer
-                                                  : cs.onSuccessContainer)
-                                            : cs.onSurface,
-                                      ),
-                                ),
-                                Text(
-                                  FormatUtils.formatPortSpeed(p),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: ui.AppTextStyle.caption2
-                                      .of(context)
-                                      .toTabular
-                                      .copyWith(
-                                        color: p.up
-                                            ? (p.isWan
-                                                  ? cs.onPrimaryContainer
-                                                        .opacity80
-                                                  : cs.onSuccessContainer
-                                                        .opacity80)
-                                            : cs.onSurfaceVariant,
-                                      ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
           ],
-        );
-      },
+        ),
+      ),
+      openBuilder: openBuilder,
     );
   }
 }

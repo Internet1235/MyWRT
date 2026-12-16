@@ -119,6 +119,12 @@ class UbusClient {
   /// crashes on direct `ubus iwinfo.*` calls (MaoFan v1.2.0 Issue #11).
   bool detectedMldWifi = false;
 
+  bool _lastUciCommitTriggeredReload = false;
+
+  /// True when the most recent `uci.commit` executed via `uci.apply`, which
+  /// already fires `procd` config reload triggers (`reload_config`).
+  bool get lastUciCommitTriggeredReload => _lastUciCommitTriggeredReload;
+
   static bool isMldWirelessDevice(String? name) {
     final s = (name ?? '').trim().toLowerCase();
     return s.startsWith('mld-') || s.contains('mld-phy');
@@ -602,6 +608,7 @@ class UbusClient {
     required String usedSid,
     required Map<String, dynamic> params,
   }) async {
+    _lastUciCommitTriggeredReload = false;
     final cfg = asStr(params['config']) ?? '';
     if (cfg.isNotEmpty && _sshStagedUciConfigs.remove(cfg)) {
       final sshRes = await _trySshFallbackForUbus('uci', 'commit', params);
@@ -610,12 +617,14 @@ class UbusClient {
 
     Future<Map<String, dynamic>> runApplyOnSid(String sid) async {
       try {
-        return await _rawCall(
+        final res = await _rawCall(
           sid: sid,
           object: 'uci',
           method: 'apply',
           params: const {'rollback': false},
         );
+        _lastUciCommitTriggeredReload = true;
+        return res;
       } on UbusException catch (e) {
         // `rpcd/uci.c` returns UBUS_STATUS_NO_DATA (5) when no options changed
         // (e.g. user clicked Save with identical values). Treat as a clean no-op.
@@ -1157,6 +1166,93 @@ class UbusClient {
     }
   }
 
+  /// Parses an installed package's version string from OpenWrt/ImmortalWrt
+  /// package database text (`/lib/apk/db/installed`, `/usr/lib/opkg/status`,
+  /// `apk info -v`, `opkg list-installed`, or `package-manager-call` JSON).
+  static String? extractPackageVersionFromData(
+    String raw,
+    String packageName,
+  ) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || packageName.isEmpty) return null;
+
+    if (trimmed.startsWith('[')) {
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map) {
+              final m = asMap(item);
+              if (asStr(m['name']) == packageName) {
+                final v = asStr(m['version']);
+                if (v != null && v.isNotEmpty) return v.trim();
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    final apkHeader = 'P:$packageName';
+    final opkgHeader = 'Package: $packageName';
+    final escaped = RegExp.escape(packageName);
+    final opkgLineRe = RegExp('^$escaped\\s*-\\s*([^\\s]+)');
+    final apkLineRe = RegExp('^$escaped-([vV]?\\d[^\\s]*)');
+    var inApk = false;
+    var inOpkg = false;
+    for (final rawLine in trimmed.split('\n')) {
+      final line = rawLine.trim();
+      if (line.isEmpty) {
+        inApk = false;
+        inOpkg = false;
+        continue;
+      }
+      if (line == apkHeader) {
+        inApk = true;
+        continue;
+      }
+      if (inApk && line.startsWith('V:')) {
+        final v = line.substring(2).trim();
+        if (v.isNotEmpty) return v;
+      }
+      if (line == opkgHeader) {
+        inOpkg = true;
+        continue;
+      }
+      if (inOpkg && line.startsWith('Version:')) {
+        final v = line.substring('Version:'.length).trim();
+        if (v.isNotEmpty) return v;
+      }
+      if (line.startsWith(packageName)) {
+        final opkgMatch = opkgLineRe.firstMatch(line);
+        if (opkgMatch != null) return opkgMatch.group(1)!.trim();
+        final apkMatch = apkLineRe.firstMatch(line);
+        if (apkMatch != null) return apkMatch.group(1)!.trim();
+      }
+    }
+    return null;
+  }
+
+  /// Looks up the first matching package version from `/lib/apk/db/installed`
+  /// and `/usr/lib/opkg/status` without shelling out.
+  Future<String?> detectPackageVersion(List<String> packageNames) async {
+    for (final dbPath in const [
+      '/lib/apk/db/installed',
+      '/usr/lib/opkg/status',
+    ]) {
+      try {
+        final res = await call('file', 'read', {'path': dbPath});
+        final text = asRawStr(res['data']) ?? '';
+        if (text.isEmpty) continue;
+        for (final pkg in packageNames) {
+          final v = extractPackageVersionFromData(text, pkg);
+          if (v != null && v.isNotEmpty) return v;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
   /// Best-effort detection of the installed MaoFan package/UI version on router.
   Future<String> detectMaofanInstalledVersion() async {
     // 1. Check dashboard.js VERSION constant (present in luci-app-maofan).
@@ -1171,26 +1267,16 @@ class UbusClient {
       if (m != null) return m.group(1)!;
     } catch (_) {}
 
-    // 2. Check OPKG status database.
-    try {
-      final res = await call('file', 'read', {'path': '/usr/lib/opkg/status'});
-      final text = asRawStr(res['data']) ?? '';
-      final m = RegExp(
-        r'Package:\s*(?:maofan-data|luci-app-maofan|luci-theme-maofan)\s*\n(?:[^\n]*\n)*?Version:\s*([0-9]+\.[0-9]+\.[0-9]+)',
-      ).firstMatch(text);
-      if (m != null) return m.group(1)!;
-    } catch (_) {}
-
-    // 3. Check APK installed database.
-    try {
-      final res = await call('file', 'read', {'path': '/lib/apk/db/installed'});
-      final text = asRawStr(res['data']) ?? '';
-      final m = RegExp(
-        r'P:(?:maofan-data|luci-app-maofan|luci-theme-maofan)\s*\nV:([0-9]+\.[0-9]+\.[0-9]+)',
-      ).firstMatch(text);
-      if (m != null) return m.group(1)!;
-    } catch (_) {}
-
+    // 2. Check APK / OPKG installed package databases.
+    final pkgVer = await detectPackageVersion(const [
+      'maofan-data',
+      'luci-app-maofan',
+      'luci-theme-maofan',
+    ]);
+    if (pkgVer != null) {
+      final m = RegExp(r'([0-9]+\.[0-9]+\.[0-9]+)').firstMatch(pkgVer);
+      return m?.group(1) ?? pkgVer;
+    }
     return '';
   }
 
@@ -1200,6 +1286,10 @@ class UbusClient {
     String state = '',
     String q = '',
     int limit = 200,
+    String? view,
+    String? groupBy,
+    String? scope,
+    String? weight,
   }) async {
     final data = await call('maofan', 'connections', {
       'ip': ip,
@@ -1207,8 +1297,73 @@ class UbusClient {
       'state': state,
       'q': q,
       'limit': limit,
+      if (view != null && view.isNotEmpty) 'view': view,
+      if (groupBy != null && groupBy.isNotEmpty) 'group_by': groupBy,
+      if (scope != null && scope.isNotEmpty) 'scope': scope,
+      if (weight != null && weight.isNotEmpty) 'weight': weight,
     });
     return ConnectionsResponse.fromJson(data);
+  }
+
+  /// Exports MaoFan v1.3.0 settings and custom device metadata as JSON
+  /// (`maofan.config_export`, schema `maofan-backup-v1`).
+  Future<({bool ok, bool unsupported, Map<String, dynamic>? payload, String? error})>
+  exportMaofanConfig() async {
+    try {
+      final res = await call('maofan', 'config_export', const {});
+      if (asBool(res['ok'], fallback: res['schema'] != null)) {
+        return (ok: true, unsupported: false, payload: res, error: null);
+      }
+      return (
+        ok: false,
+        unsupported: false,
+        payload: null,
+        error: asStr(res['error']) ?? '导出配置失败',
+      );
+    } on UbusException catch (e) {
+      if (e.code == 3 || e.code == 4 || e.code == -32601 || e.code == -32000) {
+        return (
+          ok: false,
+          unsupported: true,
+          payload: null,
+          error: '当前路由器 MaoFan 版本不支持配置导出（需 v1.3.0+）',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// Imports MaoFan v1.3.0 backup JSON (`maofan.config_import`).
+  Future<({
+    bool ok,
+    bool unsupported,
+    int importedDevices,
+    bool updatedSettings,
+    String? error,
+  })> importMaofanConfig(String payloadJson) async {
+    try {
+      final res = await call('maofan', 'config_import', {
+        'payload': payloadJson,
+      });
+      return (
+        ok: asBool(res['ok']),
+        unsupported: false,
+        importedDevices: asInt(res['imported_devices']) ?? 0,
+        updatedSettings: asBool(res['updated_settings']),
+        error: asStr(res['error']),
+      );
+    } on UbusException catch (e) {
+      if (e.code == 3 || e.code == 4 || e.code == -32601 || e.code == -32000) {
+        return (
+          ok: false,
+          unsupported: true,
+          importedDevices: 0,
+          updatedSettings: false,
+          error: '当前路由器 MaoFan 版本不支持配置恢复（需 v1.3.0+）',
+        );
+      }
+      rethrow;
+    }
   }
 
   Future<({bool ok, String? error})> saveDevice({
@@ -1629,17 +1784,105 @@ class UbusClient {
     await call('luci.wolultra', 'wake', {'iface': iface, 'mac': mac});
   }
 
-  Future<List<NetworkInterfaceDetail>> fetchNetworkInterfaces() async {
-    final results = await Future.wait<Map<String, dynamic>>([
-      call('network.interface', 'dump'),
-      call('uci', 'get', {'config': 'network'}).catchError((_) => const <String, dynamic>{}),
-    ]);
-    return parseNetworkInterfaces(results[0], uciRes: results[1]);
+  /// Parses `/proc/net/dev` into a map of netdev name -> [NetworkDeviceStats].
+  static Map<String, NetworkDeviceStats> parseProcNetDev(String raw) {
+    final out = <String, NetworkDeviceStats>{};
+    for (final line in raw.split('\n')) {
+      final colon = line.indexOf(':');
+      if (colon <= 0) continue;
+      final name = line.substring(0, colon).trim();
+      if (name.isEmpty) continue;
+      final cols = line
+          .substring(colon + 1)
+          .trim()
+          .split(RegExp(r'\s+'))
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (cols.length < 12) continue;
+      out[name] = NetworkDeviceStats(
+        rxBytes: int.tryParse(cols[0]) ?? 0,
+        rxPackets: int.tryParse(cols[1]) ?? 0,
+        rxErrors: int.tryParse(cols[2]) ?? 0,
+        rxDropped: int.tryParse(cols[3]) ?? 0,
+        txBytes: int.tryParse(cols[8]) ?? 0,
+        txPackets: int.tryParse(cols[9]) ?? 0,
+        txErrors: int.tryParse(cols[10]) ?? 0,
+        txDropped: int.tryParse(cols[11]) ?? 0,
+      );
+    }
+    return out;
+  }
+
+  /// Fetches live kernel network device status & RX/TX counters via
+  /// `network.device status`, falling back to `/proc/net/dev` for byte counters
+  /// when `network.device` is unavailable or restricted by rpcd ACL.
+  Future<Map<String, NetworkDeviceStatus>> fetchDeviceStatuses() async {
+    final out = <String, NetworkDeviceStatus>{};
+    try {
+      final res = await call('network.device', 'status');
+      res.forEach((key, raw) {
+        if (key.isEmpty || raw is! Map) return;
+        out[key] = NetworkDeviceStatus.fromJson(key, asMap(raw));
+      });
+    } catch (_) {}
+
+    final hasAnyStats = out.values.any((d) => d.stats != null);
+    if (!hasAnyStats) {
+      try {
+        final proc = await call('file', 'read', {'path': '/proc/net/dev'});
+        final parsed = parseProcNetDev(asRawStr(proc['data']) ?? '');
+        parsed.forEach((name, stats) {
+          final existing = out[name];
+          if (existing == null) {
+            out[name] = NetworkDeviceStatus(
+              name: name,
+              up: stats.totalBytes > 0,
+              carrier: stats.totalBytes > 0,
+              stats: stats,
+            );
+          } else if (existing.stats == null) {
+            out[name] = NetworkDeviceStatus(
+              name: existing.name,
+              up: existing.up,
+              carrier: existing.carrier,
+              mtu: existing.mtu,
+              macAddr: existing.macAddr,
+              speedRaw: existing.speedRaw,
+              type: existing.type,
+              bridgeMembers: existing.bridgeMembers,
+              stats: stats,
+            );
+          }
+        });
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  Future<List<NetworkInterfaceDetail>> fetchNetworkInterfaces({
+    Map<String, NetworkDeviceStatus>? deviceStatuses,
+  }) async {
+    final dumpFuture = call('network.interface', 'dump');
+    final uciFuture = call(
+      'uci',
+      'get',
+      {'config': 'network'},
+    ).catchError((_) => const <String, dynamic>{});
+    final devFuture = deviceStatuses != null
+        ? Future.value(deviceStatuses)
+        : fetchDeviceStatuses().catchError(
+            (_) => const <String, NetworkDeviceStatus>{},
+          );
+    final dump = await dumpFuture;
+    final uciRes = await uciFuture;
+    final devs = await devFuture;
+    return parseNetworkInterfaces(dump, uciRes: uciRes, deviceStatuses: devs);
   }
 
   static List<NetworkInterfaceDetail> parseNetworkInterfaces(
     Map<String, dynamic> res, {
     Map<String, dynamic> uciRes = const {},
+    Map<String, NetworkDeviceStatus> deviceStatuses = const {},
   }) {
     final uciValues = asMap(uciRes['values']);
     final uciByName = <String, InterfaceUciConfig>{};
@@ -1653,7 +1896,18 @@ class UbusClient {
     final list = asList(res['interface'])
         .map((e) {
           final detail = NetworkInterfaceDetail.fromJson(asMap(e));
-          return detail.withUci(uciByName[detail.name]);
+          final devStatus =
+              (detail.l3Device != null
+                  ? deviceStatuses[detail.l3Device!]
+                  : null) ??
+              (detail.device != null ? deviceStatuses[detail.device!] : null) ??
+              deviceStatuses[detail.name];
+          return detail.copyWith(
+            uci: uciByName[detail.name],
+            stats: devStatus?.stats,
+            macAddr: devStatus?.macAddr,
+            mtu: devStatus?.mtu,
+          );
         })
         .where((e) => e.name.isNotEmpty && e.name != 'loopback')
         .toList();

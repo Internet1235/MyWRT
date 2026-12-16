@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'models.dart';
 import 'passwall_models.dart';
 import 'ubus_client.dart';
@@ -14,24 +12,6 @@ extension UbusPassWallExtensions on UbusClient {
     final hasPw2 = services.any((s) => s.name == 'passwall2');
     if (hasPw2) return 'passwall2';
     return null;
-  }
-
-  Future<String> _readFileTextSafe(String path) async {
-    final res = await call('file', 'read', {'path': path});
-    return asRawStr(res['data']) ?? '';
-  }
-
-  Future<void> _setAndCommit(
-    String config,
-    String section,
-    Map<String, dynamic> values,
-  ) async {
-    await call('uci', 'set', {
-      'config': config,
-      'section': section,
-      'values': values,
-    });
-    await call('uci', 'commit', {'config': config});
   }
 
   Future<PassWallSummary> fetchPassWallSummary(
@@ -97,35 +77,11 @@ extension UbusPassWallExtensions on UbusClient {
     );
   }
 
-  Future<String?> _detectPassWallVersion(String backend) async {
+  Future<String?> _detectPassWallVersion(String backend) {
     final pkgName = backend == 'passwall2'
         ? 'luci-app-passwall2'
         : 'luci-app-passwall';
-    try {
-      final text = await _readFileTextSafe('/usr/lib/opkg/status');
-      final blockRe = RegExp(
-        'Package:\\s*${RegExp.escape(pkgName)}[\\s\\S]*?(?:\\n\\n|\$)',
-      );
-      final match = blockRe.firstMatch(text);
-      if (match != null) {
-        final verMatch = RegExp(
-          r'Version:\s*([^\s]+)',
-        ).firstMatch(match.group(0)!);
-        if (verMatch != null) return verMatch.group(1)?.trim();
-      }
-    } catch (_) {}
-    try {
-      final text = await _readFileTextSafe('/lib/apk/db/installed');
-      final blockRe = RegExp(
-        'P:${RegExp.escape(pkgName)}[\\s\\S]*?(?:\\n\\n|\$)',
-      );
-      final match = blockRe.firstMatch(text);
-      if (match != null) {
-        final verMatch = RegExp(r'V:([^\s]+)').firstMatch(match.group(0)!);
-        if (verMatch != null) return verMatch.group(1)?.trim();
-      }
-    } catch (_) {}
-    return null;
+    return detectPackageVersion([pkgName]);
   }
 
   PassWallConfig _parseConfigFromUci({
@@ -224,7 +180,7 @@ extension UbusPassWallExtensions on UbusClient {
   }) async {
     if (action == 'start' || action == 'stop') {
       try {
-        await _setAndCommit(backend, globalSection, {
+        await uciSetAndCommit(backend, globalSection, {
           'enabled': action == 'start' ? '1' : '0',
         });
       } catch (_) {}
@@ -244,7 +200,7 @@ extension UbusPassWallExtensions on UbusClient {
       'udp_node': ?udpNode,
     };
     if (updates.isEmpty) return;
-    await _setAndCommit(backend, globalSection, updates);
+    await uciSetAndCommit(backend, globalSection, updates);
     if (restart) {
       await controlService(backend, 'restart');
     }
@@ -261,7 +217,7 @@ extension UbusPassWallExtensions on UbusClient {
       'tcp_proxy_mode': tcpProxyMode,
       'udp_proxy_mode': ?udpProxyMode,
     };
-    await _setAndCommit(backend, globalSection, updates);
+    await uciSetAndCommit(backend, globalSection, updates);
     if (restart) {
       await controlService(backend, 'restart');
     }
@@ -277,7 +233,7 @@ extension UbusPassWallExtensions on UbusClient {
     required String remoteDns,
     bool restart = true,
   }) async {
-    await _setAndCommit(backend, globalSection, {
+    await uciSetAndCommit(backend, globalSection, {
       'localhost_proxy': localhostProxy ? '1' : '0',
       'client_proxy': clientProxy ? '1' : '0',
       'udp_proxy_mode': udpProxyMode,
@@ -306,7 +262,7 @@ extension UbusPassWallExtensions on UbusClient {
       });
       await call('uci', 'commit', {'config': backend});
     } else {
-      await _setAndCommit(backend, sub.section, values);
+      await uciSetAndCommit(backend, sub.section, values);
     }
   }
 
@@ -343,18 +299,17 @@ extension UbusPassWallExtensions on UbusClient {
     int maxLines = 200,
   }) async {
     for (final path in ['/tmp/log/$backend.log', '/tmp/etc/$backend.log']) {
-      try {
-        final raw = await _readFileTextSafe(path);
-        final lines = raw
-            .split('\n')
-            .map((e) => e.trimRight())
-            .where((e) => e.isNotEmpty)
-            .toList();
-        if (lines.length > maxLines) {
-          return lines.sublist(lines.length - maxLines);
-        }
-        return lines;
-      } catch (_) {}
+      final raw = await tryReadTextFile(path);
+      if (raw == null) continue;
+      final lines = raw
+          .split('\n')
+          .map((e) => e.trimRight())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (lines.length > maxLines) {
+        return lines.sublist(lines.length - maxLines);
+      }
+      return lines;
     }
     return const [];
   }
@@ -367,26 +322,6 @@ extension UbusPassWallExtensions on UbusClient {
   }
 
   /// Lightweight TCP connect latency probe (returns ms, or 0 on timeout/fail).
-  Future<int> probePassWallNodeLatency(PassWallNode node) async {
-    if (isMocked) {
-      final hash = node.section.hashCode.abs();
-      return 28 + (hash % 145);
-    }
-    if (node.address.trim().isEmpty || node.port <= 0) return 0;
-    final sw = Stopwatch()..start();
-    Socket? sock;
-    try {
-      sock = await Socket.connect(
-        node.address.trim(),
-        node.port,
-        timeout: const Duration(milliseconds: 2800),
-      );
-      sw.stop();
-      return sw.elapsedMilliseconds.clamp(1, 9999);
-    } catch (_) {
-      return 0;
-    } finally {
-      sock?.destroy();
-    }
-  }
+  Future<int> probePassWallNodeLatency(PassWallNode node) =>
+      probeTcpLatency(node.address, node.port, mockKey: node.section);
 }

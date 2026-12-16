@@ -10,6 +10,7 @@ import '../data/router_store.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
 import '../ui/perf_utils.dart';
+import '../ui/proxy_components.dart';
 import 'network_view.dart';
 import 'openwrt_config_pages.dart';
 import 'packages_view.dart';
@@ -130,7 +131,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                   subtitle: 'WAN $wanName · 静态地址 / PPPOE / DHCP',
                   onTap: () => _push(context, InterfacesPage(store: store)),
                 ),
-                const _InnerDivider(),
+                const ProxyInsetDivider(indent: 14),
                 _ConfigRow(
                   glyph: AppIcons.wifi,
                   accent: const Color(0xFF0EA5E9),
@@ -138,7 +139,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                   subtitle: '${snap?.radios.length ?? 0} 个射频 · SSID 与信道管理',
                   onTap: () => _push(context, WirelessPage(store: store)),
                 ),
-                const _InnerDivider(),
+                const ProxyInsetDivider(indent: 14),
                 _ConfigRow(
                   glyph: AppIcons.firewall,
                   accent: const Color(0xFFF97316),
@@ -146,7 +147,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                   subtitle: '区域转发 / 端口转发 / 通信规则 / NAT',
                   onTap: () => _push(context, FirewallPage(store: store)),
                 ),
-                const _InnerDivider(),
+                const ProxyInsetDivider(indent: 14),
                 _ConfigRow(
                   glyph: AppIcons.shield,
                   accent: const Color(0xFF8B5CF6),
@@ -168,7 +169,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                   subtitle: '软件列表 / 更新 / 上传安装 / 软件源配置',
                   onTap: () => _push(context, PackagesPage(store: store)),
                 ),
-                const _InnerDivider(),
+                const ProxyInsetDivider(indent: 14),
                 _ConfigRow(
                   glyph: AppIcons.scheduleClock,
                   accent: const Color(0xFFF59E0B),
@@ -177,7 +178,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                   onTap: () =>
                       _push(context, ScheduledRebootPage(store: store)),
                 ),
-                const _InnerDivider(),
+                const ProxyInsetDivider(indent: 14),
                 _ConfigRow(
                   glyph: AppIcons.settings,
                   accent: const Color(0xFF6366F1),
@@ -185,7 +186,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                   subtitle: '主机名 / 时区 / NTP / 日志与指示灯',
                   onTap: () => _push(context, SystemSettingsPage(store: store)),
                 ),
-                const _InnerDivider(),
+                const ProxyInsetDivider(indent: 14),
                 _ConfigRow(
                   glyph: AppIcons.keyShield,
                   accent: const Color(0xFFEC4899),
@@ -193,7 +194,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                   subtitle: '管理员密码 / Dropbear SSH / SSH 公钥',
                   onTap: () => _push(context, AdminPage(store: store)),
                 ),
-                const _InnerDivider(),
+                const ProxyInsetDivider(indent: 14),
                 _ConfigRow(
                   glyph: AppIcons.backupCloud,
                   accent: const Color(0xFF14B8A6),
@@ -201,7 +202,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                   subtitle: '配置备份恢复 / 出厂重置 / 刷写固件',
                   onTap: () => _push(context, BackupFlashPage(store: store)),
                 ),
-                const _InnerDivider(),
+                const ProxyInsetDivider(indent: 14),
                 _ConfigRow(
                   glyph: AppIcons.bolt,
                   accent: const Color(0xFF06B6D4),
@@ -211,7 +212,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                       : '启动脚本启停与开机自启',
                   onTap: () => _push(context, ServicesPage(store: store)),
                 ),
-                const _InnerDivider(),
+                const ProxyInsetDivider(indent: 14),
                 _ConfigRow(
                   glyph: AppIcons.terminal,
                   accent: const Color(0xFF64748B),
@@ -245,7 +246,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                       : null,
                   onTap: () => _push(context, MaofanSettingsPage(store: store)),
                 ),
-                const _InnerDivider(),
+                const ProxyInsetDivider(indent: 14),
                 _ConfigRow(
                   glyph: AppIcons.realtimeChart,
                   accent: const Color(0xFFEF4444),
@@ -409,18 +410,6 @@ class _ConfigRow extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _InnerDivider extends StatelessWidget {
-  const _InnerDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 14),
-      child: ui.Divider(height: 1),
     );
   }
 }

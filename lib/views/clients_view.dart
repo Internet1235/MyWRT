@@ -15,6 +15,123 @@ import '../ui/perf_utils.dart';
 import 'connections_view.dart';
 import 'openclash/flclash_components.dart';
 
+/// Shared client sort / status / category / Wi-Fi band filter menu items used
+/// by both the Clients tab in `main.dart` and the standalone [ClientsPage].
+List<ui.PopupMenuItem> buildClientFilterMenuItems(
+  RouterStore store, {
+  bool includeStatusAndDirection = false,
+}) {
+  return [
+    ui.PopupMenuItem(
+      label: '排序方式',
+      glyph: ui.Glyphs.sort,
+      subItems: [
+        for (final mode in ClientSortMode.values)
+          ui.PopupMenuItem(
+            label: '按${mode.label}',
+            checked: store.clientSortMode == mode,
+            onPressed: () => store.setClientSort(mode),
+          ),
+      ],
+    ),
+    if (includeStatusAndDirection) ...[
+      ui.PopupMenuItem(
+        label: '排序方向',
+        glyph: AppIcons.connections,
+        subItems: [
+          ui.PopupMenuItem(
+            label: '降序（高到低）',
+            checked: !store.clientSortAsc,
+            onPressed: () => store.setClientSortAsc(false),
+          ),
+          ui.PopupMenuItem(
+            label: '升序（低到高）',
+            checked: store.clientSortAsc,
+            onPressed: () => store.setClientSortAsc(true),
+          ),
+        ],
+      ),
+      ui.PopupMenuItem(
+        label: '在线状态',
+        glyph: AppIcons.devices,
+        section: const ui.PopupMenuSection(),
+        subItems: [
+          for (final s in const [
+            ('online', '在线设备'),
+            ('offline', '离线设备'),
+            ('all', '全部设备'),
+          ])
+            ui.PopupMenuItem(
+              label: s.$2,
+              checked: store.clientStatusFilter == s.$1,
+              onPressed: () => store.setClientStatusFilter(s.$1),
+            ),
+        ],
+      ),
+    ],
+    ui.PopupMenuItem(
+      label: '按种类分组显示',
+      glyph: AppIcons.grid,
+      section: const ui.PopupMenuSection(),
+      checked: store.clientGroupByCategory,
+      onPressed: () =>
+          store.setClientGroupByCategory(!store.clientGroupByCategory),
+    ),
+    ui.PopupMenuItem(
+      label: '设备种类',
+      glyph: AppIcons.devices,
+      subItems: [
+        ui.PopupMenuItem(
+          label: '全部种类',
+          checked: store.clientCategoryFilter == 'all',
+          onPressed: () => store.setClientCategoryFilter('all'),
+        ),
+        for (final c in FormatUtils.deviceIconChoices)
+          if (c.$1 != 'auto')
+            ui.PopupMenuItem(
+              label: c.$2,
+              checked: store.clientCategoryFilter == c.$1,
+              onPressed: () => store.setClientCategoryFilter(c.$1),
+            ),
+      ],
+    ),
+    ui.PopupMenuItem(
+      label: '接入方式 / 频段',
+      glyph: AppIcons.wifi,
+      subItems: [
+        for (final a in const [
+          ('all', '全部接入'),
+          ('wifi', '全部无线 Wi-Fi'),
+          ('2.4g', 'Wi-Fi 2.4 GHz'),
+          ('5g', 'Wi-Fi 5 GHz'),
+          ('6g', 'Wi-Fi 6 GHz'),
+          ('wired', '有线 LAN'),
+        ])
+          ui.PopupMenuItem(
+            label: a.$2,
+            checked: store.clientAccessFilter == a.$1,
+            onPressed: () => store.setClientAccessFilter(a.$1),
+          ),
+      ],
+    ),
+  ];
+}
+
+bool _matchesClientAccessFilter(ClientInfo c, String filter) {
+  if (filter == 'all' || filter.isEmpty) return true;
+  if (filter == 'wired') return !c.isWifi;
+  if (!c.isWifi) return false;
+  if (filter == 'wifi') return true;
+  final hay = '${c.wireless?.band ?? ''} ${c.access} ${c.customAccess ?? ''}'
+      .toLowerCase();
+  return switch (filter) {
+    '2.4g' => hay.contains('2.4'),
+    '5g' => RegExp(r'(^|[^0-9])5(\s*g|ghz|$)').hasMatch(hay) || hay == '5g',
+    '6g' => RegExp(r'(^|[^0-9])6(\s*g|ghz|$)').hasMatch(hay) || hay == '6g',
+    _ => true,
+  };
+}
+
 /// Secondary full-size Clients screen pushed from Home's "在线终端" Bento card,
 /// ensuring native back navigation always returns directly to Home.
 class ClientsPage extends StatefulWidget {
@@ -88,63 +205,7 @@ class _ClientsPageState extends State<ClientsPage> {
                 unawaited(store.refreshSnapshot(showIndicator: true)),
           ),
         ],
-        menuBuilder: (_) => () => [
-          ui.PopupMenuItem(
-            label: '排序方式',
-            glyph: ui.Glyphs.sort,
-            subItems: [
-              for (final mode in ClientSortMode.values)
-                ui.PopupMenuItem(
-                  label: '按${mode.label}',
-                  checked: store.clientSortMode == mode,
-                  onPressed: () => store.setClientSort(mode),
-                ),
-            ],
-          ),
-          ui.PopupMenuItem(
-            label: '按种类分组显示',
-            glyph: AppIcons.grid,
-            section: const ui.PopupMenuSection(),
-            checked: store.clientGroupByCategory,
-            onPressed: () => store.setClientGroupByCategory(
-              !store.clientGroupByCategory,
-            ),
-          ),
-          ui.PopupMenuItem(
-            label: '设备种类',
-            glyph: AppIcons.devices,
-            subItems: [
-              ui.PopupMenuItem(
-                label: '全部种类',
-                checked: store.clientCategoryFilter == 'all',
-                onPressed: () => store.setClientCategoryFilter('all'),
-              ),
-              for (final c in FormatUtils.deviceIconChoices)
-                if (c.$1 != 'auto')
-                  ui.PopupMenuItem(
-                    label: c.$2,
-                    checked: store.clientCategoryFilter == c.$1,
-                    onPressed: () => store.setClientCategoryFilter(c.$1),
-                  ),
-            ],
-          ),
-          ui.PopupMenuItem(
-            label: '接入方式',
-            glyph: AppIcons.wifi,
-            subItems: [
-              for (final a in const [
-                ('all', '全部接入'),
-                ('wifi', '无线 Wi-Fi'),
-                ('wired', '有线 LAN'),
-              ])
-                ui.PopupMenuItem(
-                  label: a.$2,
-                  checked: store.clientAccessFilter == a.$1,
-                  onPressed: () => store.setClientAccessFilter(a.$1),
-                ),
-            ],
-          ),
-        ],
+        menuBuilder: (_) => () => buildClientFilterMenuItems(store),
       ),
       body: ClientsView(
         store: store,
@@ -343,8 +404,7 @@ class _ClientsViewState extends State<ClientsView> {
         // Base list filtered by access + search query (used for category counts).
         final baseMatched = allItems.where((item) {
           final c = item.client;
-          if (accessFilter == 'wifi' && !c.isWifi) return false;
-          if (accessFilter == 'wired' && c.isWifi) return false;
+          if (!_matchesClientAccessFilter(c, accessFilter)) return false;
           if (q.isEmpty) return true;
           return c.name.toLowerCase().contains(q) ||
               c.hostname.toLowerCase().contains(q) ||
@@ -435,13 +495,12 @@ class _ClientsViewState extends State<ClientsView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 10,
                   children: [
-                    Row(
+                      Row(
                         spacing: 8,
                         children: [
                           Expanded(
+                            flex: 3,
                             child: ui.SegmentedControl<String>(
-                              size: ui.TonalButtonSize.section,
-                              stretches: true,
                               value: statusFilter == 'all'
                                   ? 'online'
                                   : statusFilter,
@@ -455,17 +514,19 @@ class _ClientsViewState extends State<ClientsView> {
                               },
                             ),
                           ),
-                          ui.SegmentedControl<bool>(
-                            size: ui.TonalButtonSize.section,
-                            value: _todayPeriod,
-                            segments: [
-                              (true, '今日'),
-                              (false, periodLabel.replaceAll(' ', '')),
-                            ],
-                            onChanged: (v) {
-                              dismissKeyboardFocus();
-                              setState(() => _todayPeriod = v);
-                            },
+                          Expanded(
+                            flex: 2,
+                            child: ui.SegmentedControl<bool>(
+                              value: _todayPeriod,
+                              segments: [
+                                (true, '今日'),
+                                (false, periodLabel.replaceAll(' ', '')),
+                              ],
+                              onChanged: (v) {
+                                dismissKeyboardFocus();
+                                setState(() => _todayPeriod = v);
+                              },
+                            ),
                           ),
                         ],
                       ),
@@ -554,7 +615,7 @@ class _ClientsViewState extends State<ClientsView> {
                             if (accessFilter != 'all')
                               StatusPill(
                                 label:
-                                    accessFilter == 'wifi' ? 'Wi-Fi' : '有线',
+                                    '${FormatUtils.formatClientAccessFilterLabel(accessFilter)} ×',
                                 tone: StatusTone.success,
                                 compact: true,
                                 onPressed: () =>
@@ -1363,11 +1424,13 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                             .copyWith(color: cs.onSurfaceVariant),
                       ),
                     ),
-                    ui.SegmentedControl<bool>(
-                      size: ui.TonalButtonSize.compact,
-                      value: _chart7d,
-                      segments: const [(false, '实时'), (true, '7天')],
-                      onChanged: (v) => setState(() => _chart7d = v),
+                    SizedBox(
+                      width: 112,
+                      child: ui.SegmentedControl<bool>(
+                        value: _chart7d,
+                        segments: const [(false, '实时'), (true, '7天')],
+                        onChanged: (v) => setState(() => _chart7d = v),
+                      ),
                     ),
                   ],
                 ),

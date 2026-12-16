@@ -9,6 +9,7 @@ import '../data/models.dart';
 import '../data/router_store.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
+import 'connections_flow_graph.dart';
 import 'openclash/flclash_components.dart';
 
 /// Secondary page for live conntrack inspection (entered via Dashboard zoom or
@@ -201,6 +202,40 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
 
     final summary = data?.summary ?? const ConnectionsSummary();
     final entries = data?.entries ?? const <ConnectionEntry>[];
+    final isGraph = store.connViewMode == 'graph';
+
+    if (store.maofanMissing) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(24, topPad + 12, 24, 24),
+          child: DashboardCard(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                ui.GlyphIcon(
+                  AppIcons.connections,
+                  size: 28,
+                  color: cs.onSurfaceVariant,
+                ),
+                Text(
+                  '需要安装 MaoFan 插件',
+                  style: ui.AppTextStyle.headline.of(context),
+                ),
+                Text(
+                  '实时连接与流向关系图依赖路由器端 MaoFan uBus 采集接口',
+                  textAlign: TextAlign.center,
+                  style: ui.AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return ui.FloatingFootBar(
       bar: Padding(
@@ -283,7 +318,17 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                       ],
                     ),
                   ),
-                  DashboardCard(
+                  ui.SegmentedControl<String>(
+                    value: isGraph ? 'graph' : 'list',
+                    segments: const [
+                      ('list', '连接列表'),
+                      ('graph', '流向关系图'),
+                    ],
+                    onChanged: (v) =>
+                        store.updateConnectionFilters(viewMode: v),
+                  ),
+                  if (!isGraph)
+                    DashboardCard(
                     padding: const EdgeInsets.all(12),
                     radius: 24,
                     child: Column(
@@ -295,8 +340,6 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                           children: [
                             Expanded(
                               child: ui.SegmentedControl<String>(
-                                size: ui.TonalButtonSize.compact,
-                                stretches: true,
                                 value: store.connFilterProto,
                                 segments: const [
                                   ('all', '全部'),
@@ -358,7 +401,45 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
               ),
             ),
           ),
-          if (entries.isEmpty)
+          if (isGraph)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+              sliver: SliverToBoxAdapter(
+                child: ConnectionsFlowGraphView(
+                  graph:
+                      data?.graph ??
+                      buildLocalConnectionsGraphFallback(
+                        entries,
+                        groupBy: store.connGraphGroupBy,
+                        scope: store.connGraphScope,
+                        weight: store.connGraphWeight,
+                      ),
+                  groupBy: store.connGraphGroupBy,
+                  scope: store.connGraphScope,
+                  weight: store.connGraphWeight,
+                  onGroupByChanged: (v) =>
+                      store.updateConnectionFilters(groupBy: v),
+                  onScopeChanged: (v) =>
+                      store.updateConnectionFilters(scope: v),
+                  onWeightChanged: (v) =>
+                      store.updateConnectionFilters(weight: v),
+                  onInspectDevice: (ip) => store.updateConnectionFilters(
+                    ip: ip,
+                    q: '',
+                    viewMode: 'list',
+                  ),
+                  onInspectTarget: (q) {
+                    _searchCtrl.text = q;
+                    _searchVisible.value = q.isNotEmpty;
+                    store.updateConnectionFilters(
+                      q: q,
+                      viewMode: 'list',
+                    );
+                  },
+                ),
+              ),
+            )
+          else if (entries.isEmpty)
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               sliver: SliverToBoxAdapter(
