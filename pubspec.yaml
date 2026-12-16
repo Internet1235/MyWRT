@@ -24,7 +24,6 @@ dev_dependencies:
 flutter:
   uses-material-design: false
   assets:
-    - assets/images/mywrt_icon.png
     - assets/images/mywrt_icon_light.png
     - assets/images/mywrt_icon_dark.png
     - assets/images/openclash_logo.png
