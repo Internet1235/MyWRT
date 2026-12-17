@@ -965,6 +965,53 @@ abstract final class AppIcons {
     GlyphCircle(12.0, 16.8, 1.0, solid: true),
   ]);
 
+  /// HomeProxy glyph: minimalist house roof & walls enclosing a forwarding bolt.
+  static const homeProxy = Glyph([
+    GlyphPath(
+      'M3.6 11.2 L12.0 4.2 L20.4 11.2',
+      role: GlyphRole.line,
+    ),
+    GlyphPath(
+      'M5.8 9.8 V18.2 A1.8 1.8 0 0 0 7.6 20.0 H16.4 A1.8 1.8 0 0 0 18.2 18.2 V9.8',
+      role: GlyphRole.line,
+    ),
+    GlyphPolyline([
+      GlyphVertex(12.6, 10.0),
+      GlyphVertex(9.8, 13.8, 0.12),
+      GlyphVertex(12.2, 13.8, 0.12),
+      GlyphVertex(11.4, 17.4),
+      GlyphVertex(14.2, 13.6, 0.12),
+      GlyphVertex(11.8, 13.6, 0.12),
+      GlyphVertex(12.6, 10.0),
+    ], role: GlyphRole.line),
+  ]);
+
+  /// Minimalist downward arrow (RX / receive).
+  static const arrowDown = Glyph([
+    GlyphPolyline([
+      GlyphVertex(12.0, 5.0),
+      GlyphVertex(12.0, 18.4),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(7.2, 13.8),
+      GlyphVertex(12.0, 18.6, 0.2),
+      GlyphVertex(16.8, 13.8),
+    ], role: GlyphRole.line),
+  ]);
+
+  /// Minimalist upward arrow (TX / transmit).
+  static const arrowUp = Glyph([
+    GlyphPolyline([
+      GlyphVertex(12.0, 19.0),
+      GlyphVertex(12.0, 5.6),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(7.2, 10.2),
+      GlyphVertex(12.0, 5.4, 0.2),
+      GlyphVertex(16.8, 10.2),
+    ], role: GlyphRole.line),
+  ]);
+
   static Glyph forRouterLogo(String key) {
     for (final item in routerLogoChoices) {
       if (item.key == key) return item.glyph;
@@ -1093,6 +1140,42 @@ class PassWallBrandIcon extends StatelessWidget {
             child: GlyphIcon(AppIcons.globe, size: 22),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Vector brand badge for ImmortalWrt HomeProxy (`sing-box` powered).
+/// Upstream `immortalwrt/homeproxy` does not ship an image logo, so we render
+/// a crisp superellipse gradient badge with [AppIcons.homeProxy].
+class HomeProxyBrandIcon extends StatelessWidget {
+  const HomeProxyBrandIcon({
+    super.key,
+    this.size = 28,
+    this.radius = 8,
+  });
+
+  final double size;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: ShapeDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF0EA5E9), Color(0xFF6366F1)],
+        ),
+        shape: ui.AppShape.all(radius),
+      ),
+      alignment: Alignment.center,
+      child: GlyphIcon(
+        AppIcons.homeProxy,
+        size: size * 0.62,
+        color: const Color(0xFFFFFFFF),
       ),
     );
   }

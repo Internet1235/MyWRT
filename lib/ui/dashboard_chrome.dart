@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
+import '../data/format_utils.dart';
+import '../data/models.dart';
 import '../data/router_store.dart';
 import 'app_icons.dart';
 import 'error_code_dialog.dart';
@@ -695,7 +697,7 @@ class RouterScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
                       tooltip: '返回',
                       onPressed: () => Navigator.of(context).maybePop(),
                       icon: ui.GlyphIcon(
-                        ui.Glyphs.backFor(ui.Theme.of(context).platform),
+                        ui.Glyphs.backFor(defaultTargetPlatform),
                         size: 20,
                       ),
                     ),
@@ -787,7 +789,7 @@ class FlClashSheetScaffold extends StatelessWidget {
               Navigator.of(context).maybePop();
             },
             icon: ui.GlyphIcon(
-              ui.Glyphs.backFor(ui.Theme.of(context).platform),
+              ui.Glyphs.backFor(defaultTargetPlatform),
               size: 20,
             ),
           )
@@ -1462,6 +1464,185 @@ class MaofanMissingBanner extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Reusable 2-column RX / TX traffic counter strip shared by Network Interfaces
+/// and Physical Ports pages.
+class TrafficCountersRow extends StatelessWidget {
+  const TrafficCountersRow({
+    super.key,
+    required this.stats,
+    this.rxRateBps,
+    this.txRateBps,
+    this.compact = false,
+  });
+
+  final NetworkDeviceStats stats;
+  final double? rxRateBps;
+  final double? txRateBps;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    return BentoTwoColumn(
+      gap: 8,
+      left: _TrafficDirectionBlock(
+        label: '接收 RX',
+        glyph: AppIcons.arrowDown,
+        accent: cs.primary,
+        bytes: stats.rxBytes,
+        packets: stats.rxPackets,
+        issues: stats.rxIssues,
+        rateBps: rxRateBps,
+        compact: compact,
+      ),
+      right: _TrafficDirectionBlock(
+        label: '发送 TX',
+        glyph: AppIcons.arrowUp,
+        accent: cs.success,
+        bytes: stats.txBytes,
+        packets: stats.txPackets,
+        issues: stats.txIssues,
+        rateBps: txRateBps,
+        compact: compact,
+      ),
+    );
+  }
+}
+
+class _TrafficDirectionBlock extends StatelessWidget {
+  const _TrafficDirectionBlock({
+    required this.label,
+    required this.glyph,
+    required this.accent,
+    required this.bytes,
+    required this.packets,
+    required this.issues,
+    required this.rateBps,
+    required this.compact,
+  });
+
+  final String label;
+  final ui.Glyph glyph;
+  final Color accent;
+  final int bytes;
+  final int packets;
+  final int issues;
+  final double? rateBps;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    final subParts = <String>[
+      if (packets > 0 || bytes > 0) '${FormatUtils.formatCompactCount(packets)} 包',
+      if (rateBps != null && rateBps! >= 1) FormatUtils.formatRate(rateBps),
+    ];
+    return DashboardBlock(
+      radius: compact ? 14 : 16,
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 11 : 12,
+        vertical: compact ? 8 : 9,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: compact ? 2 : 3,
+        children: [
+          Row(
+            spacing: 4,
+            children: [
+              ui.GlyphIcon(glyph, size: 13, color: accent),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ui.AppTextStyle.caption2
+                      .of(context, emphasized: true)
+                      .copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+              if (issues > 0)
+                Text(
+                  '异常 ${FormatUtils.formatCompactCount(issues)}',
+                  style: ui.AppTextStyle.caption2
+                      .of(context, emphasized: true)
+                      .toTabular
+                      .copyWith(color: cs.warning),
+                ),
+            ],
+          ),
+          Text(
+            FormatUtils.formatBytes(bytes),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: (compact
+                    ? ui.AppTextStyle.subheadline
+                    : ui.AppTextStyle.headline)
+                .of(context, emphasized: true)
+                .toTabular,
+          ),
+          if (subParts.isNotEmpty)
+            Text(
+              subParts.join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ui.AppTextStyle.caption2
+                  .of(context)
+                  .toTabular
+                  .copyWith(color: cs.onSurfaceVariant),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Standard label + optional subtitle + trailing [ui.Switch] row for settings sheets.
+class SettingsToggleRow extends StatelessWidget {
+  const SettingsToggleRow({
+    super.key,
+    required this.label,
+    this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        spacing: 10,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 2,
+              children: [
+                Text(label, style: ui.AppTextStyle.subheadline.of(context)),
+                if (subtitle != null && subtitle!.isNotEmpty)
+                  Text(
+                    subtitle!,
+                    style: ui.AppTextStyle.caption2
+                        .of(context)
+                        .copyWith(color: cs.onSurfaceVariant),
+                  ),
+              ],
+            ),
+          ),
+          ui.Switch(value: value, onChanged: onChanged),
+        ],
       ),
     );
   }

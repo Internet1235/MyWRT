@@ -428,6 +428,7 @@ class RadioSummary {
   final String? htmode;
   final String? encryption;
   final int clients;
+  final bool isBackhaul;
 
   const RadioSummary({
     required this.device,
@@ -438,6 +439,7 @@ class RadioSummary {
     this.htmode,
     this.encryption,
     this.clients = 0,
+    this.isBackhaul = false,
   });
 
   factory RadioSummary.fromJson(Map<String, dynamic> json) => RadioSummary(
@@ -449,10 +451,13 @@ class RadioSummary {
     htmode: asStr(json['htmode']),
     encryption: asStr(json['encryption']),
     clients: asInt(json['clients']) ?? 0,
+    isBackhaul: asBool(json['is_backhaul']),
   );
 }
 
 class ClientWireless {
+  final String? device;
+  final String? ssid;
   final String band;
   final int? signal;
   final int? noise;
@@ -464,6 +469,8 @@ class ClientWireless {
   final double? txRate;
 
   const ClientWireless({
+    this.device,
+    this.ssid,
     required this.band,
     this.signal,
     this.noise,
@@ -476,6 +483,8 @@ class ClientWireless {
   });
 
   factory ClientWireless.fromJson(Map<String, dynamic> json) => ClientWireless(
+    device: asStr(json['device']),
+    ssid: asStr(json['ssid']),
     band: asStr(json['band']) ?? 'Wi-Fi',
     signal: asInt(json['signal']),
     noise: asInt(json['noise']),
@@ -1082,6 +1091,8 @@ class ConnectionsSummary {
   final int udp;
   final int udpAssured;
   final int other;
+  final int clientCount;
+  final int remoteCount;
 
   const ConnectionsSummary({
     this.total = 0,
@@ -1092,6 +1103,8 @@ class ConnectionsSummary {
     this.udp = 0,
     this.udpAssured = 0,
     this.other = 0,
+    this.clientCount = 0,
+    this.remoteCount = 0,
   });
 
   factory ConnectionsSummary.fromJson(Map<String, dynamic> json) =>
@@ -1104,6 +1117,8 @@ class ConnectionsSummary {
         udp: asInt(json['udp']) ?? 0,
         udpAssured: asInt(json['udp_assured']) ?? 0,
         other: asInt(json['other']) ?? 0,
+        clientCount: asInt(json['client_count']) ?? 0,
+        remoteCount: asInt(json['remote_count']) ?? 0,
       );
 }
 
@@ -1114,6 +1129,7 @@ class ConnectionDeviceAgg {
   final String name;
   final String? icon;
   final bool isRouter;
+  final bool isClient;
   final int count;
   final int tcp;
   final int udp;
@@ -1125,6 +1141,7 @@ class ConnectionDeviceAgg {
     required this.name,
     this.icon,
     this.isRouter = false,
+    this.isClient = true,
     this.count = 0,
     this.tcp = 0,
     this.udp = 0,
@@ -1138,6 +1155,7 @@ class ConnectionDeviceAgg {
         name: asStr(json['name']) ?? '',
         icon: asStr(json['icon']),
         isRouter: asBool(json['is_router']),
+        isClient: asBool(json['is_client'], fallback: true),
         count: asInt(json['count']) ?? 0,
         tcp: asInt(json['tcp']) ?? 0,
         udp: asInt(json['udp']) ?? 0,
@@ -1199,36 +1217,312 @@ class ConnectionEntry {
       );
 }
 
+/// MaoFan v1.3.0 bipartite connection flow graph payload (`maofan.connections`).
+class ConnectionGraphLeftNode {
+  const ConnectionGraphLeftNode({
+    required this.id,
+    required this.name,
+    this.ip = '',
+    this.mac,
+    this.icon,
+    this.isRouter = false,
+    this.count = 0,
+    this.tcp = 0,
+    this.udp = 0,
+    this.bytes = 0,
+    this.rxBps = 0,
+    this.txBps = 0,
+    this.bps = 0,
+    this.targets = 0,
+  });
+
+  final String id;
+  final String name;
+  final String ip;
+  final String? mac;
+  final String? icon;
+  final bool isRouter;
+  final int count;
+  final int tcp;
+  final int udp;
+  final int bytes;
+  final int rxBps;
+  final int txBps;
+  final int bps;
+  final int targets;
+
+  factory ConnectionGraphLeftNode.fromJson(Map<String, dynamic> json) =>
+      ConnectionGraphLeftNode(
+        id: asStr(json['id']) ?? '',
+        name: asStr(json['name']) ?? '',
+        ip: asStr(json['ip']) ?? '',
+        mac: asStr(json['mac'])?.toLowerCase(),
+        icon: asStr(json['icon']),
+        isRouter: asBool(json['is_router']),
+        count: asInt(json['count']) ?? 0,
+        tcp: asInt(json['tcp']) ?? 0,
+        udp: asInt(json['udp']) ?? 0,
+        bytes: asInt(json['bytes']) ?? 0,
+        rxBps: asInt(json['rx_bps']) ?? 0,
+        txBps: asInt(json['tx_bps']) ?? 0,
+        bps: asInt(json['bps']) ?? 0,
+        targets: asInt(json['targets']) ?? 0,
+      );
+}
+
+class ConnectionGraphRightNode {
+  const ConnectionGraphRightNode({
+    required this.id,
+    required this.label,
+    this.sublabel = '',
+    this.ip = '',
+    this.scope = 'wan',
+    this.filterQ = '',
+    this.count = 0,
+    this.tcp = 0,
+    this.udp = 0,
+    this.bytes = 0,
+    this.rxBps = 0,
+    this.txBps = 0,
+    this.bps = 0,
+    this.devices = 0,
+    this.services = const [],
+    this.offload = false,
+    this.inbound = false,
+  });
+
+  final String id;
+  final String label;
+  final String sublabel;
+  final String ip;
+  final String scope;
+  final String filterQ;
+  final int count;
+  final int tcp;
+  final int udp;
+  final int bytes;
+  final int rxBps;
+  final int txBps;
+  final int bps;
+  final int devices;
+  final List<String> services;
+  final bool offload;
+  final bool inbound;
+
+  factory ConnectionGraphRightNode.fromJson(Map<String, dynamic> json) =>
+      ConnectionGraphRightNode(
+        id: asStr(json['id']) ?? '',
+        label: asStr(json['label']) ?? '',
+        sublabel: asStr(json['sublabel']) ?? '',
+        ip: asStr(json['ip']) ?? '',
+        scope: asStr(json['scope']) ?? 'wan',
+        filterQ: asStr(json['filter_q']) ?? '',
+        count: asInt(json['count']) ?? 0,
+        tcp: asInt(json['tcp']) ?? 0,
+        udp: asInt(json['udp']) ?? 0,
+        bytes: asInt(json['bytes']) ?? 0,
+        rxBps: asInt(json['rx_bps']) ?? 0,
+        txBps: asInt(json['tx_bps']) ?? 0,
+        bps: asInt(json['bps']) ?? 0,
+        devices: asInt(json['devices']) ?? 0,
+        services: asList(json['services'])
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList(),
+        offload: asBool(json['offload']),
+        inbound: asBool(json['inbound']),
+      );
+}
+
+class ConnectionGraphEdge {
+  const ConnectionGraphEdge({
+    required this.id,
+    required this.source,
+    required this.target,
+    this.targetFilterQ = '',
+    this.status = 'established',
+    this.count = 0,
+    this.tcp = 0,
+    this.udp = 0,
+    this.other = 0,
+    this.offload = false,
+    this.inbound = false,
+    this.bytes = 0,
+    this.rxBytes = 0,
+    this.txBytes = 0,
+    this.rxBps = 0,
+    this.txBps = 0,
+    this.bps = 0,
+    this.services = const [],
+  });
+
+  final String id;
+  final String source;
+  final String target;
+  final String targetFilterQ;
+  final String status; // downloading | uploading | established | connecting | closing
+  final int count;
+  final int tcp;
+  final int udp;
+  final int other;
+  final bool offload;
+  final bool inbound;
+  final int bytes;
+  final int rxBytes;
+  final int txBytes;
+  final int rxBps;
+  final int txBps;
+  final int bps;
+  final List<String> services;
+
+  factory ConnectionGraphEdge.fromJson(Map<String, dynamic> json) =>
+      ConnectionGraphEdge(
+        id: asStr(json['id']) ?? '',
+        source: asStr(json['source']) ?? '',
+        target: asStr(json['target']) ?? '',
+        targetFilterQ: asStr(json['target_filter_q']) ?? '',
+        status: asStr(json['status']) ?? 'established',
+        count: asInt(json['count']) ?? 0,
+        tcp: asInt(json['tcp']) ?? 0,
+        udp: asInt(json['udp']) ?? 0,
+        other: asInt(json['other']) ?? 0,
+        offload: asBool(json['offload']),
+        inbound: asBool(json['inbound']),
+        bytes: asInt(json['bytes']) ?? 0,
+        rxBytes: asInt(json['rx_bytes']) ?? 0,
+        txBytes: asInt(json['tx_bytes']) ?? 0,
+        rxBps: asInt(json['rx_bps']) ?? 0,
+        txBps: asInt(json['tx_bps']) ?? 0,
+        bps: asInt(json['bps']) ?? 0,
+        services: asList(json['services'])
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList(),
+      );
+}
+
+class ConnectionGraphMeta {
+  const ConnectionGraphMeta({
+    this.groupBy = 'ip',
+    this.effectiveScope = 'external',
+    this.weight = 'rate',
+    this.hasBytes = false,
+    this.rateReady = false,
+    this.hasRate = false,
+    this.hasOffload = false,
+    this.totalDevices = 0,
+    this.totalTargets = 0,
+    this.totalEdges = 0,
+    this.hiddenDevices = 0,
+    this.hiddenTargets = 0,
+    this.fromLocalFallback = false,
+  });
+
+  final String groupBy;
+  final String effectiveScope;
+  final String weight;
+  final bool hasBytes;
+  final bool rateReady;
+  final bool hasRate;
+  final bool hasOffload;
+  final int totalDevices;
+  final int totalTargets;
+  final int totalEdges;
+  final int hiddenDevices;
+  final int hiddenTargets;
+  final bool fromLocalFallback;
+
+  factory ConnectionGraphMeta.fromJson(Map<String, dynamic> json) =>
+      ConnectionGraphMeta(
+        groupBy: asStr(json['group_by']) ?? 'ip',
+        effectiveScope: asStr(json['effective_scope']) ?? 'external',
+        weight: asStr(json['weight']) ?? 'rate',
+        hasBytes: asBool(json['has_bytes']),
+        rateReady: asBool(json['rate_ready']),
+        hasRate: asBool(json['has_rate']),
+        hasOffload: asBool(json['has_offload']),
+        totalDevices: asInt(json['total_devices']) ?? 0,
+        totalTargets: asInt(json['total_targets']) ?? 0,
+        totalEdges: asInt(json['total_edges']) ?? 0,
+        hiddenDevices: asInt(json['hidden_devices']) ?? 0,
+        hiddenTargets: asInt(json['hidden_targets']) ?? 0,
+      );
+}
+
+class ConnectionsGraph {
+  const ConnectionsGraph({
+    this.left = const [],
+    this.right = const [],
+    this.edges = const [],
+    this.meta = const ConnectionGraphMeta(),
+  });
+
+  final List<ConnectionGraphLeftNode> left;
+  final List<ConnectionGraphRightNode> right;
+  final List<ConnectionGraphEdge> edges;
+  final ConnectionGraphMeta meta;
+
+  bool get isEmpty => left.isEmpty || right.isEmpty || edges.isEmpty;
+
+  factory ConnectionsGraph.fromJson(Map<String, dynamic> json) {
+    final nodes = asMap(json['nodes']);
+    return ConnectionsGraph(
+      left: asList(nodes['left'])
+          .map((e) => ConnectionGraphLeftNode.fromJson(asMap(e)))
+          .where((e) => e.id.isNotEmpty)
+          .toList(),
+      right: asList(nodes['right'])
+          .map((e) => ConnectionGraphRightNode.fromJson(asMap(e)))
+          .where((e) => e.id.isNotEmpty)
+          .toList(),
+      edges: asList(json['edges'])
+          .map((e) => ConnectionGraphEdge.fromJson(asMap(e)))
+          .where((e) => e.source.isNotEmpty && e.target.isNotEmpty)
+          .toList(),
+      meta: ConnectionGraphMeta.fromJson(asMap(json['meta'])),
+    );
+  }
+}
+
 class ConnectionsResponse {
   final int time;
   final ConnectionsSummary summary;
   final List<ConnectionDeviceAgg> devices;
+  final int devicesTotal;
   final int matched;
   final int limit;
   final List<ConnectionEntry> entries;
+  final ConnectionsGraph? graph;
 
   const ConnectionsResponse({
     required this.time,
     required this.summary,
     this.devices = const [],
+    this.devicesTotal = 0,
     this.matched = 0,
     this.limit = 200,
     this.entries = const [],
+    this.graph,
   });
 
-  factory ConnectionsResponse.fromJson(Map<String, dynamic> json) =>
-      ConnectionsResponse(
-        time: asInt(json['time']) ?? 0,
-        summary: ConnectionsSummary.fromJson(asMap(json['summary'])),
-        devices: asList(json['devices'])
-            .map((e) => ConnectionDeviceAgg.fromJson(asMap(e)))
-            .toList(),
-        matched: asInt(json['matched']) ?? 0,
-        limit: asInt(json['limit']) ?? 200,
-        entries: asList(json['entries'])
-            .map((e) => ConnectionEntry.fromJson(asMap(e)))
-            .toList(),
-      );
+  factory ConnectionsResponse.fromJson(Map<String, dynamic> json) {
+    final graphMap = asMap(json['graph']);
+    final devs = asList(json['devices'])
+        .map((e) => ConnectionDeviceAgg.fromJson(asMap(e)))
+        .toList();
+    return ConnectionsResponse(
+      time: asInt(json['time']) ?? 0,
+      summary: ConnectionsSummary.fromJson(asMap(json['summary'])),
+      devices: devs,
+      devicesTotal: asInt(json['devices_total']) ?? devs.length,
+      matched: asInt(json['matched']) ?? 0,
+      limit: asInt(json['limit']) ?? 200,
+      entries: asList(json['entries'])
+          .map((e) => ConnectionEntry.fromJson(asMap(e)))
+          .toList(),
+      graph: graphMap.isEmpty ? null : ConnectionsGraph.fromJson(graphMap),
+    );
+  }
 }
 
 class GatewayPreset {
@@ -1461,6 +1755,109 @@ class InterfaceUciConfig {
   }
 }
 
+/// Kernel RX/TX counter snapshot for a Linux network device (`network.device status`
+/// or `/proc/net/dev`).
+class NetworkDeviceStats {
+  const NetworkDeviceStats({
+    this.rxBytes = 0,
+    this.txBytes = 0,
+    this.rxPackets = 0,
+    this.txPackets = 0,
+    this.rxErrors = 0,
+    this.txErrors = 0,
+    this.rxDropped = 0,
+    this.txDropped = 0,
+  });
+
+  final int rxBytes;
+  final int txBytes;
+  final int rxPackets;
+  final int txPackets;
+  final int rxErrors;
+  final int txErrors;
+  final int rxDropped;
+  final int txDropped;
+
+  int get totalBytes => rxBytes + txBytes;
+  int get totalErrors => rxErrors + txErrors;
+  int get totalDropped => rxDropped + txDropped;
+  int get rxIssues => rxErrors + rxDropped;
+  int get txIssues => txErrors + txDropped;
+
+  factory NetworkDeviceStats.fromJson(Map<String, dynamic> json) =>
+      NetworkDeviceStats(
+        rxBytes: asInt(json['rx_bytes']) ?? 0,
+        txBytes: asInt(json['tx_bytes']) ?? 0,
+        rxPackets: asInt(json['rx_packets']) ?? 0,
+        txPackets: asInt(json['tx_packets']) ?? 0,
+        rxErrors: asInt(json['rx_errors']) ?? 0,
+        txErrors: asInt(json['tx_errors']) ?? 0,
+        rxDropped: asInt(json['rx_dropped']) ?? 0,
+        txDropped: asInt(json['tx_dropped']) ?? 0,
+      );
+}
+
+/// Live link & statistics metadata for a single netdev from `network.device status`.
+class NetworkDeviceStatus {
+  const NetworkDeviceStatus({
+    required this.name,
+    this.up = false,
+    this.carrier = false,
+    this.mtu,
+    this.macAddr,
+    this.speedRaw,
+    this.type,
+    this.bridgeMembers = const [],
+    this.stats,
+  });
+
+  final String name;
+  final bool up;
+  final bool carrier;
+  final int? mtu;
+  final String? macAddr;
+  final String? speedRaw;
+  final String? type;
+  final List<String> bridgeMembers;
+  final NetworkDeviceStats? stats;
+
+  int? get speedMbps {
+    final raw = (speedRaw ?? '').trim();
+    if (raw.isEmpty) return null;
+    final m = RegExp(r'^(\d+)').firstMatch(raw);
+    return m == null ? null : int.tryParse(m.group(1)!);
+  }
+
+  String? get duplex {
+    final raw = (speedRaw ?? '').trim().toUpperCase();
+    if (raw.endsWith('F')) return 'full';
+    if (raw.endsWith('H')) return 'half';
+    return null;
+  }
+
+  factory NetworkDeviceStatus.fromJson(String name, Map<String, dynamic> json) {
+    final statsMap = asMap(json['statistics']);
+    final mac = asStr(json['macaddr'])?.trim();
+    final members = asList(json['bridge-members'])
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    return NetworkDeviceStatus(
+      name: name,
+      up: asBool(json['up']),
+      carrier: asBool(json['carrier'], fallback: asBool(json['up'])),
+      mtu: asInt(json['mtu']),
+      macAddr: (mac == null || mac.isEmpty || mac == '00:00:00:00:00:00')
+          ? null
+          : mac.toUpperCase(),
+      speedRaw: asStr(json['speed']),
+      type: asStr(json['type']),
+      bridgeMembers: members,
+      stats: statsMap.isEmpty ? null : NetworkDeviceStats.fromJson(statsMap),
+    );
+  }
+}
+
 class NetworkInterfaceDetail {
   final String name;
   final String proto;
@@ -1477,6 +1874,9 @@ class NetworkInterfaceDetail {
   final String? gateway;
   final List<String> dns;
   final InterfaceUciConfig? uci;
+  final NetworkDeviceStats? stats;
+  final String? macAddr;
+  final int? mtu;
 
   const NetworkInterfaceDetail({
     required this.name,
@@ -1494,26 +1894,39 @@ class NetworkInterfaceDetail {
     this.gateway,
     this.dns = const [],
     this.uci,
+    this.stats,
+    this.macAddr,
+    this.mtu,
   });
 
+  NetworkInterfaceDetail copyWith({
+    InterfaceUciConfig? uci,
+    NetworkDeviceStats? stats,
+    String? macAddr,
+    int? mtu,
+  }) => NetworkInterfaceDetail(
+    name: name,
+    proto: proto,
+    up: up,
+    pending: pending,
+    isDynamic: isDynamic,
+    device: device,
+    l3Device: l3Device,
+    uptime: uptime,
+    metric: metric,
+    ipv4: ipv4,
+    ipv6: ipv6,
+    ipv6Prefixes: ipv6Prefixes,
+    gateway: gateway,
+    dns: dns,
+    uci: uci ?? this.uci,
+    stats: stats ?? this.stats,
+    macAddr: macAddr ?? this.macAddr,
+    mtu: mtu ?? this.mtu,
+  );
+
   NetworkInterfaceDetail withUci(InterfaceUciConfig? uciConfig) =>
-      NetworkInterfaceDetail(
-        name: name,
-        proto: proto,
-        up: up,
-        pending: pending,
-        isDynamic: isDynamic,
-        device: device,
-        l3Device: l3Device,
-        uptime: uptime,
-        metric: metric,
-        ipv4: ipv4,
-        ipv6: ipv6,
-        ipv6Prefixes: ipv6Prefixes,
-        gateway: gateway,
-        dns: dns,
-        uci: uciConfig,
-      );
+      copyWith(uci: uciConfig);
 
   factory NetworkInterfaceDetail.fromJson(Map<String, dynamic> json) {
     final v4 = <String>[];
@@ -2096,7 +2509,8 @@ enum DashboardCardId {
   systemLoad('systemLoad', '系统负载', false),
   ports('ports', '网口与加速', false),
   openclash('openclash', 'OpenClash', false),
-  passwall('passwall', 'PassWall', false);
+  passwall('passwall', 'PassWall', false),
+  homeproxy('homeproxy', 'HomeProxy', false);
 
   const DashboardCardId(this.key, this.label, this.isHalf);
   final String key;

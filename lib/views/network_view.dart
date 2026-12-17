@@ -858,13 +858,13 @@ class _WifiEditorSheetState extends State<_WifiEditorSheet> {
                   // 1. Put 启用无线 & 隐藏 SSID right at the very top!
                   SheetSectionCard(
                     children: [
-                      _ToggleLine(
+                      SettingsToggleRow(
                         label: '启用无线',
                         value: !_disabled,
                         onChanged: (v) => setState(() => _disabled = !v),
                       ),
                       const ui.Divider(height: 8),
-                      _ToggleLine(
+                      SettingsToggleRow(
                         label: '隐藏 SSID',
                         value: _hidden,
                         onChanged: (v) => setState(() => _hidden = v),
@@ -1026,17 +1026,85 @@ class InterfacesPage extends StatefulWidget {
   State<InterfacesPage> createState() => _InterfacesPageState();
 }
 
-class _InterfacesPageState extends State<InterfacesPage> {
+class _InterfacesPageState extends State<InterfacesPage>
+    with WidgetsBindingObserver {
   String? _busyKey;
+  Timer? _pollTimer;
+  DateTime? _lastSampleAt;
+  final Map<String, ({int rx, int tx})> _prevBytes = {};
+  final Map<String, ({double rx, double tx})> _liveRates = {};
+
+  void _startPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted) unawaited(_refresh());
+    });
+  }
+
+  Future<void> _refresh({bool showIndicator = false}) async {
+    await widget.store.refreshInterfacesAndDevices(
+      showIndicator: showIndicator,
+    );
+    if (!mounted) return;
+    _recordRateSample(widget.store.interfaces);
+  }
+
+  void _recordRateSample(List<NetworkInterfaceDetail> items) {
+    final now = DateTime.now();
+    final prevAt = _lastSampleAt;
+    final dt = prevAt == null
+        ? 0.0
+        : now.difference(prevAt).inMilliseconds / 1000.0;
+    var updated = false;
+    for (final iface in items) {
+      final st = iface.stats;
+      if (st == null) continue;
+      final prev = _prevBytes[iface.name];
+      if (prev != null && dt >= 1.0 && dt <= 30.0) {
+        final drx = st.rxBytes - prev.rx;
+        final dtx = st.txBytes - prev.tx;
+        if (drx >= 0 && dtx >= 0) {
+          _liveRates[iface.name] = (rx: drx / dt, tx: dtx / dt);
+          updated = true;
+        }
+      }
+      _prevBytes[iface.name] = (rx: st.rxBytes, tx: st.txBytes);
+    }
+    _lastSampleAt = now;
+    if (updated && mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.store.interfaces.isNotEmpty) {
+      _recordRateSample(widget.store.interfaces);
+    }
     Future<void>.delayed(const Duration(milliseconds: 220), () {
-      if (mounted && widget.store.interfaces.isEmpty) {
-        unawaited(widget.store.refreshNetwork(showIndicator: true));
-      }
+      if (!mounted) return;
+      unawaited(_refresh(showIndicator: widget.store.interfaces.isEmpty));
+      _startPolling();
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(_refresh());
+      _startPolling();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pollTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _controlIface(
@@ -1090,16 +1158,14 @@ class _InterfacesPageState extends State<InterfacesPage> {
         pillActions: [
           BarRefreshIconButton(
             busy: store.busyNotifier,
-            onPressed: () =>
-                unawaited(store.refreshNetwork(showIndicator: true)),
+            onPressed: () => unawaited(_refresh(showIndicator: true)),
           ),
         ],
         menuItemsBuilder: () => [
           ui.PopupMenuItem(
-            label: '刷新接口状态',
+            label: '刷新接口状态与流量',
             glyph: AppIcons.refresh,
-            onPressed: () =>
-                unawaited(store.refreshNetwork(showIndicator: true)),
+            onPressed: () => unawaited(_refresh(showIndicator: true)),
           ),
         ],
       ),
@@ -1178,6 +1244,12 @@ class _InterfacesPageState extends State<InterfacesPage> {
                         ),
                       ],
                     ),
+                    if (iface.stats != null)
+                      TrafficCountersRow(
+                        stats: iface.stats!,
+                        rxRateBps: _liveRates[iface.name]?.rx,
+                        txRateBps: _liveRates[iface.name]?.tx,
+                      ),
                     DashboardBlock(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -1188,9 +1260,26 @@ class _InterfacesPageState extends State<InterfacesPage> {
                           if (iface.l3Device != null || iface.device != null)
                             KeyValueRow(
                               label: '设备',
-                              value: iface.l3Device ?? iface.device!,
+                              value: [
+                                iface.l3Device ?? iface.device!,
+                                if (iface.mtu != null && iface.mtu! > 0)
+                                  'MTU ${iface.mtu}',
+                              ].join(' · '),
                               mono: true,
                             ),
+                          if (iface.macAddr != null) ...[
+                            const ui.Divider(height: 1),
+                            KeyValueRow(
+                              label: 'MAC',
+                              value: iface.macAddr!,
+                              mono: true,
+                              onTap: () => copyWithToast(
+                                context,
+                                'MAC 地址',
+                                iface.macAddr!,
+                              ),
+                            ),
+                          ],
                           if (iface.ipv4.isNotEmpty) ...[
                             const ui.Divider(height: 1),
                             KeyValueRow(
@@ -1525,8 +1614,6 @@ class _InterfaceEditorSheetState extends State<_InterfaceEditorSheet> {
                     const SizedBox(height: 12),
                     const SheetFieldLabel('获取 IPv6'),
                     ui.SegmentedControl<String>(
-                      size: ui.TonalButtonSize.compact,
-                      stretches: true,
                       value: _ipv6Mode == '0' ? '0' : 'auto',
                       segments: const [('auto', '自动'), ('0', '禁用')],
                       onChanged: (v) => setState(() => _ipv6Mode = v),
@@ -1608,19 +1695,19 @@ class _InterfaceEditorSheetState extends State<_InterfaceEditorSheet> {
                   const SizedBox(height: 14),
                   SheetSectionCard(
                     children: [
-                      _ToggleLine(
+                      SettingsToggleRow(
                         label: '开机自动启动',
                         value: _auto,
                         onChanged: (v) => setState(() => _auto = v),
                       ),
                       const ui.Divider(height: 8),
-                      _ToggleLine(
+                      SettingsToggleRow(
                         label: '使用对端通告 DNS',
                         value: _peerdns,
                         onChanged: (v) => setState(() => _peerdns = v),
                       ),
                       const ui.Divider(height: 8),
-                      _ToggleLine(
+                      SettingsToggleRow(
                         label: '设为默认网关',
                         value: _defaultroute,
                         onChanged: (v) => setState(() => _defaultroute = v),
@@ -1735,7 +1822,7 @@ class _NatUpnpRootSheetState extends State<_NatUpnpRootSheet> {
         ),
       );
     } else {
-      ui.showInSheet<void>(
+      ui.showNestedSheet<void>(
         context,
         builder: (_) => _UpnpBackendConfigPage(store: widget.store),
       );
@@ -1751,7 +1838,7 @@ class _NatUpnpRootSheetState extends State<_NatUpnpRootSheet> {
         ),
       );
     } else {
-      ui.showInSheet<void>(
+      ui.showNestedSheet<void>(
         context,
         builder: (_) => _UpnpAclRulesPage(store: widget.store),
       );
@@ -2156,21 +2243,21 @@ class _UpnpBackendConfigPageState extends State<_UpnpBackendConfigPage> {
                 children: [
                   SheetSectionCard(
                     children: [
-                      _ToggleLine(
+                      SettingsToggleRow(
                         label: '启用 UPnP 服务',
                         value: _cfg.enabled,
                         onChanged: (v) =>
                             setState(() => _cfg = _cfg.copyWith(enabled: v)),
                       ),
                       const ui.Divider(height: 8),
-                      _ToggleLine(
+                      SettingsToggleRow(
                         label: 'UPnP 协议',
                         value: _cfg.enableUpnp,
                         onChanged: (v) =>
                             setState(() => _cfg = _cfg.copyWith(enableUpnp: v)),
                       ),
                       const ui.Divider(height: 8),
-                      _ToggleLine(
+                      SettingsToggleRow(
                         label: 'NAT-PMP / PCP',
                         value: _cfg.enableNatpmp,
                         onChanged: (v) => setState(
@@ -2178,21 +2265,21 @@ class _UpnpBackendConfigPageState extends State<_UpnpBackendConfigPage> {
                         ),
                       ),
                       const ui.Divider(height: 8),
-                      _ToggleLine(
+                      SettingsToggleRow(
                         label: '安全模式',
                         value: _cfg.secureMode,
                         onChanged: (v) =>
                             setState(() => _cfg = _cfg.copyWith(secureMode: v)),
                       ),
                       const ui.Divider(height: 8),
-                      _ToggleLine(
+                      SettingsToggleRow(
                         label: 'IGDv1 兼容模式',
                         value: _cfg.igdv1,
                         onChanged: (v) =>
                             setState(() => _cfg = _cfg.copyWith(igdv1: v)),
                       ),
                       const ui.Divider(height: 8),
-                      _ToggleLine(
+                      SettingsToggleRow(
                         label: '详细日志输出',
                         value: _cfg.logOutput,
                         onChanged: (v) =>
@@ -2401,8 +2488,6 @@ class _UpnpAclRulesPageState extends State<_UpnpAclRulesPage> {
             spacing: 10,
             children: [
               ui.SegmentedControl<String>(
-                size: ui.TonalButtonSize.compact,
-                stretches: true,
                 value: action,
                 segments: const [('allow', '允许'), ('deny', '拒绝')],
                 onChanged: (v) => setLocal(() => action = v),
@@ -2581,33 +2666,6 @@ class _UpnpAclRulesPageState extends State<_UpnpAclRulesPage> {
       showBack: true,
       pillActions: addAction,
       body: body,
-    );
-  }
-}
-
-class _ToggleLine extends StatelessWidget {
-  const _ToggleLine({
-    required this.label,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String label;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(label, style: ui.AppTextStyle.subheadline.of(context)),
-          ),
-          ui.Switch(value: value, onChanged: onChanged),
-        ],
-      ),
     );
   }
 }

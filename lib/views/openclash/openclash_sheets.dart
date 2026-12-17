@@ -978,8 +978,6 @@ class _DnsQuerySheetState extends State<_DnsQuerySheet> {
         ),
         const SizedBox(height: 12),
         ui.SegmentedControl<String>(
-          stretches: true,
-          size: ui.TonalButtonSize.compact,
           value: _recordType,
           onChanged: (v) => setState(() => _recordType = v),
           segments: const [
@@ -2034,8 +2032,6 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                   const SizedBox(height: 14),
                   const SheetFieldLabel('默认出站模式'),
                   ui.SegmentedControl<String>(
-                    stretches: true,
-                    size: ui.TonalButtonSize.compact,
                     value: _operationMode,
                     onChanged: (v) => setState(() => _operationMode = v),
                     segments: const [

@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -497,22 +497,18 @@ class _FirewallPageState extends State<FirewallPage> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: ui.SegmentedControl<int>(
-                    size: ui.TonalButtonSize.section,
-                    value: _tab,
-                    segments: [
-                      (0, '常规区域'),
-                      (1, '端口转发 (${_fw.redirects.length})'),
-                      (2, '通信规则 (${_fw.rules.length})'),
-                      (3, 'NAT (${_fw.nats.length})'),
-                    ],
-                    onChanged: (v) {
-                      dismissKeyboardFocus();
-                      setState(() => _tab = v);
-                    },
-                  ),
+                ui.SegmentedControl<int>(
+                  value: _tab,
+                  segments: [
+                    (0, '常规区域'),
+                    (1, '端口转发 (${_fw.redirects.length})'),
+                    (2, '通信规则 (${_fw.rules.length})'),
+                    (3, 'NAT (${_fw.nats.length})'),
+                  ],
+                  onChanged: (v) {
+                    dismissKeyboardFocus();
+                    setState(() => _tab = v);
+                  },
                 ),
                 const SizedBox(height: 14),
                 if (_tab == 0) _buildGeneralAndZones(cs),
@@ -1011,8 +1007,6 @@ class _PolicyPickerRow extends StatelessWidget {
                 .copyWith(color: cs.onSurfaceVariant),
           ),
           ui.SegmentedControl<String>(
-            size: ui.TonalButtonSize.compact,
-            stretches: true,
             value: value,
             segments: const [
               ('ACCEPT', '接受'),

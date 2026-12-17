@@ -805,8 +805,6 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
           children: [
             const SheetFieldLabel('连接协议'),
             ui.SegmentedControl<bool>(
-              size: ui.TonalButtonSize.section,
-              stretches: true,
               value: _useHttps,
               segments: const [
                 (false, 'HTTP'),
@@ -898,8 +896,6 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
             const SizedBox(height: 12),
             const SheetFieldLabel('SSH 登录方式'),
             ui.SegmentedControl<SshAuthMode>(
-              size: ui.TonalButtonSize.section,
-              stretches: true,
               value: _sshAuthMode,
               segments: const [
                 (SshAuthMode.password, '密码登录'),

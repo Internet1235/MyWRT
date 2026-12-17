@@ -8,6 +8,7 @@ import 'mihomo_client.dart';
 import 'models.dart';
 import 'openclash_models.dart';
 import 'router_file_service.dart';
+import 'security_utils.dart';
 
 /// Complete, stateful, zero-network in-memory OpenWrt + MaoFan + OpenClash +
 /// Mihomo + SSH simulator powering the Test Mode ("测试路由器") experience.
@@ -46,7 +47,13 @@ class DemoRouterBackend {
     'update_check': true,
   };
   DateTime? _upgradeStartedAt;
-  String _upgradeTarget = '1.2.1';
+  String _upgradeTarget = '1.3.0';
+  final Map<String, String> _homeProxyResourceVers = {
+    'china_ip4': '20261215',
+    'china_ip6': '20261215',
+    'china_list': '20261214',
+    'gfw_list': '20261215',
+  };
 
   // ---- UCI database: config -> section -> options ----
   late Map<String, Map<String, Map<String, dynamic>>> _uci;
@@ -119,7 +126,12 @@ class DemoRouterBackend {
       ..['wallpaper_mode'] = 'bing'
       ..['update_check'] = true;
     _upgradeStartedAt = null;
-    _upgradeTarget = '1.2.1';
+    _upgradeTarget = '1.3.0';
+    _homeProxyResourceVers
+      ..['china_ip4'] = '20261215'
+      ..['china_ip6'] = '20261215'
+      ..['china_list'] = '20261214'
+      ..['gfw_list'] = '20261215';
     _anonSecCounter = 100;
     _binaryFiles.clear();
     _mihomoCoreVersion = 'v1.19.12';
@@ -142,6 +154,7 @@ class DemoRouterBackend {
     _services = {
       'openclash': {'enabled': true, 'running': true, 'start': 99},
       'passwall': {'enabled': true, 'running': true, 'start': 99},
+      'homeproxy': {'enabled': true, 'running': true, 'start': 99},
       'maofan-collector': {'enabled': true, 'running': true, 'start': 95},
       'miniupnpd': {'enabled': true, 'running': true, 'start': 94},
       'samba4': {'enabled': true, 'running': true, 'start': 60},
@@ -505,6 +518,105 @@ class DemoRouterBackend {
           'enabled': '1',
         },
       },
+      'homeproxy': {
+        'infra': {
+          '.type': 'homeproxy',
+          'mixed_port': '5330',
+          'redirect_port': '5331',
+          'tproxy_port': '5332',
+          'dns_port': '5333',
+          'tun_name': 'singtun0',
+        },
+        'config': {
+          '.type': 'homeproxy',
+          'main_node': 'hp_hk_01',
+          'main_udp_node': 'same',
+          'dns_server': '8.8.8.8',
+          'china_dns_server': '223.5.5.5',
+          'routing_mode': 'bypass_mainland_china',
+          'routing_port': 'common',
+          'proxy_mode': 'redirect_tproxy',
+          'ipv6_support': '1',
+          'log_level': 'warn',
+        },
+        'routing': {
+          '.type': 'homeproxy',
+          'default_outbound': 'direct-out',
+          'default_outbound_dns': 'default-dns',
+        },
+        'subscription': {
+          '.type': 'homeproxy',
+          'auto_update': '1',
+          'auto_update_time': '3',
+          'update_via_proxy': '0',
+          'allow_insecure': '0',
+          'filter_nodes': 'blacklist',
+          'filter_keywords': ['重置|到期|过期|剩余|套餐', 'Expiration|Remaining'],
+          'packet_encoding': 'xudp',
+          'subscription_url': [
+            'https://demo.sub.mywrt.local/homeproxy/main#高速专线订阅',
+            'https://demo.sub.mywrt.local/homeproxy/stream#流媒体订阅',
+          ],
+        },
+        'server': {'.type': 'homeproxy', 'enabled': '0', 'log_level': 'warn'},
+        'hp_hk_01': {
+          '.type': 'node',
+          'label': '🇭🇰 香港 IEPL 01',
+          'type': 'vless',
+          'address': 'hp-hk01.demo.mywrt.local',
+          'port': '443',
+          'grouphash': md5Hex(
+            utf8.encode('https://demo.sub.mywrt.local/homeproxy/main'),
+          ),
+        },
+        'hp_hk_02': {
+          '.type': 'node',
+          'label': '🇭🇰 香港 BGP 02',
+          'type': 'anytls',
+          'address': 'hp-hk02.demo.mywrt.local',
+          'port': '443',
+          'grouphash': md5Hex(
+            utf8.encode('https://demo.sub.mywrt.local/homeproxy/main'),
+          ),
+        },
+        'hp_jp_01': {
+          '.type': 'node',
+          'label': '🇯🇵 东京原生 01',
+          'type': 'hysteria2',
+          'address': 'hp-jp01.demo.mywrt.local',
+          'port': '8443',
+          'grouphash': md5Hex(
+            utf8.encode('https://demo.sub.mywrt.local/homeproxy/main'),
+          ),
+        },
+        'hp_sg_01': {
+          '.type': 'node',
+          'label': '🇸🇬 新加坡直连 01',
+          'type': 'trojan',
+          'address': 'hp-sg01.demo.mywrt.local',
+          'port': '443',
+          'grouphash': md5Hex(
+            utf8.encode('https://demo.sub.mywrt.local/homeproxy/stream'),
+          ),
+        },
+        'hp_us_01': {
+          '.type': 'node',
+          'label': '🇺🇸 圣何塞 CN2 01',
+          'type': 'shadowsocks',
+          'address': 'hp-us01.demo.mywrt.local',
+          'port': '8388',
+          'grouphash': md5Hex(
+            utf8.encode('https://demo.sub.mywrt.local/homeproxy/stream'),
+          ),
+        },
+        'hp_manual_01': {
+          '.type': 'node',
+          'label': '自建 WireGuard 出口',
+          'type': 'wireguard',
+          'address': 'wg.demo.mywrt.local',
+          'port': '51820',
+        },
+      },
       'openclash': {
         'config': {
           '.type': 'openclash',
@@ -707,6 +819,15 @@ log-level: info
 2026-12-10 19:20:02 [INFO] DNS 分流引擎 chinadns-ng 已就绪，远程 DNS：1.1.1.1
 2026-12-10 19:20:03 [INFO] TCP/UDP 透明代理规则写入完成（绕过大陆模式）
 ''',
+      '/var/run/homeproxy/homeproxy.log': '''2026-12-16 18:10:01 [DAEMON] Reloading service...
+2026-12-16 18:10:02 [DAEMON] sing-box 1.11.4 started.
+''',
+      '/var/run/homeproxy/sing-box-c.log': '''+0800 2026-12-16 18:10:02 INFO [0 0ms] router: loaded 4 rule-sets (bypass_mainland_china)
++0800 2026-12-16 18:10:02 INFO [0 0ms] inbound/redirect[redirect-in]: tcp server started at [::]:5331
++0800 2026-12-16 18:10:02 INFO [0 0ms] inbound/tproxy[tproxy-in]: udp server started at [::]:5332
++0800 2026-12-16 18:10:02 INFO [0 0ms] sing-box started (0.04s)
+''',
+      '/var/run/homeproxy/sing-box-s.log': '',
       '/etc/apk/repositories.d/distfeeds.list': '''https://downloads.immortalwrt.org/releases/24.10.2/targets/mediatek/filogic/packages/packages.adb
 https://downloads.immortalwrt.org/releases/24.10.2/packages/aarch64_cortex-a53/base/packages.adb
 https://downloads.immortalwrt.org/releases/24.10.2/packages/aarch64_cortex-a53/luci/packages.adb
@@ -1232,6 +1353,16 @@ start_service() { config_foreach setup_cron schedule; }
         'version': '0.46.086-beta',
         'size': 1572864,
         'description': 'Clash / Mihomo client for OpenWrt LuCI',
+      },
+      'luci-app-homeproxy': {
+        'version': '2026.11.18-r1',
+        'size': 143360,
+        'description': 'The modern ImmortalWrt proxy platform (powered by sing-box)',
+      },
+      'sing-box': {
+        'version': '1.11.4-r1',
+        'size': 8912896,
+        'description': 'The universal proxy platform',
       },
       'luci-app-samba4': {
         'version': '24.364.71483',
@@ -1809,9 +1940,11 @@ start_service() { config_foreach setup_cron schedule; }
               'uci': ['*'],
               'file': ['*'],
               'rc': ['*'],
+              'service': ['*'],
               'luci': ['*'],
               'luci-rpc': ['*'],
               'network': ['*'],
+              'network.device': ['*'],
               'network.interface': ['*'],
               'network.wireless': ['*'],
               'iwinfo': ['*'],
@@ -1819,6 +1952,7 @@ start_service() { config_foreach setup_cron schedule; }
               'log': ['*'],
               'luci.upnp': ['*'],
               'luci.wolultra': ['*'],
+              'luci.homeproxy': ['*'],
             },
           },
         },
@@ -1842,6 +1976,35 @@ start_service() { config_foreach setup_cron schedule; }
     }
     if (object == 'rc') {
       return _handleRc(method, params);
+    }
+    if (object == 'service' && method == 'list') {
+      final name = asStr(params['name']) ?? '';
+      if (name.isEmpty || name == 'homeproxy') {
+        final hpSvc = _services['homeproxy'];
+        final hpRunning = asBool(hpSvc?['running']);
+        final serverEnabled =
+            asStr(_uci['homeproxy']?['server']?['enabled']) == '1';
+        return (
+          code: 0,
+          data: {
+            if (hpSvc != null)
+              'homeproxy': {
+                'instances': {
+                  if (hpRunning) 'sing-box-c': {'running': true, 'pid': 4412},
+                  if (hpRunning && serverEnabled)
+                    'sing-box-s': {'running': true, 'pid': 4418},
+                },
+              },
+          },
+        );
+      }
+      return (code: 0, data: const {});
+    }
+    if (object == 'network.device' && method == 'status') {
+      return (code: 0, data: _buildDeviceStatuses());
+    }
+    if (object == 'luci.homeproxy') {
+      return _handleHomeProxyRpc(method, params);
     }
     if (object == 'log' && method == 'read') {
       final maxLines = asInt(params['lines']) ?? 120;
@@ -2092,6 +2255,103 @@ start_service() { config_foreach setup_cron schedule; }
         });
         _appendSyslog('maofan: settings saved');
         return (code: 0, data: {'ok': true, 'restarted': false});
+      case 'config_export':
+        final devices = <Map<String, dynamic>>[];
+        for (final c in _clients) {
+          final cname = (c['custom_name'] as String?)?.trim() ?? '';
+          final cacc = (c['custom_access'] as String?)?.trim() ?? '';
+          final icon = (c['icon'] as String?)?.trim() ?? '';
+          if (cname.isNotEmpty || cacc.isNotEmpty || icon.isNotEmpty) {
+            devices.add({
+              'mac': (c['mac'] as String).toLowerCase(),
+              if (cname.isNotEmpty) 'name': cname,
+              if (icon.isNotEmpty) 'icon': icon,
+              if (cacc.isNotEmpty) 'access': cacc,
+            });
+          }
+        }
+        return (
+          code: 0,
+          data: {
+            'ok': true,
+            'schema': 'maofan-backup-v1',
+            'exported_at': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+            'settings': Map<String, dynamic>.from(_maofanSettings),
+            'devices': devices,
+          },
+        );
+      case 'config_import':
+        Map<String, dynamic>? parsed;
+        final rawPayload = params['payload'];
+        if (rawPayload is String && rawPayload.trim().isNotEmpty) {
+          try {
+            final dec = jsonDecode(rawPayload);
+            if (dec is Map) parsed = Map<String, dynamic>.from(dec);
+          } catch (_) {}
+        } else if (rawPayload is Map) {
+          parsed = Map<String, dynamic>.from(rawPayload);
+        }
+        if (parsed == null ||
+            (parsed['settings'] is! Map && parsed['devices'] is! List)) {
+          return (
+            code: 0,
+            data: {'ok': false, 'error': '备份 JSON 格式不正确，缺少 devices 或 settings 字段'},
+          );
+        }
+        var updatedSettings = false;
+        if (parsed['settings'] is Map) {
+          final st = asMap(parsed['settings']);
+          if (st['wan'] is String) _maofanSettings['wan'] = st['wan'];
+          if (st['nav_layout'] == 'top' || st['nav_layout'] == 'side') {
+            _maofanSettings['nav_layout'] = st['nav_layout'];
+          }
+          if (st['temp_layout'] == 'stack' || st['temp_layout'] == 'grid') {
+            _maofanSettings['temp_layout'] = st['temp_layout'];
+          }
+          if (st['brand_title'] is String) {
+            _maofanSettings['brand_title'] = st['brand_title'];
+          }
+          if (st['wallpaper_mode'] is String) {
+            _maofanSettings['wallpaper_mode'] = st['wallpaper_mode'];
+          }
+          if (st['update_check'] is bool) {
+            _maofanSettings['update_check'] = st['update_check'];
+          }
+          updatedSettings = true;
+        }
+        var importedDevices = 0;
+        if (parsed['devices'] is List) {
+          for (final item in parsed['devices'] as List) {
+            if (item is! Map) continue;
+            final mac = (item['mac'] ?? '').toString().trim().toLowerCase();
+            if (mac.isEmpty) continue;
+            for (final c in _clients) {
+              if ((c['mac'] as String).toLowerCase() == mac) {
+                final n = (item['name'] ?? '').toString().trim();
+                final ic = (item['icon'] ?? '').toString().trim();
+                final ac = (item['access'] ?? '').toString().trim();
+                if (n.isNotEmpty) {
+                  c['custom_name'] = n;
+                  c['name'] = n;
+                }
+                if (ic.isNotEmpty) c['icon'] = ic;
+                if (ac.isNotEmpty) c['custom_access'] = ac;
+                break;
+              }
+            }
+            importedDevices++;
+          }
+        }
+        _appendSyslog('maofan: imported config backup ($importedDevices devices)');
+        return (
+          code: 0,
+          data: {
+            'ok': true,
+            'imported_devices': importedDevices,
+            'updated_settings': updatedSettings,
+            'settings': updatedSettings ? _maofanSettings : null,
+          },
+        );
       case 'nat_start':
         _natRunning = true;
         Timer(const Duration(milliseconds: 1100), () {
@@ -2101,8 +2361,8 @@ start_service() { config_foreach setup_cron schedule; }
         });
         return (code: 0, data: {'started': true});
       case 'upgrade_start':
-        final target = (asStr(params['target']) ?? '1.2.1').replaceFirst(RegExp(r'^[vV]'), '');
-        _upgradeTarget = target.isEmpty ? '1.2.1' : target;
+        final target = (asStr(params['target']) ?? '1.3.0').replaceFirst(RegExp(r'^[vV]'), '');
+        _upgradeTarget = target.isEmpty ? '1.3.0' : target;
         _upgradeStartedAt = DateTime.now();
         _appendSyslog('maofan: started simulated online upgrade to v$_upgradeTarget');
         return (
@@ -2823,9 +3083,12 @@ start_service() { config_foreach setup_cron schedule; }
     ];
 
     final filtered = allEntries.where((e) {
-      if (filterIp.isNotEmpty &&
-          (e['src_ip'] as String).toLowerCase() != filterIp) {
-        return false;
+      if (filterIp.isNotEmpty) {
+        if (filterIp == '__router__') {
+          if (e['is_router'] != true) return false;
+        } else if ((e['src_ip'] as String).toLowerCase() != filterIp) {
+          return false;
+        }
       }
       if (filterProto.isNotEmpty &&
           (e['proto'] as String).toLowerCase() != filterProto) {
@@ -2881,6 +3144,138 @@ start_service() { config_foreach setup_cron schedule; }
       if (proto == 'udp') agg['udp'] = (agg['udp'] as int) + 1;
     }
 
+    final viewMode = (asStr(params['view']) ?? 'both').toLowerCase();
+    final groupBy = asStr(params['group_by']) ?? 'ip';
+    final scope = asStr(params['scope']) ?? 'external';
+    final weight = asStr(params['weight']) ?? 'rate';
+    Map<String, dynamic>? graphPayload;
+    if (viewMode != 'list') {
+      final leftMap = <String, Map<String, dynamic>>{};
+      final rightMap = <String, Map<String, dynamic>>{};
+      final edges = <Map<String, dynamic>>[];
+      var idx = 0;
+      for (final e in filtered) {
+        final dstIp = e['dst_ip'] as String;
+        final isLanDst = dstIp.startsWith('10.0.0.');
+        if (scope == 'external' && isLanDst) continue;
+        final isRouter = e['is_router'] == true;
+        final srcIp = e['src_ip'] as String;
+        final lid = isRouter ? '__router__' : srcIp;
+        final bytes = asInt(e['bytes']) ?? 0;
+        final rxBps = (bytes ~/ 120) + (idx * 6400);
+        final txBps = (bytes ~/ 480) + (idx * 1800);
+        final bps = rxBps + txBps;
+        final proto = e['proto'] as String;
+        final ln = leftMap.putIfAbsent(
+          lid,
+          () => {
+            'id': lid,
+            'name': e['device_name'],
+            'ip': srcIp,
+            'mac': e['device_mac'],
+            'icon': e['device_icon'],
+            'is_router': isRouter,
+            'count': 0,
+            'tcp': 0,
+            'udp': 0,
+            'bytes': 0,
+            'rx_bps': 0,
+            'tx_bps': 0,
+            'bps': 0,
+            'targets': 0,
+          },
+        );
+        ln['count'] = (ln['count'] as int) + 1;
+        ln[proto] = ((ln[proto] as int?) ?? 0) + 1;
+        ln['bytes'] = (ln['bytes'] as int) + bytes;
+        ln['rx_bps'] = (ln['rx_bps'] as int) + rxBps;
+        ln['tx_bps'] = (ln['tx_bps'] as int) + txBps;
+        ln['bps'] = (ln['bps'] as int) + bps;
+        ln['targets'] = (ln['targets'] as int) + 1;
+
+        final dstPort = e['dst_port'];
+        final rKey = switch (groupBy) {
+          'ip_port' => '$dstIp:$dstPort',
+          'subnet' => '${dstIp.split('.').take(3).join('.')}.0/24',
+          _ => dstIp,
+        };
+        final svc = (e['service'] ?? '').toString();
+        final rn = rightMap.putIfAbsent(
+          rKey,
+          () => {
+            'id': rKey,
+            'label': groupBy == 'subnet' ? rKey : (svc.isNotEmpty ? svc : rKey),
+            'sublabel': isLanDst ? '内网主机' : rKey,
+            'ip': dstIp,
+            'scope': isLanDst ? 'lan' : 'wan',
+            'filter_q': groupBy == 'subnet'
+                ? '${dstIp.split('.').take(3).join('.')}.'
+                : rKey,
+            'count': 0,
+            'tcp': 0,
+            'udp': 0,
+            'bytes': 0,
+            'rx_bps': 0,
+            'tx_bps': 0,
+            'bps': 0,
+            'devices': 1,
+            'services': svc.isNotEmpty ? [svc] : const <String>[],
+            'offload': false,
+            'inbound': false,
+          },
+        );
+        rn['count'] = (rn['count'] as int) + 1;
+        rn[proto] = ((rn[proto] as int?) ?? 0) + 1;
+        rn['bytes'] = (rn['bytes'] as int) + bytes;
+        rn['rx_bps'] = (rn['rx_bps'] as int) + rxBps;
+        rn['tx_bps'] = (rn['tx_bps'] as int) + txBps;
+        rn['bps'] = (rn['bps'] as int) + bps;
+
+        edges.add({
+          'id': '$lid->$rKey#$idx',
+          'source': lid,
+          'target': rKey,
+          'target_filter_q': rn['filter_q'],
+          'status': e['state_group'] == 'closing'
+              ? 'closing'
+              : (rxBps >= txBps ? 'downloading' : 'uploading'),
+          'count': 1,
+          'tcp': proto == 'tcp' ? 1 : 0,
+          'udp': proto == 'udp' ? 1 : 0,
+          'other': 0,
+          'bytes': bytes,
+          'rx_bytes': (bytes * 0.78).round(),
+          'tx_bytes': (bytes * 0.22).round(),
+          'rx_bps': rxBps,
+          'tx_bps': txBps,
+          'bps': bps,
+          'services': svc.isNotEmpty ? [svc] : const <String>[],
+        });
+        idx++;
+      }
+      graphPayload = {
+        'nodes': {
+          'left': leftMap.values.toList(),
+          'right': rightMap.values.toList(),
+        },
+        'edges': edges,
+        'meta': {
+          'group_by': groupBy,
+          'effective_scope': scope,
+          'weight': weight,
+          'has_bytes': true,
+          'rate_ready': true,
+          'has_rate': true,
+          'has_offload': false,
+          'total_devices': leftMap.length,
+          'total_targets': rightMap.length,
+          'total_edges': edges.length,
+          'hidden_devices': 0,
+          'hidden_targets': 0,
+        },
+      };
+    }
+
     return {
       'time': nowSec,
       'summary': {
@@ -2892,12 +3287,189 @@ start_service() { config_foreach setup_cron schedule; }
         'udp': udpCount,
         'udp_assured': udpAss,
         'other': 0,
+        'client_count': devAggMap.values.where((d) => d['is_router'] != true).length,
+        'remote_count': 0,
       },
       'devices': devAggMap.values.toList(),
+      'devices_total': devAggMap.length,
       'matched': filtered.length,
       'limit': limit,
-      'entries': filtered.take(limit).toList(),
+      'entries': viewMode == 'graph' ? const <Map<String, dynamic>>[] : filtered.take(limit).toList(),
+      'graph': ?graphPayload,
     };
+  }
+
+  Map<String, dynamic> _buildDeviceStatuses() {
+    final wanUp = _ifaceUp['wan'] ?? true;
+    final bump = _tick;
+    Map<String, dynamic> dev({
+      required bool up,
+      required String mac,
+      required int mtu,
+      String? speed,
+      String type = 'Network device',
+      List<String>? members,
+      required int rxBytes,
+      required int txBytes,
+      required int rxPkts,
+      required int txPkts,
+      int rxErr = 0,
+      int txErr = 0,
+      int rxDrop = 0,
+      int txDrop = 0,
+    }) => {
+      'up': up,
+      'carrier': up,
+      'mtu': mtu,
+      'macaddr': mac,
+      'speed': ?speed,
+      'type': type,
+      'bridge-members': ?members,
+      'statistics': {
+        'rx_bytes': rxBytes,
+        'tx_bytes': txBytes,
+        'rx_packets': rxPkts,
+        'tx_packets': txPkts,
+        'rx_errors': rxErr,
+        'tx_errors': txErr,
+        'rx_dropped': rxDrop,
+        'tx_dropped': txDrop,
+      },
+    };
+    final wanRx = _totalRxBytes + bump * 1200000;
+    final wanTx = _totalTxBytes + bump * 340000;
+    return {
+      'pppoe-wan': dev(
+        up: wanUp,
+        mac: '00:00:00:00:00:00',
+        mtu: 1492,
+        type: 'tunnel',
+        rxBytes: wanRx,
+        txBytes: wanTx,
+        rxPkts: wanRx ~/ 1120,
+        txPkts: wanTx ~/ 840,
+      ),
+      'eth1': dev(
+        up: wanUp,
+        mac: '94:83:C4:10:22:01',
+        mtu: 1500,
+        speed: wanUp ? '2500F' : null,
+        rxBytes: wanRx + 18 * 1024 * 1024,
+        txBytes: wanTx + 6 * 1024 * 1024,
+        rxPkts: (wanRx ~/ 1100) + 14200,
+        txPkts: (wanTx ~/ 820) + 6400,
+      ),
+      'br-lan': dev(
+        up: true,
+        mac: '94:83:C4:10:22:02',
+        mtu: 1500,
+        type: 'bridge',
+        members: const ['lan1', 'lan2', 'lan3', 'lan4', 'phy0-ap0', 'phy1-ap0'],
+        rxBytes: (wanTx * 1.35).round() + 420 * 1024 * 1024,
+        txBytes: (wanRx * 1.18).round() + 980 * 1024 * 1024,
+        rxPkts: (wanTx ~/ 760) + 512000,
+        txPkts: (wanRx ~/ 1080) + 924000,
+      ),
+      'lan1': dev(
+        up: true,
+        mac: '94:83:C4:10:22:03',
+        mtu: 1500,
+        speed: '2500F',
+        rxBytes: 184 * 1024 * 1024 * 1024 + bump * 820000,
+        txBytes: 92 * 1024 * 1024 * 1024 + bump * 410000,
+        rxPkts: 142800000 + bump * 620,
+        txPkts: 78400000 + bump * 340,
+      ),
+      'lan2': dev(
+        up: true,
+        mac: '94:83:C4:10:22:04',
+        mtu: 1500,
+        speed: '1000F',
+        rxBytes: 42 * 1024 * 1024 * 1024 + bump * 260000,
+        txBytes: 118 * 1024 * 1024 * 1024 + bump * 520000,
+        rxPkts: 36200000 + bump * 210,
+        txPkts: 96400000 + bump * 410,
+      ),
+      'lan3': dev(
+        up: true,
+        mac: '94:83:C4:10:22:05',
+        mtu: 1500,
+        speed: '1000F',
+        rxBytes: 12 * 1024 * 1024 * 1024 + bump * 48000,
+        txBytes: 64 * 1024 * 1024 * 1024 + bump * 190000,
+        rxPkts: 11400000 + bump * 42,
+        txPkts: 51200000 + bump * 155,
+      ),
+      'lan4': dev(
+        up: false,
+        mac: '94:83:C4:10:22:06',
+        mtu: 1500,
+        rxBytes: 0,
+        txBytes: 0,
+        rxPkts: 0,
+        txPkts: 0,
+      ),
+    };
+  }
+
+  ({int code, Map<String, dynamic> data}) _handleHomeProxyRpc(
+    String method,
+    Map<String, dynamic> params,
+  ) {
+    switch (method) {
+      case 'singbox_get_features':
+        return (
+          code: 0,
+          data: {
+            'version': '1.11.4',
+            'with_quic': true,
+            'with_gvisor': true,
+            'hp_has_ip_full': true,
+            'hp_has_tcp_brutal': false,
+            'hp_has_tproxy': true,
+            'hp_has_tun': true,
+          },
+        );
+      case 'connection_check':
+        final site = asStr(params['site']) ?? '';
+        if (site == 'baidu') return (code: 0, data: {'result': true});
+        if (site == 'google') {
+          return (
+            code: 0,
+            data: {'result': asBool(_services['homeproxy']?['running'])},
+          );
+        }
+        return (code: 0, data: {'result': false, 'error': 'illegal site'});
+      case 'resources_get_version':
+        final type = asStr(params['type']) ?? '';
+        final ver = _homeProxyResourceVers[type];
+        if (ver == null) {
+          return (code: 0, data: {'version': '', 'error': 'Not found'});
+        }
+        return (code: 0, data: {'version': ver, 'error': null});
+      case 'resources_update':
+        final type = asStr(params['type']) ?? '';
+        if (!_homeProxyResourceVers.containsKey(type)) {
+          return (code: 0, data: {'status': 255, 'error': 'illegal type'});
+        }
+        final prev = _homeProxyResourceVers[type];
+        const latest = '20261216';
+        if (prev == latest) {
+          return (code: 0, data: {'status': 3});
+        }
+        _homeProxyResourceVers[type] = latest;
+        _appendSyslog('homeproxy: updated resource $type -> $latest');
+        return (code: 0, data: {'status': 0});
+      case 'log_clean':
+        final type = asStr(params['type']) ?? '';
+        if (type == 'homeproxy' || type == 'sing-box-c' || type == 'sing-box-s') {
+          _files['/var/run/homeproxy/$type.log'] = '';
+          return (code: 0, data: {'result': true});
+        }
+        return (code: 0, data: {'result': false, 'error': 'illegal type'});
+      default:
+        return (code: 0, data: const {});
+    }
   }
 
   // ==================== UCI Engine ====================
@@ -3574,6 +4146,20 @@ start_service() { config_foreach setup_cron schedule; }
       }
     }
 
+    if (cmd == '/etc/homeproxy/scripts/update_subscriptions.uc' ||
+        (cmd.endsWith('ucode') &&
+            args.any((a) => a.contains('update_subscriptions.uc')))) {
+      final now = DateTime.now()
+          .toIso8601String()
+          .substring(0, 19)
+          .replaceFirst('T', ' ');
+      const msg = 'HomeProxy 订阅更新完成（共 6 个可用节点）';
+      _files['/var/run/homeproxy/homeproxy.log'] =
+          '${_files['/var/run/homeproxy/homeproxy.log'] ?? ''}$now [SUBSCRIBE] $msg\n';
+      _appendSyslog('homeproxy: $msg');
+      return {'code': 0, 'stdout': '$msg\n', 'stderr': ''};
+    }
+
     if (cmd == '/usr/bin/lua' &&
         args.isNotEmpty &&
         args.first.contains('passwall') &&
@@ -3733,12 +4319,13 @@ start_service() { config_foreach setup_cron schedule; }
 
   MaofanReleaseInfo getDemoMaofanRelease() {
     return const MaofanReleaseInfo(
-      version: '1.2.1',
-      date: '2026-12-07',
+      version: '1.3.0',
+      date: '2026-12-12',
       notes: [
-        '演示模式模拟新版本：支持一键在线升级进度体验',
-        '优化 Wi-Fi 7 MLO 设备兼容与客户端速率曲线精度',
-        '增强多 WAN 状态检测与 NAT 探测稳定性',
+        '新增实时连接流向关系图，支持按 IP/端口/网段与速率权重切换',
+        '新增配置一键导出与从 JSON 备份恢复（含自定义设备信息）',
+        '支持 3 秒级单设备实时速率采样与 Wi-Fi 频段筛选',
+        '增强 AMD k10temp 温度与联发科 HNAT / TurboACC 加速识别',
       ],
       releaseUrl: 'https://github.com/huladabang/luci-theme-maofan/releases',
       installCmd: MaofanReleaseInfo.defaultInstallCmd,

@@ -387,8 +387,6 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                 child: ui.SegmentedControl<int>(
-                  stretches: true,
-                  size: ui.TonalButtonSize.section,
                   value: ctrl.logSourceIndex,
                   onChanged: ctrl.setLogSourceIndex,
                   segments: const [

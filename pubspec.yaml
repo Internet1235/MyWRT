@@ -1,7 +1,7 @@
 name: maofan_router
 description: Native OpenWrt / MyWRT router manager built with Flutter and prism_ui (FlClash design system, zero Material 3, zero WebView).
 publish_to: 'none'
-version: 1.6.2+20
+version: 1.7.0+21
 
 environment:
   sdk: '>=3.14.0 <4.0.0'
@@ -24,7 +24,6 @@ dev_dependencies:
 flutter:
   uses-material-design: false
   assets:
-    - assets/images/mywrt_icon.png
     - assets/images/mywrt_icon_light.png
     - assets/images/mywrt_icon_dark.png
     - assets/images/openclash_logo.png

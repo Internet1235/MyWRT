@@ -503,22 +503,18 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                       fill: ui.SurfaceLevel.card.colorOf(cs),
                       onChanged: (v) => setState(() => _query = v),
                     ),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: ui.SegmentedControl<String>(
-                        size: ui.TonalButtonSize.section,
-                        value: _filterTab,
-                        segments: [
-                          ('installed', '已安装 ($installedCount)'),
-                          ('available', '可安装'),
-                          ('updates', '可升级 ($updatesCount)'),
-                          ('all', '全部'),
-                        ],
-                        onChanged: (v) {
-                          dismissKeyboardFocus();
-                          setState(() => _filterTab = v);
-                        },
-                      ),
+                    ui.SegmentedControl<String>(
+                      value: _filterTab,
+                      segments: [
+                        ('installed', '已安装 ($installedCount)'),
+                        ('available', '可安装'),
+                        ('updates', '可升级 ($updatesCount)'),
+                        ('all', '全部'),
+                      ],
+                      onChanged: (v) {
+                        dismissKeyboardFocus();
+                        setState(() => _filterTab = v);
+                      },
                     ),
                   ],
                 ),

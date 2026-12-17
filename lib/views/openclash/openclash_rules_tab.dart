@@ -242,8 +242,6 @@ class _OpenClashRulesTabState extends State<OpenClashRulesTab> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                 child: ui.SegmentedControl<int>(
-                  stretches: true,
-                  size: ui.TonalButtonSize.section,
                   value: _section,
                   onChanged: (v) => setState(() => _section = v),
                   segments: [

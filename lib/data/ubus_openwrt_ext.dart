@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'models.dart';
@@ -103,6 +104,41 @@ extension UbusOpenWrtExtensions on UbusClient {
 
   Future<void> uciCommit(String config) async {
     await call('uci', 'commit', {'config': config});
+  }
+
+  Future<void> uciSetAndCommit(
+    String config,
+    String section,
+    Map<String, dynamic> values,
+  ) async {
+    await uciSetValues(config, section, values);
+    await uciCommit(config);
+  }
+
+  /// Lightweight TCP connect latency probe (returns ms, or 0 on timeout/fail).
+  Future<int> probeTcpLatency(
+    String host,
+    int port, {
+    String? mockKey,
+    Duration timeout = const Duration(milliseconds: 2800),
+  }) async {
+    if (isMocked) {
+      final hash = (mockKey ?? '$host:$port').hashCode.abs();
+      return 28 + (hash % 145);
+    }
+    final cleanHost = host.trim();
+    if (cleanHost.isEmpty || port <= 0) return 0;
+    final sw = Stopwatch()..start();
+    Socket? sock;
+    try {
+      sock = await Socket.connect(cleanHost, port, timeout: timeout);
+      sw.stop();
+      return sw.elapsedMilliseconds.clamp(1, 9999);
+    } catch (_) {
+      return 0;
+    } finally {
+      sock?.destroy();
+    }
   }
 
   // ==================== 1. Realtime Stats (luci.getRealtimeStats) ====================

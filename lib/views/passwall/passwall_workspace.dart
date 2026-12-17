@@ -9,6 +9,7 @@ import '../../data/router_store.dart';
 import '../../data/ubus_passwall_ext.dart';
 import '../../ui/app_icons.dart';
 import '../../ui/dashboard_chrome.dart';
+import '../../ui/proxy_components.dart';
 import '../openclash/flclash_components.dart';
 import '../openclash/openclash_sheets.dart';
 
@@ -413,6 +414,24 @@ class _PassWallPageState extends State<PassWallPage> {
     }).toList();
   }
 
+  List<Widget> _buildStandaloneActions() {
+    if (_selected != 1) return const [];
+    return [
+      GlassCircleButton(
+        tooltip: '搜索节点',
+        onPressed: () {
+          final next = !_nodeSearchVisible.value;
+          _nodeSearchVisible.value = next;
+          if (!next) {
+            _nodeSearchCtrl.clear();
+            dismissKeyboardFocus();
+          }
+        },
+        icon: const ui.GlyphIcon(ui.Glyphs.search, size: 20),
+      ),
+    ];
+  }
+
   List<Widget> _buildPillActions(BuildContext barCtx) {
     if (_selected == 0) {
       return [
@@ -428,18 +447,6 @@ class _PassWallPageState extends State<PassWallPage> {
       ];
     }
     return [
-      ui.IconButton(
-        tooltip: '搜索节点',
-        onPressed: () {
-          final next = !_nodeSearchVisible.value;
-          _nodeSearchVisible.value = next;
-          if (!next) {
-            _nodeSearchCtrl.clear();
-            dismissKeyboardFocus();
-          }
-        },
-        icon: const ui.GlyphIcon(ui.Glyphs.search, size: 20),
-      ),
       ui.IconButton(
         tooltip: '测速节点',
         onPressed: _config.nodes.isEmpty ? null : _probeVisibleNodes,
@@ -499,6 +506,7 @@ class _PassWallPageState extends State<PassWallPage> {
         onCloseSearch: _closeSearch,
         listenable: _barListenable,
         loading: _busyNotifier,
+        standaloneActions: _buildStandaloneActions(),
         pillActionsBuilder: _buildPillActions,
         menuBuilder: (barCtx) => () => _buildMenuItems(barCtx),
       ),
@@ -739,8 +747,6 @@ class _PassWallPageState extends State<PassWallPage> {
                 ],
               ),
               ui.SegmentedControl<String>(
-                stretches: true,
-                size: ui.TonalButtonSize.compact,
                 value: currentMode,
                 onChanged: _setProxyMode,
                 segments: const [
@@ -778,7 +784,7 @@ class _PassWallPageState extends State<PassWallPage> {
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
           child: Column(
             children: [
-              _PassWallControlRow(
+              ProxyControlRow(
                 glyph: AppIcons.link,
                 title: '订阅管理与更新',
                 subtitle: _config.subscriptions.isEmpty
@@ -789,22 +795,16 @@ class _PassWallPageState extends State<PassWallPage> {
                     : null,
                 onTap: _openSubscriptionsSheet,
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: ui.Divider(height: 1),
-              ),
-              _PassWallControlRow(
+              const ProxyInsetDivider(),
+              ProxyControlRow(
                 glyph: AppIcons.settings,
                 title: '基础设置',
                 subtitle:
                     '${_config.localhostProxy ? '本机代理开' : '本机代理关'} · DNS ${_config.dnsShunt}',
                 onTap: _openSettingsSheet,
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: ui.Divider(height: 1),
-              ),
-              _PassWallControlRow(
+              const ProxyInsetDivider(),
+              ProxyControlRow(
                 glyph: AppIcons.logs,
                 title: '运行日志',
                 subtitle: '查看 /tmp/log/${_config.backend}.log',
@@ -838,8 +838,6 @@ class _PassWallPageState extends State<PassWallPage> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: ui.SegmentedControl<bool>(
-              stretches: true,
-              size: ui.TonalButtonSize.section,
               value: _editingUdp,
               segments: const [
                 (false, 'TCP 主节点'),
@@ -855,13 +853,13 @@ class _PassWallPageState extends State<PassWallPage> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: BentoTwoColumn(
-                left: _QuickSpecialNodeCard(
+                left: ProxyQuickNodeCard(
                   title: '与 TCP 相同',
                   subtitle: _config.activeTcpNodeLabel,
                   selected: _config.udpNode == 'same',
                   onTap: () => unawaited(_selectNode('same', isUdp: true)),
                 ),
-                right: _QuickSpecialNodeCard(
+                right: ProxyQuickNodeCard(
                   title: '不代理 UDP',
                   subtitle: '关闭 UDP 转发',
                   selected: _config.udpNode == 'nil' || _config.udpNode.isEmpty,
@@ -945,8 +943,9 @@ class _PassWallPageState extends State<PassWallPage> {
                     final selected = activeId == node.section;
                     final testing = _testingNodes.contains(node.section);
                     final latency = _nodeLatencies[node.section];
-                    return _PassWallNodeCard(
-                      node: node,
+                    return ProxyNodeTile(
+                      title: node.displayLabel,
+                      badge: node.protocolBadge,
                       selected: selected,
                       testing: testing,
                       latencyMs: latency,
@@ -959,274 +958,6 @@ class _PassWallPageState extends State<PassWallPage> {
                 ),
         ),
       ],
-    );
-  }
-}
-
-class _PassWallControlRow extends StatelessWidget {
-  const _PassWallControlRow({
-    required this.glyph,
-    required this.title,
-    required this.subtitle,
-    this.trailing,
-    required this.onTap,
-  });
-
-  final ui.Glyph glyph;
-  final String title;
-  final String subtitle;
-  final Widget? trailing;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = context.colorScheme;
-    return ui.PressSurface(
-      fill: const Color(0x00000000),
-      shape: ui.AppShape.all(20),
-      onPressed: onTap,
-      child: ui.ListRow(
-        leading: Container(
-          width: 34,
-          height: 34,
-          decoration: ShapeDecoration(
-            color: ui.SurfaceLevel.block.colorOf(cs),
-            shape: ui.AppShape.all(11),
-          ),
-          alignment: Alignment.center,
-          child: ui.GlyphIcon(glyph, size: 18, color: cs.primary),
-        ),
-        title: Text(title),
-        subtitle: Text(subtitle),
-        trailing:
-            trailing ??
-            ui.GlyphIcon(
-              ui.Glyphs.chevronForward,
-              size: 16,
-              color: cs.onSurfaceVariant,
-            ),
-      ),
-    );
-  }
-}
-
-class _QuickSpecialNodeCard extends StatelessWidget {
-  const _QuickSpecialNodeCard({
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = context.colorScheme;
-    final dark = cs.brightness == Brightness.dark;
-    final fill = selected
-        ? (dark
-              ? cs.primary.withValues(alpha: 0.16)
-              : cs.primaryContainer.withValues(alpha: 0.50))
-        : ui.SurfaceLevel.card.colorOf(cs);
-    return ui.PressSurface(
-      fill: fill,
-      shape: ui.AppShape.all(18),
-      onPressed: onTap,
-      child: Container(
-        decoration: ShapeDecoration(
-          shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(
-              color: selected
-                  ? cs.primary.withValues(alpha: 0.58)
-                  : const Color(0x00000000),
-              width: selected ? 1.2 : 0.6,
-            ),
-          ),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          spacing: 8,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 2,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ui.AppTextStyle.footnote.of(
-                      context,
-                      emphasized: true,
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ui.AppTextStyle.caption2
-                        .of(context)
-                        .copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-            if (selected) _NodeCheckBadge(cs: cs),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PassWallNodeCard extends StatelessWidget {
-  const _PassWallNodeCard({
-    required this.node,
-    required this.selected,
-    required this.testing,
-    required this.latencyMs,
-    required this.onSelect,
-    required this.onProbe,
-  });
-
-  final PassWallNode node;
-  final bool selected;
-  final bool testing;
-  final int? latencyMs;
-  final VoidCallback onSelect;
-  final VoidCallback onProbe;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = context.colorScheme;
-    final dark = cs.brightness == Brightness.dark;
-    final fill = selected
-        ? (dark
-              ? cs.primary.withValues(alpha: 0.16)
-              : cs.primaryContainer.withValues(alpha: 0.50))
-        : ui.SurfaceLevel.card.colorOf(cs);
-    final shape = ui.AppShape.all(18);
-
-    Widget delayBadge;
-    if (testing) {
-      delayBadge = const ui.ActivityIndicator(size: 13);
-    } else if (latencyMs == null) {
-      delayBadge = ui.GlyphIcon(AppIcons.bolt, size: 15, color: cs.primary);
-    } else if (latencyMs! <= 0) {
-      delayBadge = Text(
-        '超时',
-        style: ui.AppTextStyle.caption2
-            .of(context, emphasized: true)
-            .copyWith(color: cs.destructive),
-      );
-    } else {
-      final c = latencyMs! < 200
-          ? cs.success
-          : (latencyMs! < 600 ? cs.warning : cs.destructive);
-      delayBadge = Text(
-        '$latencyMs ms',
-        style: ui.AppTextStyle.caption2
-            .of(context, emphasized: true)
-            .toTabular
-            .copyWith(color: c),
-      );
-    }
-
-    return ui.PressSurface(
-      fill: fill,
-      shape: shape,
-      onPressed: onSelect,
-      child: Container(
-        decoration: ShapeDecoration(
-          shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(
-              color: selected
-                  ? cs.primary.withValues(alpha: 0.58)
-                  : const Color(0x00000000),
-              width: selected ? 1.2 : 0.6,
-            ),
-          ),
-        ),
-        padding: const EdgeInsets.fromLTRB(11, 10, 9, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              spacing: 6,
-              children: [
-                Expanded(
-                  child: Text(
-                    node.displayLabel,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: ui.AppTextStyle.footnote.of(
-                      context,
-                      emphasized: true,
-                    ),
-                  ),
-                ),
-                if (selected) _NodeCheckBadge(cs: cs),
-              ],
-            ),
-            Row(
-              spacing: 4,
-              children: [
-                Expanded(
-                  child: Text(
-                    node.protocolBadge,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ui.AppTextStyle.caption2
-                        .of(context)
-                        .copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ),
-                ui.PressRegion(
-                  onTap: testing ? null : onProbe,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 2,
-                    ),
-                    child: delayBadge,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _NodeCheckBadge extends StatelessWidget {
-  const _NodeCheckBadge({required this.cs});
-  final ui.ColorScheme cs;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 20,
-      height: 20,
-      decoration: ShapeDecoration(
-        color: cs.primary,
-        shape: ui.AppShape.full,
-      ),
-      alignment: Alignment.center,
-      child: ui.GlyphIcon(
-        ui.Glyphs.check,
-        size: 12,
-        color: cs.onPrimary,
-      ),
     );
   }
 }
@@ -1618,8 +1349,6 @@ class _PassWallSettingsSheetState extends State<_PassWallSettingsSheet> {
         const SizedBox(height: 14),
         const SheetFieldLabel('UDP 代理模式'),
         ui.SegmentedControl<String>(
-          stretches: true,
-          size: ui.TonalButtonSize.compact,
           value: _udpMode,
           onChanged: (v) => setState(() => _udpMode = v),
           segments: const [
@@ -1632,8 +1361,6 @@ class _PassWallSettingsSheetState extends State<_PassWallSettingsSheet> {
         const SizedBox(height: 14),
         const SheetFieldLabel('DNS 分流方式'),
         ui.SegmentedControl<String>(
-          stretches: true,
-          size: ui.TonalButtonSize.compact,
           value: _dnsShunt,
           onChanged: (v) => setState(() => _dnsShunt = v),
           segments: const [

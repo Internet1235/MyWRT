@@ -713,10 +713,7 @@ void main() {
 
         await tester.pumpWidget(
           ui.PrismApp(
-            theme: ui.ThemeData(
-              colorScheme: darkScheme,
-              elevatedColorScheme: darkScheme.elevated,
-            ),
+            theme: ui.ThemeData(colorScheme: darkScheme),
             locale: const Locale('zh', 'CN'),
             supportedLocales: const [Locale('zh', 'CN')],
             localizationsDelegates: const [

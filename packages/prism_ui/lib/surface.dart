@@ -81,7 +81,6 @@ extension ElevatedSurfaceExt on ColorScheme {
     Color raise(Color color) => color.shiftTone(lift);
     return copyWith(
       surface: surfaceContainer,
-      surfaceDim: raise(surfaceDim),
       surfaceBright: raise(surfaceBright),
       surfaceContainerLowest: raise(surfaceContainerLowest),
       surfaceContainerLow: raise(surfaceContainerLow),
@@ -115,13 +114,6 @@ class _ElevatedSurfaceScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_ElevatedSurfaceScope oldWidget) => false;
-}
-
-extension AppSurfaceThemeExt on ThemeData {
-  ThemeData get elevated {
-    final scheme = elevatedColorScheme;
-    return scheme == null ? this : copyWith(colorScheme: scheme);
-  }
 }
 
 /// The focus ring of `.agents/surfaces.md`; one that [standsOff] clears the

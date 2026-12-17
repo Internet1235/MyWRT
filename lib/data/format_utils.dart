@@ -66,6 +66,21 @@ abstract final class FormatUtils {
     return '${(b / (1024.0 * 1024 * 1024 * 1024)).toStringAsFixed(2)} TB';
   }
 
+  static String formatCompactCount(num? value) {
+    if (value == null || !value.isFinite || value < 0) return '--';
+    final v = value.toDouble();
+    if (v < 1000) return '${v.round()}';
+    if (v < 1000000) {
+      final k = v / 1000;
+      return '${k >= 100 ? k.toStringAsFixed(0) : k.toStringAsFixed(1)}K';
+    }
+    if (v < 1000000000) {
+      final m = v / 1000000;
+      return '${m >= 100 ? m.toStringAsFixed(0) : m.toStringAsFixed(1)}M';
+    }
+    return '${(v / 1000000000).toStringAsFixed(2)}B';
+  }
+
   static String formatUptime(int? seconds) {
     if (seconds == null || seconds < 0) return '--';
     final d = seconds ~/ 86400;
@@ -201,6 +216,50 @@ abstract final class FormatUtils {
     if (s >= 1000) return '1G';
     return '${s}M';
   }
+
+  static String formatPortSpeedFull(PortInfo port) {
+    if (!port.up) return port.isUsb ? '空闲' : '未插线';
+    final s = port.speed;
+    if (s == null || s <= 0) return port.isUsb ? '已接入' : '已连通';
+    if (s >= 10000) return '${(s / 1000).toStringAsFixed(0)} Gbps';
+    if (s >= 2500) return '${(s / 1000).toStringAsFixed(1)} Gbps';
+    if (s >= 1000) return '1 Gbps';
+    return '$s Mbps';
+  }
+
+  static String formatDuplex(String? duplex) {
+    final d = (duplex ?? '').trim().toLowerCase();
+    if (d == 'full' || d == 'f') return '全双工';
+    if (d == 'half' || d == 'h') return '半双工';
+    return d.isEmpty ? '--' : d;
+  }
+
+  /// Visual tone for TCP congestion control algorithm (MaoFan v1.3.0:
+  /// `BBR*` is green/success, `CUBIC` is neutral blue/info, others muted).
+  static ({String label, String tone, bool isBbr}) describeCongestion(
+    FeatureItem feat,
+  ) {
+    final raw = (feat.mode ?? feat.label).trim();
+    final lower = raw.toLowerCase();
+    final upper = raw.isEmpty ? 'CUBIC' : raw.toUpperCase();
+    if (lower.startsWith('bbr')) {
+      return (label: upper, tone: 'success', isBbr: true);
+    }
+    if (lower == 'cubic') {
+      return (label: 'CUBIC', tone: 'info', isBbr: false);
+    }
+    return (label: upper, tone: 'muted', isBbr: false);
+  }
+
+  static String formatClientAccessFilterLabel(String filter) =>
+      switch (filter) {
+        'wifi' => 'Wi-Fi',
+        '2.4g' => '2.4 GHz',
+        '5g' => '5 GHz',
+        '6g' => '6 GHz',
+        'wired' => '有线',
+        _ => '全部',
+      };
 
   static ({String label, String tone}) describeSignal(int? dbm) {
     if (dbm == null) return (label: '有线', tone: 'info');

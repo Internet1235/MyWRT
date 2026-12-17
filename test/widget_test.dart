@@ -1882,8 +1882,9 @@ void main() {
         expect(find.text('网络共享'), findsOneWidget);
         expect(find.text('Samba4'), findsOneWidget);
         expect(find.text('Meta'), findsNothing);
+        expect(find.text('HomeProxy'), findsOneWidget);
         expect(find.textContaining('内核 '), findsOneWidget);
-        expect(find.textContaining('插件 '), findsOneWidget);
+        expect(find.text('插件 0.46.086-beta'), findsOneWidget);
         expect(tester.takeException(), isNull, reason: 'Apps tab initial failed');
         // Open Network Share page & return
         await tester.tap(find.text('管理共享'));
@@ -2515,10 +2516,7 @@ void main() {
         );
         await tester.pumpWidget(
           ui.PrismApp(
-            theme: ui.ThemeData(
-              colorScheme: scheme,
-              elevatedColorScheme: scheme.elevated,
-            ),
+            theme: ui.ThemeData(colorScheme: scheme),
             locale: const Locale('zh', 'CN'),
             supportedLocales: const [Locale('zh', 'CN')],
             localizationsDelegates: const [
