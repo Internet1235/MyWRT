@@ -2538,6 +2538,7 @@ void main() {
 
         expect(find.text('Web 登录壁纸'), findsOneWidget);
         expect(find.text('无线状态查询方式 (Wi-Fi 7 兼容)'), findsOneWidget);
+        expect(find.text('MTWiFi'), findsOneWidget);
 
         await tester.ensureVisible(find.text('MaoFan 在线更新'));
         await settle(tester);

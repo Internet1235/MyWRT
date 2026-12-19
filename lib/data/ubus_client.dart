@@ -1451,7 +1451,12 @@ class UbusClient {
     );
   }
 
-  /// Reads MaoFan v1.2.0 `option wifi_query` (`auto` | `ubus` | `cli`) from
+  static String _normalizeMaofanWifiQuery(String mode) {
+    final clean = mode.trim().toLowerCase();
+    return const {'ubus', 'cli', 'mtwifi'}.contains(clean) ? clean : 'auto';
+  }
+
+  /// Reads MaoFan `option wifi_query` from
   /// `/etc/config/maofan`. Returns `'auto'` if absent or unreadable.
   Future<String> fetchMaofanWifiQuery() async {
     try {
@@ -1460,22 +1465,16 @@ class UbusClient {
         'section': 'main',
         'option': 'wifi_query',
       });
-      final raw = (asStr(res['value']) ?? '').trim().toLowerCase();
-      if (raw == 'ubus' || raw == 'cli') return raw;
-      return 'auto';
+      return _normalizeMaofanWifiQuery(asStr(res['value']) ?? '');
     } catch (_) {
       return 'auto';
     }
   }
 
-  /// Persists MaoFan v1.2.0 `option wifi_query` (`auto` | `ubus` | `cli`) via
+  /// Persists MaoFan `option wifi_query` via
   /// UCI and reloads `maofan-collector` if available.
   Future<({bool ok, String? error})> saveMaofanWifiQuery(String mode) async {
-    final clean = switch (mode.trim().toLowerCase()) {
-      'ubus' => 'ubus',
-      'cli' => 'cli',
-      _ => 'auto',
-    };
+    final clean = _normalizeMaofanWifiQuery(mode);
     try {
       await call('uci', 'set', {
         'config': 'maofan',

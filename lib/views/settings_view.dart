@@ -2153,13 +2153,16 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                 ('auto', '自动识别'),
                 ('ubus', 'uBus'),
                 ('cli', 'iwinfo CLI'),
+                ('mtwifi', 'MTWiFi'),
               ],
               onChanged: (v) => setState(() => _wifiQuery = v),
             ),
             Padding(
               padding: const EdgeInsets.only(top: 6, left: 4, right: 4),
               child: Text(
-                '高通 Wi-Fi 7 MLO 机型建议使用自动识别或 CLI，可避免 rpcd 异常掉线',
+                _wifiQuery == 'mtwifi'
+                  ? '适用于联发科闭源无线驱动，需路由器上的 maofan-data 支持 MTWiFi。'
+                  : '高通 Wi-Fi 7 MLO 机型建议使用自动识别或 CLI，可避免 rpcd 异常掉线',
                 style: ui.AppTextStyle.caption2
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
