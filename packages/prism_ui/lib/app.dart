@@ -102,10 +102,16 @@ class _PrismAppState extends State<PrismApp> {
     };
     final theme =
         (dark ? widget.darkTheme : null) ?? widget.theme ?? Theme.of(context);
+    final overlay = theme.brightness == Brightness.dark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
     SystemChrome.setSystemUIOverlayStyle(
-      theme.brightness == Brightness.dark
-          ? SystemUiOverlayStyle.light
-          : SystemUiOverlayStyle.dark,
+      overlay.copyWith(
+        systemNavigationBarColor: const Color(0x00000000),
+        systemNavigationBarDividerColor: const Color(0x00000000),
+        systemNavigationBarContrastEnforced: false,
+        systemNavigationBarIconBrightness: overlay.statusBarIconBrightness,
+      ),
     );
     return theme;
   }
