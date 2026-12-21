@@ -212,7 +212,9 @@ class _FirewallPageState extends State<FirewallPage> {
     try {
       await task();
       await _load();
-      if (mounted) showToast(context, successMsg, level: ui.BannerLevel.success);
+      if (mounted) {
+        showToast(context, successMsg, level: ui.BannerLevel.success);
+      }
     } catch (e) {
       if (mounted) showToast(context, '操作失败：$e', level: ui.BannerLevel.error);
     } finally {
@@ -260,12 +262,14 @@ class _FirewallPageState extends State<FirewallPage> {
               _PolicyPickerRow(
                 label: '入站数据',
                 value: draft.input,
-                onChanged: (v) => setLocal(() => draft = draft.copyWith(input: v)),
+                onChanged: (v) =>
+                    setLocal(() => draft = draft.copyWith(input: v)),
               ),
               _PolicyPickerRow(
                 label: '出站数据',
                 value: draft.output,
-                onChanged: (v) => setLocal(() => draft = draft.copyWith(output: v)),
+                onChanged: (v) =>
+                    setLocal(() => draft = draft.copyWith(output: v)),
               ),
               _PolicyPickerRow(
                 label: '转发策略',
@@ -276,7 +280,7 @@ class _FirewallPageState extends State<FirewallPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('IP 动态伪装 (MASQ)'),
+                  const Expanded(child: Text('IP 动态伪装 (MASQ)')),
                   ui.Switch(
                     value: draft.masq,
                     onChanged: (v) =>
@@ -463,166 +467,129 @@ class _FirewallPageState extends State<FirewallPage> {
                 ),
               ),
             )
-          : ListView(
-              padding: EdgeInsets.fromLTRB(16, topPad + 6, 16, bottomPad + 28),
-              children: [
-                _ConfigPageHeroCard(
-                  glyph: AppIcons.firewall,
-                  accentColor: const Color(0xFF3B82F6),
-                  title: '防火墙安全中心',
-                  subtitle: _draftDefaults.flowOffloadingHw
-                      ? '已启用硬件流量分载 (HW Offload) · 高速转发'
-                      : (_draftDefaults.flowOffloading
-                            ? '已启用软件流量分载 (Flow Offloading)'
-                            : '标准 Netfilter 转发引擎 · 支持精细规则过滤'),
-                  statusLabel: _draftDefaults.synFlood ? 'SYN 防御开' : '基础防护',
-                  statusTone: _draftDefaults.synFlood
-                      ? StatusTone.success
-                      : StatusTone.info,
-                  stats: [
-                    _ConfigHeroStat(
-                      label: '防火墙区域',
-                      value: '${_fw.zones.length} 个',
+          : Padding(
+              padding: EdgeInsets.only(top: topPad + 6),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: ui.SegmentedControl<int>(
+                      value: _tab,
+                      segments: const [
+                        (0, '常规'),
+                        (1, '端口转发'),
+                        (2, '通信规则'),
+                        (3, 'NAT'),
+                      ],
+                      onChanged: (v) {
+                        dismissKeyboardFocus();
+                        setState(() => _tab = v);
+                      },
                     ),
-                    _ConfigHeroStat(
-                      label: '端口转发',
-                      value:
-                          '${_fw.redirects.where((r) => r.enabled).length}/${_fw.redirects.length}',
-                      accent: cs.primary,
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: AbsorbPointer(
+                      absorbing: _busy,
+                      child: ListView(
+                        key: PageStorageKey('firewall-$_tab'),
+                        padding: EdgeInsets.fromLTRB(16, 8, 16, bottomPad + 28),
+                        children: [
+                          if (_tab == 0)
+                            _buildGeneralAndZones(cs)
+                          else
+                            _buildRuleList(),
+                        ],
+                      ),
                     ),
-                    _ConfigHeroStat(
-                      label: '规则 / NAT',
-                      value: '${_fw.rules.length + _fw.nats.length} 条',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ui.SegmentedControl<int>(
-                  value: _tab,
-                  segments: [
-                    (0, '常规区域'),
-                    (1, '端口转发 (${_fw.redirects.length})'),
-                    (2, '通信规则 (${_fw.rules.length})'),
-                    (3, 'NAT (${_fw.nats.length})'),
-                  ],
-                  onChanged: (v) {
-                    dismissKeyboardFocus();
-                    setState(() => _tab = v);
-                  },
-                ),
-                const SizedBox(height: 14),
-                if (_tab == 0) _buildGeneralAndZones(cs),
-                if (_tab == 1) _buildRedirects(cs),
-                if (_tab == 2) _buildRules(cs),
-                if (_tab == 3) _buildNats(cs),
-              ],
+                  ),
+                ],
+              ),
             ),
     );
   }
 
   Widget _buildGeneralAndZones(ui.ColorScheme cs) {
+    final defaults = _draftDefaults;
+    final offload = !defaults.flowOffloading
+        ? 0
+        : defaults.flowOffloadingHw
+        ? 2
+        : 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 12,
+      spacing: 16,
       children: [
         SheetSectionCard(
-          title: '基本设置',
+          title: '防护与加速',
           children: [
-            Row(
-              children: [
-                const Expanded(child: Text('启用 SYN-flood 防御')),
-                ui.Switch(
-                  value: _draftDefaults.synFlood,
-                  onChanged: (v) => setState(
-                    () => _draftDefaults = _draftDefaults.copyWith(synFlood: v),
-                  ),
-                ),
-              ],
-            ),
-            const ui.Divider(height: 8),
-            Row(
-              children: [
-                const Expanded(child: Text('丢弃无效数据包')),
-                ui.Switch(
-                  value: _draftDefaults.dropInvalid,
-                  onChanged: (v) => setState(
-                    () =>
-                        _draftDefaults = _draftDefaults.copyWith(dropInvalid: v),
-                  ),
-                ),
-              ],
-            ),
-            const ui.Divider(height: 8),
-            _PolicyPickerRow(
-              label: '默认入站策略',
-              value: _draftDefaults.input,
+            SettingsToggleRow(
+              label: 'SYN Flood 防护',
+              value: defaults.synFlood,
               onChanged: (v) => setState(
-                () => _draftDefaults = _draftDefaults.copyWith(input: v),
+                () => _draftDefaults = defaults.copyWith(synFlood: v),
               ),
             ),
-            const ui.Divider(height: 8),
-            _PolicyPickerRow(
-              label: '默认出站策略',
-              value: _draftDefaults.output,
+            const ui.Divider(height: 1),
+            SettingsToggleRow(
+              label: '丢弃无效数据包',
+              value: defaults.dropInvalid,
               onChanged: (v) => setState(
-                () => _draftDefaults = _draftDefaults.copyWith(output: v),
+                () => _draftDefaults = defaults.copyWith(dropInvalid: v),
               ),
             ),
-            const ui.Divider(height: 8),
-            _PolicyPickerRow(
-              label: '默认转发策略',
-              value: _draftDefaults.forward,
+            const ui.Divider(height: 1),
+            _FirewallChoice<int>(
+              label: '流量分载',
+              value: offload,
+              segments: const [(0, '关闭'), (1, '软件'), (2, '硬件')],
               onChanged: (v) => setState(
-                () => _draftDefaults = _draftDefaults.copyWith(forward: v),
-              ),
-            ),
-            const ui.Divider(height: 8),
-            Row(
-              children: [
-                const Expanded(child: Text('软件流量分载 (Flow Offloading)')),
-                ui.Switch(
-                  value: _draftDefaults.flowOffloading,
-                  onChanged: (v) => setState(
-                    () => _draftDefaults = _draftDefaults.copyWith(
-                      flowOffloading: v,
-                      flowOffloadingHw:
-                          v ? _draftDefaults.flowOffloadingHw : false,
-                    ),
-                  ),
+                () => _draftDefaults = defaults.copyWith(
+                  flowOffloading: v != 0,
+                  flowOffloadingHw: v == 2,
                 ),
-              ],
-            ),
-            if (_draftDefaults.flowOffloading) ...[
-              const ui.Divider(height: 8),
-              Row(
-                children: [
-                  const Expanded(child: Text('硬件流量分载 (HW Offload)')),
-                  ui.Switch(
-                    value: _draftDefaults.flowOffloadingHw,
-                    onChanged: (v) => setState(
-                      () => _draftDefaults =
-                          _draftDefaults.copyWith(flowOffloadingHw: v),
-                    ),
-                  ),
-                ],
               ),
-            ],
-            const SizedBox(height: 10),
-            ui.FilledButton(
-              onPressed: _busy
-                  ? null
-                  : () => _runMutation(
-                        () => widget.store.client
-                            .saveFirewallDefaults(_draftDefaults),
-                        '基本设置已保存并重载防火墙',
-                      ),
-              child: Text(_busy ? '保存中...' : '保存并应用基本设置'),
             ),
-            const SizedBox(height: 6),
           ],
         ),
         SheetSectionCard(
-          title: '防火墙区域 (${_fw.zones.length})',
+          title: '默认策略',
+          children: [
+            _PolicyPickerRow(
+              label: '入站',
+              value: defaults.input,
+              onChanged: (v) =>
+                  setState(() => _draftDefaults = defaults.copyWith(input: v)),
+            ),
+            const ui.Divider(height: 1),
+            _PolicyPickerRow(
+              label: '出站',
+              value: defaults.output,
+              onChanged: (v) =>
+                  setState(() => _draftDefaults = defaults.copyWith(output: v)),
+            ),
+            const ui.Divider(height: 1),
+            _PolicyPickerRow(
+              label: '转发',
+              value: defaults.forward,
+              onChanged: (v) => setState(
+                () => _draftDefaults = defaults.copyWith(forward: v),
+              ),
+            ),
+          ],
+        ),
+        ui.FilledButton(
+          onPressed: _busy
+              ? null
+              : () => _runMutation(
+                  () =>
+                      widget.store.client.saveFirewallDefaults(_draftDefaults),
+                  '基本设置已保存并重载防火墙',
+                ),
+          child: Text(_busy ? '保存中…' : '保存并应用'),
+        ),
+        SheetSectionCard(
+          title: '防火墙区域 · ${_fw.zones.length}',
           children: [
             for (var i = 0; i < _fw.zones.length; i++) ...[
               if (i > 0) const ui.Divider(height: 1),
@@ -663,7 +630,7 @@ class _FirewallPageState extends State<FirewallPage> {
                               ],
                             ),
                             Text(
-                              '入 ${_fw.zones[i].input} · 出 ${_fw.zones[i].output} · 转发 ${_fw.zones[i].forward}',
+                              '入站 ${_policyLabel(_fw.zones[i].input)} · 出站 ${_policyLabel(_fw.zones[i].output)} · 转发 ${_policyLabel(_fw.zones[i].forward)}',
                               style: ui.AppTextStyle.caption1
                                   .of(context)
                                   .toTabular
@@ -685,7 +652,7 @@ class _FirewallPageState extends State<FirewallPage> {
           ],
         ),
         SheetSectionCard(
-          title: '区域间转发 (${_fw.forwardings.length})',
+          title: '区域间转发 · ${_fw.forwardings.length}',
           children: [
             for (var i = 0; i < _fw.forwardings.length; i++) ...[
               if (i > 0) const ui.Divider(height: 1),
@@ -708,9 +675,9 @@ class _FirewallPageState extends State<FirewallPage> {
                     onPressed: _busy
                         ? null
                         : () => _deleteSection(
-                              _fw.forwardings[i].section,
-                              '${_fw.forwardings[i].src}→${_fw.forwardings[i].dest}',
-                            ),
+                            _fw.forwardings[i].section,
+                            '${_fw.forwardings[i].src}→${_fw.forwardings[i].dest}',
+                          ),
                     icon: ui.GlyphIcon(
                       AppIcons.trash,
                       size: 17,
@@ -723,7 +690,7 @@ class _FirewallPageState extends State<FirewallPage> {
             const SizedBox(height: 6),
             ui.OutlinedButton(
               onPressed: _busy ? null : _addForwarding,
-              child: const Text('+ 添加区域间转发'),
+              child: const Text('添加区域间转发'),
             ),
             const SizedBox(height: 6),
           ],
@@ -732,252 +699,181 @@ class _FirewallPageState extends State<FirewallPage> {
     );
   }
 
-  Widget _buildRedirects(ui.ColorScheme cs) {
-    if (_fw.redirects.isEmpty) {
+  Widget _buildRuleList() {
+    final (title, total, enabled) = switch (_tab) {
+      1 => (
+        '端口转发',
+        _fw.redirects.length,
+        _fw.redirects.where((r) => r.enabled).length,
+      ),
+      2 => ('通信规则', _fw.rules.length, _fw.rules.where((r) => r.enabled).length),
+      _ => ('NAT 规则', _fw.nats.length, _fw.nats.where((r) => r.enabled).length),
+    };
+    if (total == 0) {
       return DashboardCard(
-        padding: const EdgeInsets.all(28),
+        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
         child: Column(
           spacing: 12,
           children: [
-            Text('暂无端口转发规则', style: TextStyle(color: cs.onSurfaceVariant)),
-            ui.FilledButton(
-              onPressed: _busy ? null : () => _editRedirect(),
-              child: const Text('+ 新增端口转发'),
+            ui.GlyphIcon(
+              AppIcons.firewall,
+              size: 32,
+              color: context.colorScheme.onSurfaceVariant,
+            ),
+            Text('暂无$title', style: ui.AppTextStyle.headline.of(context)),
+            ui.TonalButton(
+              label: '新增$title',
+              onPressed: switch (_tab) {
+                1 => () => _editRedirect(),
+                2 => () => _editTrafficRule(),
+                _ => () => _editNatRule(),
+              },
             ),
           ],
         ),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 10,
+    return SheetSectionCard(
+      title: '$title · 已启用 $enabled / $total',
+      padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
       children: [
-        for (final r in _fw.redirects)
-          DashboardCard(
-            radius: 20,
-            padding: const EdgeInsets.all(14),
-            onPressed: () => _editRedirect(r),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 4,
-                    children: [
-                      Text(
-                        r.name.isEmpty ? r.section : r.name,
-                        style: ui.AppTextStyle.headline.of(context),
-                      ),
-                      Text(
-                        '${r.proto.toUpperCase()} · ${r.src}:${r.srcDport} → ${r.destIp}:${r.destPort.isEmpty ? r.srcDport : r.destPort}',
-                        style: ui.AppTextStyle.caption1
-                            .of(context)
-                            .toTabular
-                            .copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-                ui.Switch(
-                  value: r.enabled,
-                  onChanged: _busy
-                      ? null
-                      : (v) => _runMutation(
-                            () => widget.store.client
-                                .saveFirewallRedirect(r.copyWith(enabled: v)),
-                            v ? '已启用规则' : '已停用规则',
-                          ),
-                ),
-                ui.IconButton(
-                  tooltip: '删除',
-                  onPressed: _busy
-                      ? null
-                      : () => _deleteSection(
-                            r.section,
-                            r.name.isEmpty ? r.section : r.name,
-                          ),
-                  icon: ui.GlyphIcon(
-                    AppIcons.trash,
-                    size: 17,
-                    color: cs.destructive,
-                  ),
-                ),
-              ],
-            ),
-          ),
+        for (var i = 0; i < total; i++) ...[
+          if (i > 0) const ui.Divider(height: 1),
+          _ruleAt(i),
+        ],
       ],
     );
   }
 
-  Widget _buildRules(ui.ColorScheme cs) {
-    if (_fw.rules.isEmpty) {
-      return DashboardCard(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          spacing: 12,
-          children: [
-            Text('暂无通信规则', style: TextStyle(color: cs.onSurfaceVariant)),
-            ui.FilledButton(
-              onPressed: _busy ? null : () => _editTrafficRule(),
-              child: const Text('+ 新增通信规则'),
-            ),
-          ],
-        ),
+  Widget _ruleAt(int index) {
+    if (_tab == 1) {
+      final r = _fw.redirects[index];
+      final port = r.destPort.isEmpty ? r.srcDport : r.destPort;
+      return _ruleRow(
+        section: r.section,
+        name: r.name,
+        description:
+            '${r.proto.toUpperCase()} · ${r.src}:${r.srcDport} → ${r.destIp}:$port',
+        enabled: r.enabled,
+        edit: () => _editRedirect(r),
+        save: (v) =>
+            widget.store.client.saveFirewallRedirect(r.copyWith(enabled: v)),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 10,
-      children: [
-        for (final r in _fw.rules)
-          DashboardCard(
-            radius: 20,
-            padding: const EdgeInsets.all(14),
-            onPressed: () => _editTrafficRule(r),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 4,
-                    children: [
-                      Row(
-                        spacing: 6,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              r.name.isEmpty ? r.section : r.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: ui.AppTextStyle.headline.of(context),
-                            ),
-                          ),
-                          StatusPill(
-                            label: r.target,
-                            color: r.target == 'ACCEPT'
-                                ? cs.success
-                                : cs.destructive,
-                            compact: true,
-                          ),
-                        ],
-                      ),
-                      Text(
-                        '${r.src.isEmpty ? '*' : r.src} → ${r.dest.isEmpty ? '本机' : r.dest} · ${r.proto} ${r.destPort}',
-                        style: ui.AppTextStyle.caption1
-                            .of(context)
-                            .toTabular
-                            .copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-                ui.Switch(
-                  value: r.enabled,
-                  onChanged: _busy
-                      ? null
-                      : (v) => _runMutation(
-                            () => widget.store.client
-                                .saveFirewallRule(r.copyWith(enabled: v)),
-                            v ? '已启用规则' : '已停用规则',
-                          ),
-                ),
-                ui.IconButton(
-                  tooltip: '删除',
-                  onPressed: _busy
-                      ? null
-                      : () => _deleteSection(
-                            r.section,
-                            r.name.isEmpty ? r.section : r.name,
-                          ),
-                  icon: ui.GlyphIcon(
-                    AppIcons.trash,
-                    size: 17,
-                    color: cs.destructive,
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
+    if (_tab == 2) {
+      final r = _fw.rules[index];
+      final source = r.src.isEmpty ? '*' : r.src;
+      final destination = r.dest.isEmpty ? '本机' : r.dest;
+      return _ruleRow(
+        section: r.section,
+        name: r.name,
+        description:
+            '${_policyLabel(r.target)} · $source → $destination · ${r.proto.toUpperCase()} ${r.destPort}'
+                .trim(),
+        enabled: r.enabled,
+        edit: () => _editTrafficRule(r),
+        save: (v) =>
+            widget.store.client.saveFirewallRule(r.copyWith(enabled: v)),
+      );
+    }
+    final n = _fw.nats[index];
+    return _ruleRow(
+      section: n.section,
+      name: n.name,
+      description:
+          '${n.src} · ${n.proto.toUpperCase()} · ${n.target} ${n.snatIp}'
+              .trim(),
+      enabled: n.enabled,
+      edit: () => _editNatRule(n),
+      save: (v) =>
+          widget.store.client.saveFirewallNatRule(n.copyWith(enabled: v)),
     );
   }
 
-  Widget _buildNats(ui.ColorScheme cs) {
-    if (_fw.nats.isEmpty) {
-      return DashboardCard(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          spacing: 12,
-          children: [
-            Text('暂无 NAT 规则', style: TextStyle(color: cs.onSurfaceVariant)),
-            ui.FilledButton(
-              onPressed: _busy ? null : () => _editNatRule(),
-              child: const Text('+ 新增 NAT 规则'),
-            ),
-          ],
-        ),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 10,
+  Widget _ruleRow({
+    required String section,
+    required String name,
+    required String description,
+    required bool enabled,
+    required VoidCallback edit,
+    required Future<void> Function(bool) save,
+  }) {
+    final cs = context.colorScheme;
+    final title = name.isEmpty ? section : name;
+    return Row(
       children: [
-        for (final n in _fw.nats)
-          DashboardCard(
-            radius: 20,
-            padding: const EdgeInsets.all(14),
-            onPressed: () => _editNatRule(n),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 4,
-                    children: [
-                      Text(
-                        n.name.isEmpty ? n.section : n.name,
-                        style: ui.AppTextStyle.headline.of(context),
-                      ),
-                      Text(
-                        '${n.src} · ${n.target} ${n.snatIp}',
-                        style: ui.AppTextStyle.caption1
-                            .of(context)
-                            .toTabular
-                            .copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ],
+        Expanded(
+          child: ui.PressRegion(
+            onTap: edit,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 14, 10, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 4,
+                children: [
+                  Text(
+                    title,
+                    style: ui.AppTextStyle.subheadline.of(
+                      context,
+                      emphasized: true,
+                    ),
                   ),
-                ),
-                ui.Switch(
-                  value: n.enabled,
-                  onChanged: _busy
-                      ? null
-                      : (v) => _runMutation(
-                            () => widget.store.client
-                                .saveFirewallNatRule(n.copyWith(enabled: v)),
-                            v ? '已启用 NAT' : '已停用 NAT',
-                          ),
-                ),
-                ui.IconButton(
-                  tooltip: '删除',
-                  onPressed: _busy
-                      ? null
-                      : () => _deleteSection(
-                            n.section,
-                            n.name.isEmpty ? n.section : n.name,
-                          ),
-                  icon: ui.GlyphIcon(
-                    AppIcons.trash,
-                    size: 17,
-                    color: cs.destructive,
+                  Text(
+                    description,
+                    style: ui.AppTextStyle.caption1
+                        .of(context)
+                        .toTabular
+                        .copyWith(color: cs.onSurfaceVariant),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
+        ),
+        ui.Switch(
+          value: enabled,
+          onChanged: _busy
+              ? null
+              : (v) => _runMutation(() => save(v), v ? '已启用规则' : '已停用规则'),
+        ),
+        ui.PopupAnchor(
+          targetBuilder: (open) => ui.IconButton(
+            tooltip: '规则操作',
+            onPressed: _busy ? null : open,
+            icon: ui.GlyphIcon(
+              ui.Glyphs.more,
+              size: 18,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          popupBuilder: (_) => ui.PopupMenu(
+            items: [
+              ui.PopupMenuItem(
+                label: '编辑',
+                glyph: AppIcons.edit,
+                onPressed: edit,
+              ),
+              ui.PopupMenuItem(
+                label: '删除',
+                glyph: AppIcons.trash,
+                danger: true,
+                onPressed: () => _deleteSection(section, title),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
+}
+
+const _policies = [('ACCEPT', '接受'), ('REJECT', '拒绝'), ('DROP', '丢弃')];
+
+String _policyLabel(String policy) {
+  for (final (key, label) in _policies) {
+    if (key == policy) return label;
+  }
+  return policy;
 }
 
 class _PolicyPickerRow extends StatelessWidget {
@@ -992,31 +888,52 @@ class _PolicyPickerRow extends StatelessWidget {
   final ValueChanged<String> onChanged;
 
   @override
+  Widget build(BuildContext context) => _FirewallChoice<String>(
+    label: label,
+    value: value,
+    segments: _policies,
+    onChanged: onChanged,
+  );
+}
+
+class _FirewallChoice<T> extends StatelessWidget {
+  const _FirewallChoice({
+    required this.label,
+    required this.value,
+    required this.segments,
+    required this.onChanged,
+  });
+
+  final String label;
+  final T value;
+  final List<(T, String)> segments;
+  final ValueChanged<T> onChanged;
+
+  @override
   Widget build(BuildContext context) {
-    final cs = context.colorScheme;
+    final caption = Text(label, style: ui.AppTextStyle.subheadline.of(context));
+    final picker = ui.SegmentedControl<T>(
+      value: value,
+      segments: segments,
+      onChanged: onChanged,
+    );
+    final stacked =
+        MediaQuery.sizeOf(context).width <
+        MediaQuery.textScalerOf(context).scale(340);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 6,
-        children: [
-          Text(
-            label,
-            style: ui.AppTextStyle.footnote
-                .of(context, emphasized: true)
-                .copyWith(color: cs.onSurfaceVariant),
-          ),
-          ui.SegmentedControl<String>(
-            value: value,
-            segments: const [
-              ('ACCEPT', '接受'),
-              ('REJECT', '拒绝'),
-              ('DROP', '丢弃'),
-            ],
-            onChanged: onChanged,
-          ),
-        ],
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: stacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 6,
+              children: [caption, picker],
+            )
+          : Row(
+              children: [
+                SizedBox(width: 80, child: caption),
+                Expanded(child: picker),
+              ],
+            ),
     );
   }
 }

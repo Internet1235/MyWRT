@@ -139,8 +139,9 @@ class RouterStore extends ChangeNotifier {
   String activeProfileId = '';
   String appVersionName = PrefsStore.fallbackVersionName;
   int appBuildNumber = PrefsStore.fallbackBuildNumber;
-  String appVersionLabel =
-      'v${PrefsStore.fallbackVersionName} (${PrefsStore.fallbackBuildNumber})';
+  String get appVersionLabel => appVersionName.endsWith(')')
+      ? 'v$appVersionName'
+      : 'v$appVersionName ($appBuildNumber)';
 
   // MyWRT App Update state
   bool autoCheckAppUpdate = true;
@@ -267,25 +268,7 @@ class RouterStore extends ChangeNotifier {
   MaofanReleaseInfo? maofanLatestRelease;
   bool checkingMaofanUpdate = false;
   String? maofanUpdateCheckError;
-  bool maofanUpdateBannerDismissed = false;
   bool offloadNoticeDismissed = false;
-  bool _maofanAutoCheckedThisSession = false;
-
-  bool get hasMaofanUpdate {
-    final release = maofanLatestRelease;
-    if (release == null || release.version.isEmpty) return false;
-    final installed = maofanInstalledVersion.isNotEmpty
-        ? maofanInstalledVersion
-        : (snapshot?.update.version ?? '');
-    if (installed.isEmpty) return false;
-    return compareSemver(release.version, installed) > 0;
-  }
-
-  void dismissMaofanUpdateBanner() {
-    if (maofanUpdateBannerDismissed) return;
-    maofanUpdateBannerDismissed = true;
-    _bumpSnapshot();
-  }
 
   void dismissOffloadNotice() {
     if (offloadNoticeDismissed) return;
@@ -420,6 +403,13 @@ class RouterStore extends ChangeNotifier {
 
   void pinProfileSshHostKey(String profileId, String sha256) {
     if (_disposed || profileId.isEmpty || sha256.isEmpty) return;
+    if (profileId.startsWith('terminal:')) {
+      final current = terminalProfile;
+      if (current.id == profileId && current.sshHostKeySha256.isEmpty) {
+        unawaited(saveTerminalProfile(current.copyWith(sshHostKeySha256: sha256)));
+      }
+      return;
+    }
     final idx = routerProfiles.indexWhere((p) => p.id == profileId);
     if (idx < 0) return;
     if (routerProfiles[idx].sshHostKeySha256.toLowerCase() ==
@@ -464,6 +454,44 @@ class RouterStore extends ChangeNotifier {
       username: username,
       password: savedPassword,
     );
+  }
+
+  // Terminal overrides are separate from uBus, SFTP and management commands.
+  String _terminalKey(String id) => 'terminal_profile_$id';
+
+  RouterProfile get terminalProfile {
+    final base = sshProfile;
+    final raw = prefs.getSecret(_terminalKey(base.id));
+    if (raw.isEmpty) return base;
+    try {
+      return RouterProfile.fromJson(asMap(jsonDecode(raw)));
+    } on FormatException {
+      return base;
+    }
+  }
+
+  Future<void> saveTerminalProfile(RouterProfile? draft) async {
+    final base = sshProfile;
+    final key = _terminalKey(base.id);
+    if (draft == null) {
+      await prefs.removeSecret(key);
+    } else {
+      final profile = draft.copyWith(
+        id: 'terminal:${base.id}:${draft.sshHost}:${draft.sshPort}',
+        password: draft.sshAuthMode == SshAuthMode.password
+            ? draft.password
+            : '',
+        sshPrivateKey: draft.sshAuthMode == SshAuthMode.privateKey
+            ? draft.sshPrivateKey
+            : '',
+        sshPassphrase: draft.sshAuthMode == SshAuthMode.privateKey
+            ? draft.sshPassphrase
+            : '',
+        tlsCertSha256: '',
+      );
+      await prefs.setSecret(key, jsonEncode(profile.toJson()));
+    }
+    _bumpProfiles();
   }
 
   String get activeRouterDisplayName {
@@ -552,7 +580,6 @@ class RouterStore extends ChangeNotifier {
     final pkgInfo = await prefs.getPackageInfo();
     appVersionName = pkgInfo.versionName;
     appBuildNumber = pkgInfo.versionCode;
-    appVersionLabel = 'v${pkgInfo.versionName} (${pkgInfo.versionCode})';
     autoCheckAppUpdate = prefs.getBool('autoCheckAppUpdate', fallback: true);
     await AppLogger.instance.init(prefs, appVersion: appVersionLabel);
 
@@ -565,7 +592,7 @@ class RouterStore extends ChangeNotifier {
         ? (secretFallback.isNotEmpty ? secretFallback : legacyPlainPassword)
         : '';
     refreshSeconds = prefs.getInt('refreshSeconds', fallback: 3).clamp(2, 15);
-    seedArgb = prefs.getInt('seedArgb', fallback: 0xFF2F6BFF);
+    seedArgb = prefs.getInt('seedArgb', fallback: 0xFF2F6BFF).toUnsigned(32);
     themeModeKey = prefs.getString('themeMode', fallback: 'system');
     colorStyleKey = prefs.getString('colorStyle', fallback: 'vivid');
     glassQualityKey = prefs.getString('glassQuality', fallback: 'standard');
@@ -1301,6 +1328,7 @@ class RouterStore extends ChangeNotifier {
     ];
     _demoBackends.remove(id);
     await prefs.removeSecret(_profileSecretKey(id));
+    await prefs.removeSecret(_terminalKey(id));
     await _clearProfileCache(id);
     await _persistProfiles();
     _bumpProfiles();
@@ -1505,9 +1533,7 @@ class RouterStore extends ChangeNotifier {
     maofanMissing = false;
     maofanLatestRelease = null;
     maofanUpdateCheckError = null;
-    maofanUpdateBannerDismissed = false;
     offloadNoticeDismissed = false;
-    _maofanAutoCheckedThisSession = false;
     if (clearSelectedWan) selectedWanName = null;
     lastError = null;
     _prevCpu = null;
@@ -1595,13 +1621,6 @@ class RouterStore extends ChangeNotifier {
       _ingestSnapshot(res.snapshot);
       if (res.snapshot.update.version.isNotEmpty) {
         maofanInstalledVersion = res.snapshot.update.version;
-      }
-      if (!_maofanAutoCheckedThisSession &&
-          res.snapshot.update.enabled &&
-          !activeClient.isMocked &&
-          !checkingMaofanUpdate) {
-        _maofanAutoCheckedThisSession = true;
-        unawaited(checkMaofanUpdate());
       }
       lastError = null;
       lastUpdated = DateTime.now();
@@ -2681,7 +2700,8 @@ class RouterStore extends ChangeNotifier {
   Future<void> setSeedArgb(int argb) async {
     if (seedArgb == argb) return;
     seedArgb = argb;
-    await prefs.setInt('seedArgb', argb);
+    // Android SharedPreferences stores signed 32-bit integers.
+    await prefs.setInt('seedArgb', argb.toSigned(32));
     _bumpApp();
   }
 
@@ -2901,7 +2921,10 @@ class RouterStore extends ChangeNotifier {
   static int compareSemver(String a, String b) {
     List<int> parse(String s) {
       final cleaned = s.trim().replaceFirst(RegExp(r'^[vV]'), '');
-      final main = cleaned.split(RegExp(r'[-+]')).first;
+      final main = cleaned
+          .split(RegExp(r'[-+]'))
+          .first
+          .replaceFirstMapped(RegExp(r'\((\d+)\)$'), (match) => '.${match[1]}');
       return main
           .split('.')
           .map((part) => int.tryParse(part.trim()) ?? 0)
@@ -3020,9 +3043,13 @@ class RouterStore extends ChangeNotifier {
   // ==================== MyWRT App Update Check ====================
 
   Future<void> setAutoCheckAppUpdate(bool value) async {
+    if (autoCheckAppUpdate == value) return;
     autoCheckAppUpdate = value;
-    await prefs.setBool('autoCheckAppUpdate', value);
     _bumpApp();
+    await prefs.setBool('autoCheckAppUpdate', value);
+    if (value && autoCheckAppUpdate && !checkingAppUpdate) {
+      await checkAppUpdate(silent: true);
+    }
   }
 
   Future<({

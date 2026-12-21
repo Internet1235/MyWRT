@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
-import '../data/models.dart';
 import '../data/router_store.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
@@ -16,6 +15,7 @@ import 'network_share_page.dart';
 import 'openclash/openclash_workspace.dart';
 import 'passwall/passwall_workspace.dart';
 import 'router_file_manager_page.dart';
+import 'router_manager_sheet.dart';
 import 'ssh_terminal_page.dart';
 
 export 'homeproxy/homeproxy_workspace.dart' show HomeProxyPage;
@@ -115,14 +115,6 @@ class _AppsViewState extends State<AppsView> {
         final pw = store.passWall;
         final hp = store.homeProxy;
         final ns = store.networkShare;
-        final profile = store.activeProfile;
-        final sshUser = profile?.username ?? store.username;
-        final sshHost = profile?.cleanHost ??
-            store.host.replaceFirst(RegExp(r'^https?://'), '');
-        final sshPort = profile?.sshPort ?? 22;
-        final authLabel = profile?.sshAuthMode == SshAuthMode.privateKey
-            ? '私钥认证'
-            : '密码认证';
 
         return ListView(
           controller: widget.controller,
@@ -132,63 +124,52 @@ class _AppsViewState extends State<AppsView> {
             ui.OpenContainer<void>(
               transition: ui.OpenContainerTransition.zoom,
               closedShape: ui.AppShape.all(DashboardCorner.card),
-              closedBuilder: (context, open) => DashboardCard(
-                padding: const EdgeInsets.all(18),
-                onPressed: open,
-                child: Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: ShapeDecoration(
-                        color: cs.primaryContainer,
-                        shape: ui.AppShape.all(16),
+              closedBuilder: (context, open) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onLongPress: () => showTerminalEditor(context, store),
+                child: DashboardCard(
+                  padding: const EdgeInsets.all(18),
+                  onPressed: open,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: ShapeDecoration(
+                          color: cs.primaryContainer,
+                          shape: ui.AppShape.all(16),
+                        ),
+                        alignment: Alignment.center,
+                        child: ui.GlyphIcon(
+                          AppIcons.ssh,
+                          size: 25,
+                          color: cs.onPrimaryContainer,
+                        ),
                       ),
-                      alignment: Alignment.center,
-                      child: ui.GlyphIcon(
-                        AppIcons.ssh,
-                        size: 25,
-                        color: cs.onPrimaryContainer,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 4,
+                          children: [
+                            Text(
+                              'SSH 命令行',
+                              style: ui.AppTextStyle.headline.of(context),
+                            ),
+                            Text(
+                              '长按编辑连接',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: ui.AppTextStyle.caption1
+                                  .of(context)
+                                  .toTabular
+                                  .copyWith(color: cs.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 4,
-                        children: [
-                          Row(
-                            spacing: 8,
-                            children: [
-                              Text(
-                                'SSH 命令行',
-                                style: ui.AppTextStyle.headline.of(context),
-                              ),
-                              StatusPill(
-                                label: authLabel,
-                                tone: StatusTone.info,
-                                compact: true,
-                              ),
-                            ],
-                          ),
-                          Text(
-                            '$sshUser@$sshHost:$sshPort',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: ui.AppTextStyle.caption1
-                                .of(context)
-                                .toTabular
-                                .copyWith(color: cs.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    ),
-                    ui.GlyphIcon(
-                      ui.Glyphs.chevronForward,
-                      size: 16,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               openBuilder: (_, _) => SshTerminalPage(store: store),

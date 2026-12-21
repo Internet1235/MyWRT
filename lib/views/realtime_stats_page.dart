@@ -156,7 +156,6 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
               // 1. Load
               _RealtimeCard(
                 title: '1. 系统负载 (Load)',
-                subtitle: 'OpenWrt 系统 1 / 5 / 15 分钟队列平均负载',
                 statsRow: [
                   _MetricBadge(
                     label: '1 分钟',
@@ -196,7 +195,6 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
               // 2. Interface traffic
               _RealtimeCard(
                 title: '2. 接口流量 (Traffic)',
-                subtitle: '所选网络接口实时下行 RX / 上行 TX 速率',
                 selector: stats.availableInterfaces.isEmpty
                     ? null
                     : _ChipSelector(
@@ -247,7 +245,6 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
               // 3. Wireless
               _RealtimeCard(
                 title: '3. 无线 (Wireless)',
-                subtitle: '射频协商速率与信号 / 噪声电平趋势',
                 selector: stats.availableWirelessDevices.isEmpty
                     ? null
                     : _ChipSelector(
@@ -298,8 +295,6 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
               // 4. Connections (Conntrack)
               _RealtimeCard(
                 title: '4. 连接 (Connections)',
-                subtitle:
-                    '活跃 Conntrack · 上限 ${stats.conntrackLimit}（UDP / TCP / 其他）',
                 statsRow: [
                   _MetricBadge(
                     label: 'UDP',
@@ -353,14 +348,12 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
 class _RealtimeCard extends StatelessWidget {
   const _RealtimeCard({
     required this.title,
-    required this.subtitle,
     required this.statsRow,
     required this.chart,
     this.selector,
   });
 
   final String title;
-  final String subtitle;
   final List<Widget> statsRow;
   final Widget chart;
   final Widget? selector;
@@ -386,12 +379,6 @@ class _RealtimeCard extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-          Text(
-            subtitle,
-            style: ui.AppTextStyle.caption1
-                .of(context)
-                .copyWith(color: cs.onSurfaceVariant),
           ),
           ?selector,
           Wrap(

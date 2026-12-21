@@ -25,8 +25,7 @@ Future<void> _openExternalLink(
   }
 }
 
-/// Top-right Settings screen: Appearance entry, App Update Check, About,
-/// refresh interval, and multi-router quick management.
+/// App settings and router management.
 class AppSettingsPage extends StatefulWidget {
   const AppSettingsPage({super.key, required this.store});
 
@@ -48,18 +47,6 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     if (!ok || !mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     await widget.store.logout();
-  }
-
-  Future<void> _manualCheckUpdate() async {
-    final res = await widget.store.checkAppUpdate(silent: false);
-    if (!mounted) return;
-    showToast(
-      context,
-      res.message,
-      level: !res.ok
-          ? ui.BannerLevel.error
-          : (res.hasUpdate ? ui.BannerLevel.success : ui.BannerLevel.info),
-    );
   }
 
   String _themeModeLabel(String key) => switch (key) {
@@ -147,249 +134,54 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
   }
 
   Widget _buildAppSettings(BuildContext context, RouterStore store) {
-    final cs = context.colorScheme;
-    final latest = store.latestAppRelease;
-    final updateStatusText = store.checkingAppUpdate
-        ? '正在检查最新版本…'
-        : store.hasAppUpdate && latest != null
-        ? '发现新版本 v${latest.version}（当前 v${store.appVersionName}）'
-        : store.appUpdateCheckError != null
-        ? store.appUpdateCheckError!
-        : latest != null
-        ? '当前已是最新版本 (v${store.appVersionName})'
-        : '点击检查 GitHub Releases 最新版本';
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        // 1. 外观入口
         DashboardCard(
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-          child: _SettingsNavRow(
-            glyph: AppIcons.palette,
-            title: '外观',
-            subtitle: '主题模式、配色方案、液态玻璃与纯黑背景',
-            trailingText:
-                '${_themeModeLabel(store.themeModeKey)} · ${_seedPresetLabel(store.seedArgb)}',
-            onTap: () => Navigator.of(context).push(
-              ui.CardPageRoute<void>(
-                builder: (_) => AppearanceSettingsPage(store: store),
-              ),
-            ),
-          ),
-        ),
-
-        // 2. 检查更新（自动开关 + 手动检查）
-        DashboardCard(
-          padding: const EdgeInsets.all(18),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
             children: [
-              CardSectionTitle(
-                title: '检查更新',
-                glyph: AppIcons.download,
-                trailing: store.hasAppUpdate && latest != null
-                    ? StatusPill(
-                        label: '新版本 v${latest.version}',
-                        tone: StatusTone.success,
-                        compact: true,
-                      )
-                    : StatusPill(
-                        label: 'v${store.appVersionName}',
-                        tone: StatusTone.muted,
-                        compact: true,
-                      ),
-              ),
-              DashboardBlock(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                child: Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 2,
-                        children: [
-                          Text(
-                            '每次打开自动检查更新',
-                            style: ui.AppTextStyle.subheadline.of(
-                              context,
-                              emphasized: true,
-                            ),
-                          ),
-                          Text(
-                            '启动 MyWRT 时静默检查是否有新版本发布',
-                            style: ui.AppTextStyle.caption1
-                                .of(context)
-                                .copyWith(color: cs.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    ),
-                    ui.Switch(
-                      value: store.autoCheckAppUpdate,
-                      onChanged: (v) =>
-                          unawaited(store.setAutoCheckAppUpdate(v)),
-                    ),
-                  ],
-                ),
-              ),
-              DashboardBlock(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                child: Row(
-                  spacing: 10,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 2,
-                        children: [
-                          Text(
-                            '手动检查更新',
-                            style: ui.AppTextStyle.subheadline.of(
-                              context,
-                              emphasized: true,
-                            ),
-                          ),
-                          Text(
-                            updateStatusText,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: ui.AppTextStyle.caption1
-                                .of(context)
-                                .copyWith(
-                                  color: store.hasAppUpdate
-                                      ? cs.success
-                                      : (store.appUpdateCheckError != null
-                                            ? cs.destructive
-                                            : cs.onSurfaceVariant),
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (store.checkingAppUpdate)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12),
-                        child: ui.ActivityIndicator(size: 18),
-                      )
-                    else
-                      ui.TonalButton(
-                        label: '立即检查',
-                        size: ui.TonalButtonSize.compact,
-                        onPressed: _manualCheckUpdate,
-                      ),
-                  ],
-                ),
-              ),
-              if (store.hasAppUpdate && latest != null)
-                DashboardBlock(
-                  fill: cs.primaryContainer.withValues(alpha: 0.42),
-                  padding: const EdgeInsets.all(13),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 8,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              latest.name.isNotEmpty
-                                  ? latest.name
-                                  : 'MyWRT v${latest.version}',
-                              style: ui.AppTextStyle.subheadline.of(
-                                context,
-                                emphasized: true,
-                              ),
-                            ),
-                          ),
-                          if (latest.publishedDate.isNotEmpty)
-                            Text(
-                              latest.publishedDate,
-                              style: ui.AppTextStyle.caption2
-                                  .of(context)
-                                  .toTabular
-                                  .copyWith(color: cs.onSurfaceVariant),
-                            ),
-                        ],
-                      ),
-                      if (latest.notes.isNotEmpty)
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 3,
-                          children: [
-                            for (final line in latest.notes.take(4))
-                              Text(
-                                '• $line',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: ui.AppTextStyle.caption1
-                                    .of(context)
-                                    .copyWith(color: cs.onSurfaceVariant),
-                              ),
-                          ],
-                        ),
-                      Row(
-                        spacing: 8,
-                        children: [
-                          Expanded(
-                            child: ui.FilledButton(
-                              onPressed: () => unawaited(
-                                _openExternalLink(
-                                  context,
-                                  store,
-                                  latest.apkDownloadUrl ?? latest.htmlUrl,
-                                  label: '安装包下载链接',
-                                ),
-                              ),
-                              child: const Text('前往下载'),
-                            ),
-                          ),
-                          ui.TonalButton(
-                            label: '发布页',
-                            onPressed: () => unawaited(
-                              _openExternalLink(
-                                context,
-                                store,
-                                latest.htmlUrl,
-                                label: '发布页链接',
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+              _SettingsNavRow(
+                glyph: AppIcons.palette,
+                title: '外观',
+                subtitle: '${_themeModeLabel(store.themeModeKey)} · ${_seedPresetLabel(store.seedArgb)}',
+                onTap: () => Navigator.of(context).push(
+                  ui.CardPageRoute<void>(
+                    builder: (_) => AppearanceSettingsPage(store: store),
                   ),
                 ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: ui.Divider(height: 1),
+              ),
+              _SettingsNavRow(
+                glyph: AppIcons.router,
+                title: '已保存路由器管理',
+                trailingText: '${store.routerProfiles.length} 台',
+                onTap: () => showRouterManagerSheet(context, store),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: ui.Divider(height: 1),
+              ),
+              _SettingsNavRow(
+                glyph: AppIcons.globe,
+                title: '关于',
+                subtitle: '检查更新 · ${store.appVersionLabel}',
+                trailingText: store.hasAppUpdate ? '有新版本' : '',
+                onTap: () => Navigator.of(context).push(
+                  ui.CardPageRoute<void>(
+                    builder: (_) => AboutPage(store: store),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
 
-        // 3. 关于入口
-        DashboardCard(
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-          child: _SettingsNavRow(
-            glyph: AppIcons.globe,
-            title: '关于',
-            subtitle: '项目介绍、GitHub 主页、反馈与开源声明',
-            trailingText: store.appVersionLabel,
-            onTap: () => Navigator.of(context).push(
-              ui.CardPageRoute<void>(
-                builder: (_) => AboutPage(store: store),
-              ),
-            ),
-          ),
-        ),
-
-        // 4. 运行日志（保留最近 3 次启动日志 + 一键导出）
+        // 运行日志（保留最近 3 次启动日志 + 一键导出）
         DashboardCard(
           padding: const EdgeInsets.all(18),
           child: Column(
@@ -425,46 +217,6 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
           ),
         ),
 
-        // 4. 刷新周期与多路由管理
-        DashboardCard(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 10,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    '刷新周期',
-                    style: ui.AppTextStyle.headline.of(context),
-                  ),
-                  const Spacer(),
-                  StatusPill(
-                    label: '${store.refreshSeconds} 秒',
-                    tone: StatusTone.info,
-                  ),
-                ],
-              ),
-              ui.Slider(
-                value: store.refreshSeconds.toDouble(),
-                min: 2,
-                max: 15,
-                divisions: 13,
-                label: '${store.refreshSeconds}s',
-                onChanged: (v) => store.setRefreshSeconds(v.round()),
-              ),
-            ],
-          ),
-        ),
-        DashboardCard(
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-          child: _SettingsNavRow(
-            glyph: AppIcons.router,
-            title: '已保存路由器管理',
-            trailingText: '${store.routerProfiles.length} 台',
-            onTap: () => showRouterManagerSheet(context, store),
-          ),
-        ),
         DashboardCard(
           padding: const EdgeInsets.all(16),
           child: SizedBox(
@@ -643,6 +395,217 @@ class AboutPage extends StatelessWidget {
 
   final RouterStore store;
 
+  Future<void> _manualCheckUpdate(BuildContext context) async {
+    final res = await store.checkAppUpdate(silent: false);
+    if (!context.mounted) return;
+    showToast(
+      context,
+      res.message,
+      level: !res.ok
+          ? ui.BannerLevel.error
+          : (res.hasUpdate ? ui.BannerLevel.success : ui.BannerLevel.info),
+    );
+  }
+
+  Widget _buildUpdateCard(BuildContext context) {
+    final cs = context.colorScheme;
+    final latest = store.latestAppRelease;
+    final updateStatusText = store.checkingAppUpdate
+        ? '正在检查最新版本…'
+        : store.hasAppUpdate && latest != null
+        ? '发现新版本 v${latest.version}（当前 v${store.appVersionName}）'
+        : store.appUpdateCheckError != null
+        ? store.appUpdateCheckError!
+        : latest != null
+        ? '当前已是最新版本 (v${store.appVersionName})'
+        : '点击检查 GitHub Releases 最新版本';
+
+    return DashboardCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          CardSectionTitle(
+            title: '检查更新',
+            glyph: AppIcons.download,
+            trailing: store.hasAppUpdate && latest != null
+                ? StatusPill(
+                    label: '新版本 v${latest.version}',
+                    tone: StatusTone.success,
+                    compact: true,
+                  )
+                : StatusPill(
+                    label: 'v${store.appVersionName}',
+                    tone: StatusTone.muted,
+                    compact: true,
+                  ),
+          ),
+          DashboardBlock(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              spacing: 12,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 2,
+                    children: [
+                      Text(
+                        '每次打开自动检查更新',
+                        style: ui.AppTextStyle.subheadline.of(
+                          context,
+                          emphasized: true,
+                        ),
+                      ),
+                      Text(
+                        '有新版本时在主页顶部提醒',
+                        style: ui.AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                ui.Switch(
+                  value: store.autoCheckAppUpdate,
+                  onChanged: (v) => unawaited(store.setAutoCheckAppUpdate(v)),
+                ),
+              ],
+            ),
+          ),
+          DashboardBlock(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              spacing: 10,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 2,
+                    children: [
+                      Text(
+                        '手动检查更新',
+                        style: ui.AppTextStyle.subheadline.of(
+                          context,
+                          emphasized: true,
+                        ),
+                      ),
+                      Text(
+                        updateStatusText,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: ui.AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(
+                              color: store.hasAppUpdate
+                                  ? cs.success
+                                  : (store.appUpdateCheckError != null
+                                        ? cs.destructive
+                                        : cs.onSurfaceVariant),
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (store.checkingAppUpdate)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    child: ui.ActivityIndicator(size: 18),
+                  )
+                else
+                  ui.TonalButton(
+                    label: '立即检查',
+                    size: ui.TonalButtonSize.compact,
+                    onPressed: () => _manualCheckUpdate(context),
+                  ),
+              ],
+            ),
+          ),
+          if (store.hasAppUpdate && latest != null)
+            DashboardBlock(
+              fill: cs.primaryContainer.withValues(alpha: 0.42),
+              padding: const EdgeInsets.all(13),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          latest.name.isNotEmpty
+                              ? latest.name
+                              : 'MyWRT v${latest.version}',
+                          style: ui.AppTextStyle.subheadline.of(
+                            context,
+                            emphasized: true,
+                          ),
+                        ),
+                      ),
+                      if (latest.publishedDate.isNotEmpty)
+                        Text(
+                          latest.publishedDate,
+                          style: ui.AppTextStyle.caption2
+                              .of(context)
+                              .toTabular
+                              .copyWith(color: cs.onSurfaceVariant),
+                        ),
+                    ],
+                  ),
+                  if (latest.notes.isNotEmpty)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 3,
+                      children: [
+                        for (final line in latest.notes.take(4))
+                          Text(
+                            '• $line',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: ui.AppTextStyle.caption1
+                                .of(context)
+                                .copyWith(color: cs.onSurfaceVariant),
+                          ),
+                      ],
+                    ),
+                  Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(
+                        child: ui.FilledButton(
+                          onPressed: () => unawaited(
+                            _openExternalLink(
+                              context,
+                              store,
+                              latest.apkDownloadUrl ?? latest.htmlUrl,
+                              label: '安装包下载链接',
+                            ),
+                          ),
+                          child: const Text('前往下载'),
+                        ),
+                      ),
+                      ui.TonalButton(
+                        label: '发布页',
+                        onPressed: () => unawaited(
+                          _openExternalLink(
+                            context,
+                            store,
+                            latest.htmlUrl,
+                            label: '发布页链接',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   static const _thirdPartyLibraries =
       <({String name, String license, String desc, String url})>[
         (
@@ -734,6 +697,9 @@ class AboutPage extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 12),
+
+              _buildUpdateCard(context),
               const SizedBox(height: 12),
 
               // 2. 项目主页、反馈（Issues）、开发者主页

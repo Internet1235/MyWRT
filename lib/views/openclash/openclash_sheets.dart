@@ -744,7 +744,7 @@ class _MaintenanceSheetState extends State<_MaintenanceSheet> {
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.ctrl;
-    final busy = _runningTask != null;
+    final busy = _runningTask != null || ctrl.checkingUpdate;
     final connected = ctrl.mihomoConnected;
 
     return FlClashSheetScaffold(
@@ -1208,10 +1208,9 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
   @override
   void initState() {
     super.initState();
-    if (widget.ctrl.lastUpdateCheckedAt == null ||
-        widget.ctrl.needsCoreChannelRecheck) {
-      unawaited(widget.ctrl.checkForUpdates());
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(widget.ctrl.checkForUpdates());
+    });
   }
 
   Future<void> _runUpdate(String script, String label) async {
@@ -1242,8 +1241,22 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
         final latestPlugin = ctrl.latestPluginVersion ?? '未获取';
         final curCore = ctrl.version?.version ?? '未运行/未知';
         final latestCore = ctrl.latestCoreVersion ?? '未获取';
-        final isAlphaCore = ctrl.isAlphaCore;
-        final busy = _runningTask != null;
+        final busy = _runningTask != null || ctrl.checkingUpdate;
+
+        Widget versionStatus({required bool known, required bool newer}) {
+          if (ctrl.checkingUpdate || !known) {
+            return StatusPill(
+              label: ctrl.checkingUpdate ? '检查中' : '待确认',
+              tone: StatusTone.muted,
+              compact: true,
+            );
+          }
+          return StatusPill(
+            label: newer ? '有新版本' : '已是最新',
+            tone: newer ? StatusTone.warning : StatusTone.success,
+            compact: true,
+          );
+        }
 
         return FlClashSheetScaffold(
           title: '检查与更新 OpenClash',
@@ -1272,7 +1285,7 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
               const SizedBox(height: 12),
             ],
             SheetSectionCard(
-              title: 'OpenClash 插件 (LuCI)',
+              title: 'OpenClash 插件 · ${ctrl.updateChannelLabel}',
               padding: const EdgeInsets.all(16),
               children: [
                 Row(
@@ -1295,7 +1308,7 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
                           ),
                           Text(
                             ctrl.checkingUpdate
-                                ? '正在检查 GitHub 最新版本…'
+                                ? '正在检查更新…'
                                 : '最新版本：$latestPlugin',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1306,12 +1319,9 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
                         ],
                       ),
                     ),
-                    StatusPill(
-                      label: ctrl.pluginUpdateAvailable ? '有新版本' : '已是最新',
-                      tone: ctrl.pluginUpdateAvailable
-                          ? StatusTone.warning
-                          : StatusTone.success,
-                      compact: true,
+                    versionStatus(
+                      known: ctrl.latestPluginVersion != null && curPlugin != '未知',
+                      newer: ctrl.pluginUpdateAvailable,
                     ),
                   ],
                 ),
@@ -1333,9 +1343,7 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
             ),
             const SizedBox(height: 12),
             SheetSectionCard(
-              title: isAlphaCore
-                  ? 'Mihomo 内核 · ${ctrl.openClashReleaseBranch == 'dev' ? 'Dev' : 'Master'}${ctrl.isSmartCore ? ' Smart' : ''}'
-                  : 'Mihomo (Clash Meta) 内核',
+              title: 'Mihomo 内核 · ${ctrl.updateChannelLabel}${ctrl.isSmartCore ? ' Smart' : ''}',
               padding: const EdgeInsets.all(16),
               children: [
                 Row(
@@ -1366,14 +1374,9 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
                         ],
                       ),
                     ),
-                    StatusPill(
-                      label: ctrl.coreUpdateAvailable
-                          ? '可升级'
-                          : (ctrl.latestCoreVersion != null ? '已是最新' : '正常'),
-                      tone: ctrl.coreUpdateAvailable
-                          ? StatusTone.warning
-                          : StatusTone.success,
-                      compact: true,
+                    versionStatus(
+                      known: ctrl.latestCoreVersion != null && ctrl.version != null,
+                      newer: ctrl.coreUpdateAvailable,
                     ),
                   ],
                 ),

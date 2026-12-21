@@ -320,6 +320,7 @@ class KeyValueRow extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.mono = false,
+    this.wrapValue = false,
   });
 
   final String label;
@@ -327,6 +328,7 @@ class KeyValueRow extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
   final bool mono;
+  final bool wrapValue;
 
   @override
   Widget build(BuildContext context) {
@@ -346,8 +348,8 @@ class KeyValueRow extends StatelessWidget {
             child: Text(
               value,
               textAlign: TextAlign.end,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              maxLines: wrapValue ? null : 1,
+              overflow: wrapValue ? TextOverflow.visible : TextOverflow.ellipsis,
               style: ui.AppTextStyle.subheadline
                   .of(context, emphasized: true)
                   .toTabular
@@ -894,7 +896,7 @@ class SheetStatTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       onPressed: onPressed,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 4,
         children: [
           FittedBox(
@@ -1143,7 +1145,7 @@ class TopThemeGradient extends StatelessWidget {
 
   /// Top-most opacity of the seed tint at y = 0.
   static double topAlphaFor(ui.ColorScheme cs) =>
-      cs.brightness == Brightness.dark ? 0.36 : 0.25;
+      cs.brightness == Brightness.dark ? 0.22 : 0.15;
 
   /// Exact composited color at y = 0, used by [ui.FloatingHeader] so the
   /// translucent header scrim blends seamlessly with [TopThemeGradient].
@@ -1158,24 +1160,11 @@ class TopThemeGradient extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
-    final dark = cs.brightness == Brightness.dark;
     final topInset = MediaQuery.paddingOf(context).top;
-    final tint = cs.primary;
-    final colors = dark
-        ? <Color>[
-            tint.withValues(alpha: 0.36),
-            tint.withValues(alpha: 0.24),
-            tint.withValues(alpha: 0.11),
-            tint.withValues(alpha: 0.03),
-            tint.withValues(alpha: 0.0),
-          ]
-        : <Color>[
-            tint.withValues(alpha: 0.25),
-            tint.withValues(alpha: 0.16),
-            tint.withValues(alpha: 0.075),
-            tint.withValues(alpha: 0.02),
-            tint.withValues(alpha: 0.0),
-          ];
+    final colors = [
+      for (final weight in const [1.0, 0.65, 0.3, 0.08, 0.0])
+        cs.primary.withValues(alpha: topAlphaFor(cs) * weight),
+    ];
 
     return IgnorePointer(
       child: SizedBox(

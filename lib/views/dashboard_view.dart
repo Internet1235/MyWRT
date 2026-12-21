@@ -15,6 +15,7 @@ import '../ui/app_icons.dart';
 import '../ui/charts.dart';
 import '../ui/dashboard_chrome.dart';
 import '../ui/perf_utils.dart';
+import '../ui/wifi_qr_sheet.dart';
 import 'apps_view.dart';
 import 'clients_view.dart';
 import 'connections_view.dart';
@@ -62,6 +63,8 @@ class DashboardView extends StatefulWidget {
 
 class _DashboardViewState extends State<DashboardView> {
   _TrafficMode _trafficMode = _TrafficMode.live;
+  late bool _chartExpanded;
+  bool _accelerationExpanded = false;
   bool _redialing = false;
   final Set<String> _busyProxyKeys = {};
   late TabVisibilityListenable _viewListenable;
@@ -70,6 +73,8 @@ class _DashboardViewState extends State<DashboardView> {
     sources: [
       widget.store.snapshotRevision,
       widget.store.dashboardLayoutRevision,
+      widget.store.profilesRevision,
+      widget.store.appRevision,
     ],
     pageController: widget.pageController,
     activeTabListenable: widget.activeTabListenable,
@@ -79,6 +84,7 @@ class _DashboardViewState extends State<DashboardView> {
   @override
   void initState() {
     super.initState();
+    _chartExpanded = widget.store.prefs.getBool('trafficChartExpanded', fallback: true);
     _viewListenable = _createListenable();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -173,82 +179,90 @@ class _DashboardViewState extends State<DashboardView> {
     final cs = context.colorScheme;
     return switch (id) {
       DashboardCardId.hero => DashboardCard(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        fill: cs.primary,
+        padding: const EdgeInsets.all(16),
         onPressed: _openHardwareInfoSheet,
-        child: Row(
+        child: Column(
+          spacing: 12,
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: ShapeDecoration(
-                color: cs.onPrimary.withValues(alpha: 0.18),
-                shape: ui.AppShape.all(15),
-              ),
-              alignment: Alignment.center,
-              child: ui.GlyphIcon(
-                AppIcons.router,
-                size: 22,
-                color: cs.onPrimary,
-              ),
+            Row(
+              spacing: 12,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: ShapeDecoration(
+                    color: store.activeRouterColor.withValues(alpha: 0.15),
+                    shape: ui.AppShape.all(15),
+                  ),
+                  alignment: Alignment.center,
+                  child: ui.GlyphIcon(
+                    AppIcons.forRouterLogo(store.activeRouterLogoKey),
+                    size: 24,
+                    color: store.activeRouterColor,
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 3,
+                    children: [
+                      Text(
+                        snap.board.model,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: ui.AppTextStyle.headline.of(context),
+                      ),
+                      Text(
+                        snap.board.release,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ui.AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                StatusPill(
+                  label: wanUp ? '在线' : '离线',
+                  tone: wanUp ? StatusTone.success : StatusTone.error,
+                  compact: true,
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 2,
-                children: [
-                  Text(
-                    snap.board.model,
+            Row(
+              spacing: 6,
+              children: [
+                ui.GlyphIcon(
+                  AppIcons.timer,
+                  size: 16,
+                  color: cs.onSurfaceVariant,
+                ),
+                Expanded(
+                  child: Text(
+                    '运行 ${FormatUtils.formatUptimeCompact(snap.uptime)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: ui.AppTextStyle.headline
-                        .of(context)
-                        .copyWith(color: cs.onPrimary),
+                    style: ui.AppTextStyle.footnote.of(context).toTabular,
+                  ),
+                ),
+                if (snap.temperatures.cpu case final temp?) ...[
+                  ui.GlyphIcon(
+                    AppIcons.thermometer,
+                    size: 16,
+                    color: cs.onSurfaceVariant,
                   ),
                   Text(
-                    '运行 ${FormatUtils.formatUptimeCompact(snap.uptime)} · ${snap.temperatures.cpu != null ? '${snap.temperatures.cpu!.toStringAsFixed(1)}°C' : '--'}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ui.AppTextStyle.caption1
-                        .of(context)
-                        .toTabular
-                        .copyWith(color: cs.onPrimary.withValues(alpha: 0.84)),
+                    '${temp.toStringAsFixed(1)}°C',
+                    style: ui.AppTextStyle.footnote.of(context).toTabular,
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-              decoration: ShapeDecoration(
-                color: wanUp
-                    ? cs.onPrimary.withValues(alpha: 0.20)
-                    : cs.errorContainer,
-                shape: ui.AppShape.full,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 5,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: wanUp ? cs.onPrimary : cs.error,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  Text(
-                    wanUp ? '在线' : '离线',
-                    style: ui.AppTextStyle.caption1
-                        .of(context, emphasized: true)
-                        .copyWith(
-                          color: wanUp ? cs.onPrimary : cs.onErrorContainer,
-                        ),
-                  ),
-                ],
-              ),
+                ui.GlyphIcon(
+                  ui.Glyphs.chevronForward,
+                  size: 14,
+                  color: cs.onSurfaceVariant,
+                ),
+              ],
             ),
           ],
         ),
@@ -393,11 +407,11 @@ class _DashboardViewState extends State<DashboardView> {
         openBuilder: (_, _) => ConnectionsPage(store: store),
       ),
       DashboardCardId.wireless => DashboardCard(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 8, 12),
         onPressed: () => showWirelessSheet(context, store),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
+          spacing: 6,
           children: [
             Row(
               children: [
@@ -413,40 +427,66 @@ class _DashboardViewState extends State<DashboardView> {
                         .copyWith(color: cs.onSurfaceVariant),
                   ),
                 ),
-                ui.GlyphIcon(
-                  ui.Glyphs.chevronForward,
-                  size: 14,
-                  color: cs.onSurfaceVariant,
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ui.GlyphIcon(
+                    ui.Glyphs.chevronForward,
+                    size: 14,
+                    color: cs.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
             Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              spacing: 4,
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  '${snap.radios.length}',
-                  style: ui.AppTextStyle.title1
-                      .of(context, emphasized: true)
-                      .toTabular,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 3,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        spacing: 4,
+                        children: [
+                          Text(
+                            '${snap.radios.length}',
+                            style: ui.AppTextStyle.title1
+                                .of(context, emphasized: true)
+                                .toTabular,
+                          ),
+                          Text(
+                            '频段',
+                            style: ui.AppTextStyle.caption1
+                                .of(context)
+                                .copyWith(color: cs.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        '已连 $effectiveWifiCount 台',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ui.AppTextStyle.caption2
+                            .of(context)
+                            .toTabular
+                            .copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
                 ),
-                Text(
-                  '频段',
-                  style: ui.AppTextStyle.caption1
-                      .of(context)
-                      .copyWith(color: cs.onSurfaceVariant),
+                ui.IconButton(
+                  tooltip: 'Wi-Fi 二维码',
+                  padding: EdgeInsets.zero,
+                  onPressed: () => showWifiQrSheet(context, store),
+                  icon: ui.GlyphIcon(
+                    AppIcons.qrCode,
+                    size: 27,
+                    color: cs.primary,
+                  ),
                 ),
               ],
-            ),
-            Text(
-              '已连 $effectiveWifiCount 台',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: ui.AppTextStyle.caption2
-                  .of(context)
-                  .toTabular
-                  .copyWith(color: cs.onSurfaceVariant),
             ),
           ],
         ),
@@ -528,18 +568,17 @@ class _DashboardViewState extends State<DashboardView> {
   }
 
   Widget _buildPortsCard(BuildContext context, SnapshotResponse snap) {
-    final cs = context.colorScheme;
     final allPorts = [...snap.ports, ...snap.usbPorts];
     final cong = FormatUtils.describeCongestion(snap.features.congestion);
     return ui.OpenContainer<void>(
       transition: ui.OpenContainerTransition.zoom,
       closedShape: ui.AppShape.all(DashboardCorner.card),
       closedBuilder: (context, open) => DashboardCard(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(14),
         onPressed: open,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
+
           children: [
             CardSectionTitle(
               title: '网口与加速',
@@ -554,19 +593,27 @@ class _DashboardViewState extends State<DashboardView> {
                     tone: StatusTone.success,
                     compact: true,
                   ),
-                  ui.GlyphIcon(
-                    ui.Glyphs.chevronForward,
-                    size: 15,
-                    color: cs.onSurfaceVariant,
+                  _ExpandButton(
+                    label: '加速信息',
+                    expanded: _accelerationExpanded,
+                    onPressed: () => setState(
+                      () => _accelerationExpanded = !_accelerationExpanded,
+                    ),
                   ),
                 ],
               ),
             ),
-            if (allPorts.isNotEmpty)
+            if (allPorts.isNotEmpty) ...[
+              const SizedBox(height: 8),
               LayoutBuilder(
                 builder: (context, constraints) {
-                  const gap = 8.0;
-                  final cols = constraints.maxWidth >= 320 ? 3 : 2;
+                  const gap = 6.0;
+                  final cols =
+                      ((constraints.maxWidth + gap) /
+                              (MediaQuery.textScalerOf(context).scale(72) +
+                                  gap))
+                          .floor()
+                          .clamp(2, 6);
                   final tileW =
                       (constraints.maxWidth - gap * (cols - 1)) / cols;
                   return Wrap(
@@ -574,44 +621,66 @@ class _DashboardViewState extends State<DashboardView> {
                     runSpacing: gap,
                     children: [
                       for (final p in allPorts)
-                        SizedBox(width: tileW, child: PortStatusTile(port: p)),
+                        SizedBox(
+                          width: tileW,
+                          child: PortStatusTile(port: p, compact: true),
+                        ),
                     ],
                   );
                 },
               ),
-            Row(
-              spacing: 8,
-              children: [
-                Expanded(
-                  child: _AccelMiniTile(
-                    label: '流量加速',
-                    value: snap.features.offload.enabled
-                        ? snap.features.offload.label
-                        : '未开启',
-                    tone: snap.features.offload.enabled
-                        ? (snap.features.offload.mode == 'hw'
-                              ? StatusTone.success
-                              : StatusTone.info)
-                        : StatusTone.muted,
+            ],
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: _accelerationExpanded ? 1.0 : 0.0),
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeInOutCubic,
+              builder: (context, progress, child) {
+                if (progress == 0) return const SizedBox.shrink();
+                return ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: progress,
+                    child: Opacity(opacity: progress, child: child),
                   ),
+                );
+              },
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(
+                      child: _AccelMiniTile(
+                        label: '流量加速',
+                        value: snap.features.offload.enabled
+                            ? snap.features.offload.label
+                            : '未开启',
+                        tone: snap.features.offload.enabled
+                            ? (snap.features.offload.mode == 'hw'
+                                  ? StatusTone.success
+                                  : StatusTone.info)
+                            : StatusTone.muted,
+                      ),
+                    ),
+                    Expanded(
+                      child: _AccelMiniTile(
+                        label: '拥塞控制',
+                        value: cong.label,
+                        tone: toneFromKey(cong.tone),
+                      ),
+                    ),
+                    Expanded(
+                      child: _AccelMiniTile(
+                        label: 'FullCone',
+                        value: snap.features.fullcone.enabled ? '已开启' : '未开启',
+                        tone: snap.features.fullcone.enabled
+                            ? StatusTone.success
+                            : StatusTone.muted,
+                      ),
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: _AccelMiniTile(
-                    label: '拥塞控制',
-                    value: cong.label,
-                    tone: toneFromKey(cong.tone),
-                  ),
-                ),
-                Expanded(
-                  child: _AccelMiniTile(
-                    label: 'FullCone',
-                    value: snap.features.fullcone.enabled ? '已开启' : '未开启',
-                    tone: snap.features.fullcone.enabled
-                        ? StatusTone.success
-                        : StatusTone.muted,
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ),
@@ -1114,6 +1183,44 @@ class _DashboardViewState extends State<DashboardView> {
           controller: widget.controller,
           padding: EdgeInsets.fromLTRB(16, topPad + 8, 16, 114),
           children: [
+            if (store.autoCheckAppUpdate && store.hasAppUpdate) ...[
+              DashboardCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                fill: cs.primaryContainer,
+                onPressed: () => Navigator.of(context).push(
+                  ui.CardPageRoute<void>(
+                    builder: (_) => AboutPage(store: store),
+                  ),
+                ),
+                child: Row(
+                  spacing: 10,
+                  children: [
+                    ui.GlyphIcon(
+                      AppIcons.download,
+                      size: 18,
+                      color: cs.onPrimaryContainer,
+                    ),
+                    Expanded(
+                      child: Text(
+                        'MyWRT v${store.latestAppRelease!.version} 可更新',
+                        style: ui.AppTextStyle.subheadline
+                            .of(context, emphasized: true)
+                            .copyWith(color: cs.onPrimaryContainer),
+                      ),
+                    ),
+                    ui.GlyphIcon(
+                      ui.Glyphs.chevronForward,
+                      size: 16,
+                      color: cs.onPrimaryContainer,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (store.lastError != null) ...[
               Builder(
                 builder: (context) {
@@ -1156,77 +1263,6 @@ class _DashboardViewState extends State<DashboardView> {
                     ),
                   );
                 },
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (snap.update.enabled &&
-                store.hasMaofanUpdate &&
-                !store.maofanUpdateBannerDismissed &&
-                !editing) ...[
-              DashboardCard(
-                radius: 20,
-                padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-                onPressed: () {
-                  dismissKeyboardFocus();
-                  Navigator.of(context).push(
-                    ui.CardPageRoute<void>(
-                      builder: (_) => MaofanSettingsPage(store: store),
-                    ),
-                  );
-                },
-                child: Row(
-                  spacing: 10,
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: ShapeDecoration(
-                        color: cs.primaryContainer,
-                        shape: ui.AppShape.all(11),
-                      ),
-                      alignment: Alignment.center,
-                      child: ui.GlyphIcon(
-                        AppIcons.download,
-                        size: 18,
-                        color: cs.onPrimaryContainer,
-                      ),
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 1,
-                        children: [
-                          Text(
-                            '发现 MaoFan 新版本 v${store.maofanLatestRelease!.version}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: ui.AppTextStyle.footnote.of(
-                              context,
-                              emphasized: true,
-                            ),
-                          ),
-                          Text(
-                            '点击进入面板配置一键在线升级',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: ui.AppTextStyle.caption2
-                                .of(context)
-                                .copyWith(color: cs.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    ),
-                    ui.IconButton(
-                      tooltip: '暂不提示',
-                      onPressed: store.dismissMaofanUpdateBanner,
-                      icon: ui.GlyphIcon(
-                        ui.Glyphs.close,
-                        size: 15,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
               ),
               const SizedBox(height: 12),
             ],
@@ -1293,27 +1329,39 @@ class _DashboardViewState extends State<DashboardView> {
         .toList();
 
     return DashboardCard(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
             children: [
-              Text('网络流量', style: ui.AppTextStyle.headline.of(context)),
-              ui.SegmentedControl<_TrafficMode>(
-                value: _trafficMode,
-                segments: const [
-                  (_TrafficMode.live, '实时'),
-                  (_TrafficMode.today, '今日'),
-                  (_TrafficMode.week, '7天'),
-                ],
-                onChanged: (m) => setState(() => _trafficMode = m),
+              Expanded(
+                child: Text(
+                  '网络流量',
+                  style: ui.AppTextStyle.headline.of(context),
+                ),
+              ),
+              _ExpandButton(
+                label: '流量走势',
+                expanded: _chartExpanded,
+                onPressed: () {
+                  setState(() => _chartExpanded = !_chartExpanded);
+                  unawaited(
+                    store.prefs.setBool('trafficChartExpanded', _chartExpanded),
+                  );
+                },
               ),
             ],
+          ),
+          const SizedBox(height: 4),
+          ui.SegmentedControl<_TrafficMode>(
+            value: _trafficMode,
+            segments: const [
+              (_TrafficMode.live, '实时'),
+              (_TrafficMode.today, '今日'),
+              (_TrafficMode.week, '7天'),
+            ],
+            onChanged: (m) => setState(() => _trafficMode = m),
           ),
           const SizedBox(height: 12),
           Row(
@@ -1323,8 +1371,9 @@ class _DashboardViewState extends State<DashboardView> {
                   label: '下行',
                   value: switch (_trafficMode) {
                     _TrafficMode.live => downSplit.value,
-                    _TrafficMode.today =>
-                      FormatUtils.formatBytes(todayTotal.rx),
+                    _TrafficMode.today => FormatUtils.formatBytes(
+                      todayTotal.rx,
+                    ),
                     _TrafficMode.week => FormatUtils.formatBytes(weekTotal.rx),
                   },
                   unit: _trafficMode == _TrafficMode.live ? downSplit.unit : '',
@@ -1337,7 +1386,9 @@ class _DashboardViewState extends State<DashboardView> {
                   label: '上行',
                   value: switch (_trafficMode) {
                     _TrafficMode.live => upSplit.value,
-                    _TrafficMode.today => FormatUtils.formatBytes(todayTotal.tx),
+                    _TrafficMode.today => FormatUtils.formatBytes(
+                      todayTotal.tx,
+                    ),
                     _TrafficMode.week => FormatUtils.formatBytes(weekTotal.tx),
                   },
                   unit: _trafficMode == _TrafficMode.live ? upSplit.unit : '',
@@ -1346,41 +1397,50 @@ class _DashboardViewState extends State<DashboardView> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          ui.PageTransitionSwitcher(
-            duration: const Duration(milliseconds: 220),
-            transitionBuilder: (child, primary, secondary) =>
-                ui.FadeThroughTransition(
-                  animation: primary,
-                  secondaryAnimation: secondary,
-                  child: child,
-                ),
-            child: switch (_trafficMode) {
-              _TrafficMode.live => DualTrafficChart(
-                key: const ValueKey('live'),
-                rxValues: store.rxSeries,
-                txValues: store.txSeries,
-                revision: store.historyRevision,
-                capacity: 45,
-                height: 118,
-              ),
-              _TrafficMode.today => DualBarChart(
-                key: const ValueKey('today'),
-                buckets: snap.trafficStats.hourly,
-                labels: hourLabels,
-                highlightIndex: snap.trafficStats.currentHour,
-                height: 118,
-              ),
-              _TrafficMode.week => DualBarChart(
-                key: const ValueKey('week'),
-                buckets: snap.trafficStats.daily,
-                labels: dayLabels,
-                highlightIndex: snap.trafficStats.daily.isNotEmpty
-                    ? snap.trafficStats.daily.length - 1
-                    : null,
-                height: 118,
-              ),
-            },
+          AnimatedSize(
+            alignment: Alignment.topCenter,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            child: !_chartExpanded
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: ui.PageTransitionSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (child, primary, secondary) =>
+                          ui.FadeThroughTransition(
+                            animation: primary,
+                            secondaryAnimation: secondary,
+                            child: child,
+                          ),
+                      child: switch (_trafficMode) {
+                        _TrafficMode.live => DualTrafficChart(
+                          key: const ValueKey('live'),
+                          rxValues: store.rxSeries,
+                          txValues: store.txSeries,
+                          revision: store.historyRevision,
+                          capacity: 45,
+                          height: 118,
+                        ),
+                        _TrafficMode.today => DualBarChart(
+                          key: const ValueKey('today'),
+                          buckets: snap.trafficStats.hourly,
+                          labels: hourLabels,
+                          highlightIndex: snap.trafficStats.currentHour,
+                          height: 118,
+                        ),
+                        _TrafficMode.week => DualBarChart(
+                          key: const ValueKey('week'),
+                          buckets: snap.trafficStats.daily,
+                          labels: dayLabels,
+                          highlightIndex: snap.trafficStats.daily.isNotEmpty
+                              ? snap.trafficStats.daily.length - 1
+                              : null,
+                          height: 118,
+                        ),
+                      },
+                    ),
+                  ),
           ),
         ],
       ),
@@ -1684,6 +1744,46 @@ class _DashboardViewState extends State<DashboardView> {
   }
 }
 
+class _ExpandButton extends StatelessWidget {
+  const _ExpandButton({
+    required this.label,
+    required this.expanded,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool expanded;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    return ui.IconButton(
+      tooltip: '${expanded ? '收起' : '展开'}$label',
+      onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      icon: Container(
+        width: 32,
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: ui.SurfaceLevel.block.colorOf(cs),
+        ),
+        child: AnimatedRotation(
+          turns: expanded ? 0.5 : 0,
+          duration: const Duration(milliseconds: 180),
+          child: ui.GlyphIcon(
+            AppIcons.chevronDown,
+            size: 17,
+            color: cs.onSurface,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AccelMiniTile extends StatelessWidget {
   const _AccelMiniTile({
     required this.label,
@@ -1702,7 +1802,7 @@ class _AccelMiniTile extends StatelessWidget {
     final palette = statusPalette(context, tone);
     return DashboardBlock(
       radius: 14,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       fill: muted
           ? ui.SurfaceLevel.block.colorOf(cs)
           : palette.bg.withValues(alpha: 0.62),

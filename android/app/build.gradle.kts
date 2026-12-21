@@ -26,7 +26,7 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        versionName = flutter.versionName.replace(Regex("""-(\d{6})\.(\d+)$"""), ".$1($2)")
     }
 
     signingConfigs {

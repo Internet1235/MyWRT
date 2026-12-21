@@ -25,6 +25,18 @@ Future<void> showRouterManagerSheet(BuildContext context, RouterStore store) {
   );
 }
 
+Future<void> showTerminalEditor(BuildContext context, RouterStore store) {
+  dismissKeyboardFocus();
+  return ui.showSnapSheet<void>(
+    context,
+    builder: (_, _) => _RouterProfileEditorPage(
+      store: store,
+      initial: store.terminalProfile,
+      terminalOnly: true,
+    ),
+  );
+}
+
 class _RouterListPage extends StatefulWidget {
   const _RouterListPage({required this.store});
 
@@ -463,10 +475,12 @@ class _RouterProfileEditorPage extends StatefulWidget {
   const _RouterProfileEditorPage({
     required this.store,
     this.initial,
+    this.terminalOnly = false,
   });
 
   final RouterStore store;
   final RouterProfile? initial;
+  final bool terminalOnly;
 
   @override
   State<_RouterProfileEditorPage> createState() =>
@@ -490,6 +504,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
   late String _tlsCertSha256;
   late String _sshHostKeySha256;
 
+  late final int _sessionGen;
   bool _testing = false;
   bool _saving = false;
   bool _resettingDemo = false;
@@ -504,6 +519,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
   @override
   void initState() {
     super.initState();
+    _sessionGen = widget.store.sessionGen;
     final init = widget.initial;
     _useHttps = init?.useHttps ?? false;
     _sshAuthMode = init?.sshAuthMode ?? SshAuthMode.password;
@@ -512,7 +528,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
     _tlsCertSha256 = init?.tlsCertSha256 ?? '';
     _sshHostKeySha256 = init?.sshHostKeySha256 ?? '';
     _nameCtrl = TextEditingController(text: init?.name ?? '');
-    _hostCtrl = TextEditingController(text: init?.cleanHost ?? '10.0.0.1');
+    _hostCtrl = TextEditingController(text: widget.terminalOnly ? init!.sshHost : init?.cleanHost ?? '10.0.0.1');
     _portCtrl = TextEditingController(
       text: '${init?.port ?? (_useHttps ? 443 : 80)}',
     );
@@ -680,9 +696,179 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
     showActionToast(context, res);
   }
 
+  List<Widget> _authFields(BuildContext context) {
+    final cs = context.colorScheme;
+    return [
+      const SheetFieldLabel('SSH 登录方式'),
+      ui.SegmentedControl<SshAuthMode>(
+        value: _sshAuthMode,
+        segments: const [
+          (SshAuthMode.password, '密码登录'),
+          (SshAuthMode.privateKey, '私钥登录'),
+        ],
+        onChanged: (m) => setState(() {
+          _sshAuthMode = m;
+          _testResult = null;
+        }),
+      ),
+      if (widget.terminalOnly && _sshAuthMode == SshAuthMode.password) ...[
+        const SizedBox(height: 12),
+        const SheetFieldLabel('SSH 密码'),
+        ui.SecretTextFormField(controller: _passCtrl),
+      ],
+      if (_sshAuthMode == SshAuthMode.privateKey) ...[
+        const SizedBox(height: 12),
+        Row(
+          spacing: 8,
+          children: [
+            const Expanded(child: SheetFieldLabel('SSH 私钥内容 (OpenSSH / PEM)')),
+            ui.TonalChip(
+              label: '从文件导入',
+              color: cs.primaryContainer,
+              foregroundColor: cs.onPrimaryContainer,
+              onPressed: _importPrivateKeyFile,
+            ),
+          ],
+        ),
+        ui.TextField(
+          controller: _keyCtrl,
+          decoration: const ui.InputDecoration(
+            hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
+          ),
+          minLines: 4,
+          maxLines: 6,
+        ),
+        const SizedBox(height: 10),
+        const SheetFieldLabel('私钥口令 Passphrase（无加密可留空）'),
+        ui.SecretTextFormField(
+          controller: _passphraseCtrl,
+          decoration: const ui.InputDecoration(hintText: '可选密钥解密口令'),
+        ),
+      ],
+    ];
+  }
+
+  Future<void> _saveTerminal({bool reset = false}) async {
+    if (_saving || widget.store.sessionGen != _sessionGen) return;
+    dismissKeyboardFocus();
+    RouterProfile? draft;
+    if (!reset) {
+      final port = int.tryParse(_sshPortCtrl.text.trim());
+      final host = _hostCtrl.text.trim();
+      final initial = widget.initial!;
+      draft = _buildDraft();
+      if (host.isEmpty ||
+          host.contains(RegExp(r'[\s/@?#]')) ||
+          draft.parsedHostPort.embeddedPort != null ||
+          (host.contains(':') &&
+              InternetAddress.tryParse(draft.sshHost) == null)) {
+        showToast(context, '请填写 IP 或域名，端口单独填写', level: ui.BannerLevel.warning);
+        return;
+      }
+      if (port == null || port < 1 || port > 65535) {
+        showToast(context, 'SSH 端口范围为 1–65535', level: ui.BannerLevel.warning);
+        return;
+      }
+      if (draft.sshAuthMode == SshAuthMode.privateKey) {
+        final error = SshService.validatePrivateKey(
+          draft.sshPrivateKey,
+          draft.sshPassphrase,
+        );
+        if (error != null) {
+          showToast(context, error, level: ui.BannerLevel.warning);
+          return;
+        }
+      }
+      final sameServer =
+          initial.sshHost == draft.sshHost && initial.sshPort == port;
+      draft = draft.copyWith(
+        host: draft.sshHost,
+        sshHostKeySha256: sameServer ? initial.sshHostKeySha256 : '',
+      );
+    }
+    setState(() => _saving = true);
+    await widget.store.saveTerminalProfile(draft);
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Widget _terminalEditor() {
+    return FlClashSheetScaffold(
+      title: 'SSH 连接设置',
+      accentAction: GlassCircleButton(
+        tooltip: '保存',
+        icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
+        onPressed: _saving ? null : _saveTerminal,
+      ),
+      children: [
+        ui.FilledInputTheme(
+          borderRadius: ui.AppRadius.all(14),
+          child: SheetSectionCard(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const SheetFieldLabel('SSH 地址'),
+              ui.TextField(
+                controller: _hostCtrl,
+                keyboardType: TextInputType.url,
+                decoration: const ui.InputDecoration(hintText: 'IP 或域名'),
+                onChanged: (value) {
+                  if (value.trim() != widget.initial!.sshHost &&
+                      _passCtrl.text == widget.initial!.password) {
+                    _passCtrl.clear();
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              Row(
+                spacing: 12,
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SheetFieldLabel('用户名'),
+                        ui.TextField(
+                          controller: _userCtrl,
+                          decoration: const ui.InputDecoration(
+                            hintText: 'root',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SheetFieldLabel('SSH 端口'),
+                        ui.TextField(
+                          controller: _sshPortCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const ui.InputDecoration(hintText: '22'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              ..._authFields(context),
+            ],
+          ),
+        ),
+        if (widget.initial!.id.startsWith('terminal:'))
+          ui.TextButton(
+            onPressed: _saving ? null : () => _saveTerminal(reset: true),
+            child: const Text('恢复路由器默认连接'),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
+    if (widget.terminalOnly) return _terminalEditor();
     final selectedColor = Color(_colorArgb);
 
     return FlClashSheetScaffold(
@@ -894,49 +1080,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
               decoration: const ui.InputDecoration(hintText: '输入管理密码'),
             ),
             const SizedBox(height: 12),
-            const SheetFieldLabel('SSH 登录方式'),
-            ui.SegmentedControl<SshAuthMode>(
-              value: _sshAuthMode,
-              segments: const [
-                (SshAuthMode.password, '密码登录'),
-                (SshAuthMode.privateKey, '私钥登录'),
-              ],
-              onChanged: (m) => setState(() {
-                _sshAuthMode = m;
-                _testResult = null;
-              }),
-            ),
-            if (_sshAuthMode == SshAuthMode.privateKey) ...[
-              const SizedBox(height: 12),
-              Row(
-                spacing: 8,
-                children: [
-                  const Expanded(
-                    child: SheetFieldLabel('SSH 私钥内容 (OpenSSH / PEM)'),
-                  ),
-                  ui.TonalChip(
-                    label: '从文件导入',
-                    color: cs.primaryContainer,
-                    foregroundColor: cs.onPrimaryContainer,
-                    onPressed: _importPrivateKeyFile,
-                  ),
-                ],
-              ),
-              ui.TextField(
-                controller: _keyCtrl,
-                decoration: const ui.InputDecoration(
-                  hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
-                ),
-                minLines: 4,
-                maxLines: 6,
-              ),
-              const SizedBox(height: 10),
-              const SheetFieldLabel('私钥口令 Passphrase（无加密可留空）'),
-              ui.SecretTextFormField(
-                controller: _passphraseCtrl,
-                decoration: const ui.InputDecoration(hintText: '可选密钥解密口令'),
-              ),
-            ],
+            ..._authFields(context),
             if (_tlsCertSha256.isNotEmpty || _sshHostKeySha256.isNotEmpty) ...[
               const SizedBox(height: 12),
               DashboardBlock(

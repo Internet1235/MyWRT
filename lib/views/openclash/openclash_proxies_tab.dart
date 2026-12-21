@@ -14,6 +14,42 @@ import '../../ui/perf_utils.dart';
 import 'openclash_icon_library.dart';
 import 'openclash_sheets.dart';
 
+Future<void> _showGroupActions(
+  BuildContext context,
+  OpenClashController ctrl,
+  MihomoProxyNode group,
+) async {
+  unawaited(HapticFeedback.mediumImpact());
+  final pinned = ctrl.isGroupPinned(group.name);
+  final action = await ui.showSheet<String>(
+    context: context,
+    builder: (sheetContext) => FlClashSheetScaffold(
+      title: group.name,
+      children: [
+        ui.TonalButton(
+          label: pinned ? '取消置顶' : '置顶代理组',
+          glyph: ui.Glyphs.pin,
+          size: ui.TonalButtonSize.section,
+          onPressed: () => Navigator.of(sheetContext).pop('pin'),
+        ),
+        const SizedBox(height: 10),
+        ui.TonalButton(
+          label: '更换图标',
+          glyph: AppIcons.palette,
+          size: ui.TonalButtonSize.section,
+          onPressed: () => Navigator.of(sheetContext).pop('icon'),
+        ),
+      ],
+    ),
+  );
+  if (!context.mounted || ctrl.isDisposed) return;
+  if (action == 'pin') {
+    await ctrl.toggleGroupPin(group.name);
+  } else if (action == 'icon') {
+    await showProxyGroupIconPickerSheet(context, ctrl, group);
+  }
+}
+
 /// Tab 1: FlClash & Zashboard Proxies & Split-Routing Panel.
 ///
 /// Defaults to collapsible vertical grouped list (`ProxyViewStyle.expanded`) so
@@ -222,14 +258,13 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
     if (mounted) showActionToast(context, res);
   }
 
-  void _openGroupJumpSheet(List<MihomoProxyNode> groups) {
+  void _openGroupJumpSheet() {
     dismissKeyboardFocus();
     unawaited(
       ui.showSnapSheet<void>(
         context,
         builder: (_, _) => _GroupJumpSheet(
           ctrl: widget.ctrl,
-          groups: groups,
           onSelect: (name) {
             widget.ctrl.selectGroupTab(name);
             setState(() {
@@ -379,7 +414,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                       label: '分组 (${groups.length})',
                       glyph: AppIcons.listLines,
                       size: ui.TonalButtonSize.compact,
-                      onPressed: () => _openGroupJumpSheet(groups),
+                      onPressed: () => _openGroupJumpSheet(),
                     ),
                   ),
                 Expanded(
@@ -395,19 +430,23 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                       final g = groups[idx];
                       final selected = g.name == activeGroup.name;
                       final iconUrl = ctrl.resolveGroupIcon(g);
-                      return FlClashFilterPill(
-                        label: g.name,
-                        selected: selected,
-                        leading: iconUrl != null
-                            ? ProxyGroupIconAvatar(
-                                url: iconUrl,
-                                size: (ctrl.proxyGroupIconSize * 0.78).clamp(
-                                  16.0,
-                                  22.0,
-                                ),
-                              )
-                            : null,
-                        onTap: () => ctrl.selectGroupTab(g.name),
+                      return GestureDetector(
+                        onLongPress: () => _showGroupActions(context, ctrl, g),
+                        child: FlClashFilterPill(
+                          badge: ctrl.isGroupPinned(g.name) ? '置顶' : null,
+                          label: g.name,
+                          selected: selected,
+                          leading: iconUrl != null
+                              ? ProxyGroupIconAvatar(
+                                  url: iconUrl,
+                                  size: (ctrl.proxyGroupIconSize * 0.78).clamp(
+                                    16.0,
+                                    22.0,
+                                  ),
+                                )
+                              : null,
+                          onTap: () => ctrl.selectGroupTab(g.name),
+                        ),
                       );
                     },
                   ),
@@ -582,7 +621,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
               children: [
                 Expanded(
                   child: ui.PressRegion(
-                    onTap: () => _openGroupJumpSheet(groups),
+                    onTap: () => _openGroupJumpSheet(),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
@@ -616,17 +655,17 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                     ),
                   ),
                 ),
-                if (hasExpanded)
+                if (q.isEmpty)
                   ui.TonalButton(
-                    label: '收起',
+                    label: hasExpanded ? '收起' : '展开',
                     size: ui.TonalButtonSize.compact,
-                    onPressed: collapseAll,
+                    onPressed: hasExpanded ? collapseAll : expandAll,
                   ),
                 if (groups.length > 6)
                   ui.TonalButton(
                     label: '定位',
                     size: ui.TonalButtonSize.compact,
-                    onPressed: () => _openGroupJumpSheet(groups),
+                    onPressed: () => _openGroupJumpSheet(),
                   ),
               ],
             ),
@@ -688,12 +727,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                     children: [
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onLongPress: () {
-                          unawaited(HapticFeedback.mediumImpact());
-                          unawaited(
-                            showProxyGroupIconPickerSheet(context, ctrl, g),
-                          );
-                        },
+                        onLongPress: () => _showGroupActions(context, ctrl, g),
                         child: ui.PressRegion(
                           onTap: () {
                             ctrl.selectGroupTab(g.name);
@@ -708,6 +742,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                           child: Row(
                             spacing: 10,
                             children: [
+                              if (ctrl.isGroupPinned(g.name)) ui.GlyphIcon(ui.Glyphs.pin, color: cs.primary, size: 15),
                               if (groupIconUrl != null)
                                 ProxyGroupIconAvatar(
                                   url: groupIconUrl,
@@ -905,14 +940,9 @@ class _InlineLeafDelay extends StatelessWidget {
 }
 
 class _GroupJumpSheet extends StatefulWidget {
-  const _GroupJumpSheet({
-    required this.ctrl,
-    required this.groups,
-    required this.onSelect,
-  });
+  const _GroupJumpSheet({required this.ctrl, required this.onSelect});
 
   final OpenClashController ctrl;
-  final List<MihomoProxyNode> groups;
   final ValueChanged<String> onSelect;
 
   @override
@@ -932,9 +962,10 @@ class _GroupJumpSheetState extends State<_GroupJumpSheet> {
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     final q = _filterCtrl.text.trim().toLowerCase();
+    final groups = widget.ctrl.orderedGroups;
     final filtered = q.isEmpty
-        ? widget.groups
-        : widget.groups
+        ? groups
+        : groups
               .where(
                 (g) =>
                     g.name.toLowerCase().contains(q) ||
@@ -943,7 +974,7 @@ class _GroupJumpSheetState extends State<_GroupJumpSheet> {
               .toList();
 
     return FlClashSheetScaffold(
-      title: '快速切换策略组 (${widget.groups.length})',
+      title: '快速切换策略组 (${groups.length})',
       children: [
         ui.SearchField(
           controller: _filterCtrl,
@@ -978,64 +1009,75 @@ class _GroupJumpSheetState extends State<_GroupJumpSheet> {
                     final g = filtered[i];
                     final selected = g.name == widget.ctrl.selectedGroupName;
                     final iconUrl = widget.ctrl.resolveGroupIcon(g);
-                    return ui.PressRegion(
-                      onTap: () {
-                        widget.onSelect(g.name);
-                        Navigator.of(context).pop();
+                    return GestureDetector(
+                      onLongPress: () async {
+                        await _showGroupActions(context, widget.ctrl, g);
+                        if (mounted) setState(() {});
                       },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                        child: Row(
-                          spacing: 10,
-                          children: [
-                            if (iconUrl != null)
-                              ProxyGroupIconAvatar(
-                                url: iconUrl,
-                                size: widget.ctrl.proxyGroupIconSize.toDouble(),
-                              ),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                spacing: 2,
-                                children: [
-                                  Row(
-                                    spacing: 6,
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          g.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: ui.AppTextStyle.subheadline.of(
-                                            context,
-                                            emphasized: true,
+                      child: ui.PressRegion(
+                        onTap: () {
+                          widget.onSelect(g.name);
+                          Navigator.of(context).pop();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          child: Row(
+                            spacing: 10,
+                            children: [
+                              if (iconUrl != null)
+                                ProxyGroupIconAvatar(
+                                  url: iconUrl,
+                                  size: widget.ctrl.proxyGroupIconSize
+                                      .toDouble(),
+                                ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  spacing: 2,
+                                  children: [
+                                    Row(
+                                      spacing: 6,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            g.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: ui.AppTextStyle.subheadline
+                                                .of(context, emphasized: true),
                                           ),
                                         ),
-                                      ),
-                                      StatusPill(
-                                        label: g.displayType,
-                                        tone: StatusTone.muted,
-                                        compact: true,
-                                      ),
-                                    ],
-                                  ),
-                                  if (g.now.isNotEmpty)
-                                    Text(
-                                      g.now,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: ui.AppTextStyle.caption1
-                                          .of(context)
-                                          .copyWith(color: cs.primary),
+                                        StatusPill(
+                                          label: g.displayType,
+                                          tone: StatusTone.muted,
+                                          compact: true,
+                                        ),
+                                      ],
                                     ),
-                                ],
+                                    if (g.now.isNotEmpty)
+                                      Text(
+                                        g.now,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: ui.AppTextStyle.caption1
+                                            .of(context)
+                                            .copyWith(color: cs.primary),
+                                      ),
+                                  ],
+                                ),
                               ),
-                            ),
-                            if (selected) _SelectedCheckBadge(cs: cs),
-                          ],
+                              if (widget.ctrl.isGroupPinned(g.name))
+                                ui.GlyphIcon(
+                                  ui.Glyphs.pin,
+                                  color: cs.primary,
+                                  size: 15,
+                                ),
+                              if (selected) _SelectedCheckBadge(cs: cs),
+                            ],
+                          ),
                         ),
                       ),
                     );

@@ -222,30 +222,6 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                       : '查看系统环形缓冲区日志',
                   onTap: () => _push(context, SyslogPage(store: store)),
                 ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            SheetSectionCard(
-              title: '面板与状态',
-              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-              children: [
-                _ConfigRow(
-                  glyph: AppIcons.system,
-                  accent: cs.primary,
-                  title: 'MaoFan 面板配置',
-                  subtitle: store.hasMaofanUpdate
-                      ? '发现新版本 v${store.maofanLatestRelease!.version} · 点击在线升级'
-                      : '监控接口 WAN：${snap?.settings.wan ?? 'auto'}',
-                  trailing: store.hasMaofanUpdate
-                      ? StatusPill(
-                          label: 'v${store.maofanLatestRelease!.version}',
-                          tone: StatusTone.warning,
-                          compact: true,
-                          showDot: true,
-                        )
-                      : null,
-                  onTap: () => _push(context, MaofanSettingsPage(store: store)),
-                ),
                 const ProxyInsetDivider(indent: 14),
                 _ConfigRow(
                   glyph: AppIcons.realtimeChart,
@@ -284,6 +260,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
                         KeyValueRow(
                           label: '固件版本',
                           value: snap?.board.release ?? '--',
+                          wrapValue: true,
                         ),
                         const ui.Divider(height: 1),
                         KeyValueRow(
@@ -346,7 +323,6 @@ class _ConfigRow extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
-    this.trailing,
   });
 
   final ui.Glyph glyph;
@@ -354,7 +330,6 @@ class _ConfigRow extends StatelessWidget {
   final String title;
   final String subtitle;
   final VoidCallback onTap;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -401,7 +376,6 @@ class _ConfigRow extends StatelessWidget {
                 ],
               ),
             ),
-            ?trailing,
             ui.GlyphIcon(
               ui.Glyphs.chevronForward,
               size: 16,

@@ -23,8 +23,7 @@ import 'openclash_sheets.dart';
 ///
 /// Features a Liquid Glass 4-tab `NavigationDock` (`概览 | 代理 | 连接 | 规则`),
 /// FlClash bouncy spring search bar (`FlClashSearchScaffoldBar`), per-tab
-/// fused glass bar actions & `[⋮]` PopupMenu (with Logs & Check-for-Updates
-/// entries always accessible), direct OpenWrt `/ubus` controls, and lazy-streaming
+/// fused glass bar actions & `[⋮]` PopupMenu, direct OpenWrt `/ubus` controls, and lazy-streaming
 /// Mihomo REST/WebSocket APIs.
 class OpenClashPage extends StatefulWidget {
   const OpenClashPage({
@@ -342,35 +341,28 @@ class _OpenClashPageState extends State<OpenClashPage>
             },
           ),
       ],
-      // FlClash PopupMenu structure + grouped expand/collapse + Logs/Updates
       1 => [
         ui.PopupMenuItem(
           label: '滚动到已选',
           glyph: AppIcons.locate,
           onPressed: () => _proxiesKey.currentState?.scrollToSelected(),
         ),
-        if (_ctrl.proxyViewStyle == ProxyViewStyle.expanded) ...[
-          ui.PopupMenuItem(
-            label: '展开全部分组',
-            glyph: AppIcons.chevronDown,
-            onPressed: () => _proxiesKey.currentState?.expandAll(),
-          ),
-          ui.PopupMenuItem(
-            label: '折叠全部分组',
-            glyph: AppIcons.chevronRight,
-            onPressed: () => _proxiesKey.currentState?.collapseAll(),
-          ),
-        ],
         ui.PopupMenuItem(
-          label: '风格',
-          glyph: AppIcons.listLines,
-          section: const ui.PopupMenuSection(),
+          label: '显示方式',
+          glyph: AppIcons.grid,
           subItems: [
             for (final style in ProxyViewStyle.values)
               ui.PopupMenuItem(
                 label: style.label,
                 checked: _ctrl.proxyViewStyle == style,
                 onPressed: () => unawaited(_ctrl.setProxyViewStyle(style)),
+              ),
+            for (final entry in const [(1, '单列视图'), (2, '双列网格'), (3, '三列紧凑')])
+              ui.PopupMenuItem(
+                label: entry.$2,
+                section: entry.$1 == 1 ? const ui.PopupMenuSection() : null,
+                checked: _ctrl.proxyColumns == entry.$1,
+                onPressed: () => unawaited(_ctrl.setProxyColumns(entry.$1)),
               ),
           ],
         ),
@@ -387,25 +379,30 @@ class _OpenClashPageState extends State<OpenClashPage>
           ],
         ),
         ui.PopupMenuItem(
-          label: '布局',
-          glyph: AppIcons.grid,
+          label: '筛选',
+          glyph: AppIcons.filter,
           subItems: [
-            for (final entry in const [
-              (1, '单列视图'),
-              (2, '双列网格'),
-              (3, '三列紧凑'),
-            ])
-              ui.PopupMenuItem(
-                label: entry.$2,
-                checked: _ctrl.proxyColumns == entry.$1,
-                onPressed: () => unawaited(_ctrl.setProxyColumns(entry.$1)),
+            ui.PopupMenuItem(
+              label: '隐藏超时代理',
+              glyph: ui.Glyphs.eyeOff,
+              checked: _ctrl.hideUnavailableProxies,
+              onPressed: () => unawaited(
+                _ctrl.setHideUnavailableProxies(!_ctrl.hideUnavailableProxies),
               ),
+            ),
+            ui.PopupMenuItem(
+              label: '显示隐藏分组',
+              glyph: ui.Glyphs.eye,
+              checked: _ctrl.showHiddenGroups,
+              onPressed: () =>
+                  unawaited(_ctrl.setShowHiddenGroups(!_ctrl.showHiddenGroups)),
+            ),
           ],
         ),
         ui.PopupMenuItem(
-          label: '代理集合 (${_ctrl.proxyProviders.length})',
-          glyph: AppIcons.packageBox,
-          onPressed: () => showOpenClashProxyProvidersSheet(context, _ctrl),
+          label: '测速设置',
+          glyph: AppIcons.timer,
+          onPressed: () => showOpenClashSpeedtestConfigSheet(context, _ctrl),
         ),
         ui.PopupMenuItem(
           label: _ctrl.totalLoadedIcons > 0 || _ctrl.iconReflectRules.isNotEmpty
@@ -414,35 +411,6 @@ class _OpenClashPageState extends State<OpenClashPage>
           glyph: AppIcons.palette,
           onPressed: () => showOpenClashIconLibrarySheet(context, _ctrl),
         ),
-        ui.PopupMenuItem(
-          label: '隐藏超时代理',
-          glyph: ui.Glyphs.eyeOff,
-          section: const ui.PopupMenuSection(),
-          checked: _ctrl.hideUnavailableProxies,
-          onPressed: () => unawaited(
-            _ctrl.setHideUnavailableProxies(!_ctrl.hideUnavailableProxies),
-          ),
-        ),
-        ui.PopupMenuItem(
-          label: '显示隐藏分组',
-          glyph: ui.Glyphs.eye,
-          checked: _ctrl.showHiddenGroups,
-          onPressed: () => unawaited(
-            _ctrl.setShowHiddenGroups(!_ctrl.showHiddenGroups),
-          ),
-        ),
-        ui.PopupMenuItem(
-          label: '测速设置',
-          glyph: AppIcons.timer,
-          onPressed: () => showOpenClashSpeedtestConfigSheet(context, _ctrl),
-        ),
-        ui.PopupMenuItem(
-          label: '运行日志',
-          glyph: AppIcons.logs,
-          section: const ui.PopupMenuSection(),
-          onPressed: _openLogsPage,
-        ),
-        _updateMenuItem,
       ],
       2 => [
         ui.PopupMenuItem(

@@ -27,7 +27,6 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
   final TextEditingController _descCtrl = TextEditingController();
   final TextEditingController _ifaceCtrl = TextEditingController();
   bool _allowLegacy = false;
-  bool _globalsHydrated = false;
   bool _dirty = false;
   bool _hydrating = false;
   bool _busy = false;
@@ -40,7 +39,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
     _ifaceCtrl.addListener(_markDirty);
     _syncGlobalsFromState(widget.store.networkShare);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_refresh(forceOverwrite: false));
+      if (mounted) unawaited(_refresh());
     });
   }
 
@@ -61,28 +60,24 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
   }
 
   void _syncGlobalsFromState(NetworkShareState ns, {bool force = false}) {
-    if (!force && (_globalsHydrated || _dirty)) return;
+    if (!force && _dirty) return;
     _hydrating = true;
     try {
       _workgroupCtrl.text = ns.workgroup;
       _descCtrl.text = ns.description;
       _ifaceCtrl.text = ns.interfaceName;
       _allowLegacy = ns.allowLegacyProtocols;
-      _globalsHydrated = true;
       _dirty = false;
     } finally {
       _hydrating = false;
     }
   }
 
-  Future<void> _refresh({bool forceOverwrite = true}) async {
+  Future<void> _refresh() async {
     await widget.store.refreshApps(showIndicator: true);
     if (!mounted) return;
     setState(() {
-      _syncGlobalsFromState(
-        widget.store.networkShare,
-        force: forceOverwrite && !_dirty,
-      );
+      _syncGlobalsFromState(widget.store.networkShare);
     });
   }
 

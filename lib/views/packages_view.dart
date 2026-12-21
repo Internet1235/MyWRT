@@ -91,6 +91,7 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
   String _filterTab = 'installed'; // installed | available | updates | all
   String _query = '';
   bool _runningCmd = false;
+  bool _showInstaller = false;
   late MergedListenable _viewListenable;
 
   // Memoized package filter & counters so scrolling or busy toggles never
@@ -328,9 +329,14 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
         final installedCount = _cachedInstalledCount;
         final updatesCount = _cachedUpdatesCount;
         final rawMounts = store.packageMounts;
-        final displayMounts = rawMounts.any((m) => m.mount == '/overlay' || m.mount == '/')
-            ? rawMounts.where((m) => m.mount != '/rom').toList()
-            : rawMounts;
+        final hasOverlay = rawMounts.any((m) => m.mount == '/overlay');
+        final hasRoot = rawMounts.any((m) => m.mount == '/');
+        final displayMounts = rawMounts.where((mount) {
+          if (mount.mount == '/rom' && (hasRoot || hasOverlay)) return false;
+          // OpenWrt also reports the writable overlay as the root filesystem.
+          return !(hasOverlay && mount.mount == '/' &&
+              mount.device.startsWith('overlay'));
+        });
 
         return CustomScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -342,173 +348,141 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 12,
                   children: [
-                    // 1. Storage & Backend Hero Summary
                     DashboardCard(
-                      radius: 22,
-                      padding: const EdgeInsets.all(16),
+                      radius: 20,
+                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 12,
+                        spacing: 10,
                         children: [
                           Row(
-                            spacing: 12,
                             children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: ShapeDecoration(
-                                  color: cs.primary.withValues(alpha: 0.14),
-                                  shape: ui.AppShape.all(14),
-                                ),
-                                alignment: Alignment.center,
-                                child: ui.GlyphIcon(
-                                  AppIcons.packageBox,
-                                  size: 21,
-                                  color: cs.primary,
+                              Expanded(
+                                child: Text(
+                                  '已安装 $installedCount  ·  可升级 $updatesCount  ·  共 ${pkgs.length}',
+                                  style: ui.AppTextStyle.footnote
+                                      .of(context, emphasized: true)
+                                      .toTabular,
                                 ),
                               ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  spacing: 3,
-                                  children: [
-                                    Row(
-                                      spacing: 6,
-                                      children: [
-                                        Text(
-                                          '软件包与存储空间',
-                                          style: ui.AppTextStyle.headline.of(
-                                            context,
-                                          ),
-                                        ),
-                                        StatusPill(
-                                          label: store.packageBackend.label,
-                                          tone: StatusTone.info,
-                                          compact: true,
-                                        ),
-                                      ],
-                                    ),
-                                    Text(
-                                      '已安装 $installedCount · 可升级 $updatesCount · 索引 ${pkgs.length}',
-                                      style: ui.AppTextStyle.caption1
-                                          .of(context)
-                                          .toTabular
-                                          .copyWith(color: cs.onSurfaceVariant),
-                                    ),
-                                  ],
+                              if (store.packageBackend !=
+                                  PackageBackend.unknown)
+                                StatusPill(
+                                  label: store.packageBackend.label,
+                                  compact: true,
                                 ),
+                            ],
+                          ),
+                          for (final mount in displayMounts.take(2)) ...[
+                            MiniMetricBar(
+                              fraction: mount.usedRatio,
+                              color: mount.usedRatio > 0.85
+                                  ? cs.destructive
+                                  : cs.primary,
+                            ),
+                            Row(
+                              spacing: 8,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${mount.mount}  ${mount.device}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: ui.AppTextStyle.caption1
+                                        .of(context)
+                                        .copyWith(color: cs.onSurfaceVariant),
+                                  ),
+                                ),
+                                Text(
+                                  '可用 ${FormatUtils.formatBytes(mount.freeBytes)} / ${FormatUtils.formatBytes(mount.sizeBytes)}',
+                                  style: ui.AppTextStyle.caption1
+                                      .of(context)
+                                      .toTabular,
+                                ),
+                              ],
+                            ),
+                          ],
+                          const ui.Divider(height: 1),
+                          Row(
+                            children: [
+                              _PackageAction(
+                                icon: AppIcons.refresh,
+                                label: _runningCmd ? '处理中' : '更新列表',
+                                onPressed: _runningCmd
+                                    ? null
+                                    : () => _runAction('更新软件包列表', 'update'),
+                              ),
+                              _PackageAction(
+                                icon: _showInstaller
+                                    ? ui.Glyphs.close
+                                    : AppIcons.plus,
+                                label: _showInstaller ? '收起安装' : '安装软件包',
+                                onPressed: _runningCmd
+                                    ? null
+                                    : () {
+                                        dismissKeyboardFocus();
+                                        setState(
+                                          () =>
+                                              _showInstaller = !_showInstaller,
+                                        );
+                                      },
+                              ),
+                              _PackageAction(
+                                icon: AppIcons.settings,
+                                label: '软件源',
+                                onPressed: _openFeedsEditor,
                               ),
                             ],
                           ),
-                          if (displayMounts.isNotEmpty)
-                            for (final m in displayMounts.take(2))
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                spacing: 4,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    spacing: 8,
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          '${m.mount} (${m.device})',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: ui.AppTextStyle.caption1
-                                              .of(context)
-                                              .toTabular
-                                              .copyWith(
-                                                color: cs.onSurfaceVariant,
-                                              ),
-                                        ),
-                                      ),
-                                      Text(
-                                        '可用 ${FormatUtils.formatBytes(m.freeBytes)} / ${FormatUtils.formatBytes(m.sizeBytes)}',
-                                        maxLines: 1,
-                                        style: ui.AppTextStyle.caption1
-                                            .of(context, emphasized: true)
-                                            .toTabular,
-                                      ),
-                                    ],
-                                  ),
-                                  MiniMetricBar(
-                                    fraction: m.usedRatio,
-                                    color: m.usedRatio > 0.85
-                                        ? cs.destructive
-                                        : cs.primary,
-                                  ),
-                                ],
-                              ),
-                        ],
-                      ),
-                    ),
-
-                    // 2. OpenWrt Software Operation Row
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ui.TonalButton(
-                          label: _runningCmd ? '处理中' : '更新列表',
-                          glyph: AppIcons.refresh,
-                          size: ui.TonalButtonSize.section,
-                          onPressed: _runningCmd
-                              ? null
-                              : () => _runAction('更新软件包列表', 'update'),
-                        ),
-                        ui.TonalButton(
-                          label: '上传安装',
-                          glyph: AppIcons.backupCloud,
-                          size: ui.TonalButtonSize.section,
-                          onPressed: _runningCmd ? null : _uploadAndInstall,
-                        ),
-                        ui.TonalButton(
-                          label: '配置软件源',
-                          glyph: AppIcons.edit,
-                          size: ui.TonalButtonSize.section,
-                          onPressed: _openFeedsEditor,
-                        ),
-                      ],
-                    ),
-
-                    // 3. Direct install by package name / URL
-                    DashboardCard(
-                      radius: 18,
-                      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-                      child: Row(
-                        spacing: 8,
-                        children: [
-                          Expanded(
-                            child: ui.TextField(
-                              controller: _installNameCtrl,
-                              decoration: const ui.InputDecoration(
-                                hintText: '输入包名或 .ipk / .apk 链接安装',
+                          if (_showInstaller) ...[
+                            ui.FilledInputTheme(
+                              borderRadius: ui.AppRadius.all(12),
+                              child: ui.TextField(
+                                controller: _installNameCtrl,
+                                decoration: const ui.InputDecoration(
+                                  hintText: '软件包名或 .ipk / .apk 链接',
+                                ),
                               ),
                             ),
-                          ),
-                          ui.FilledButton(
-                            onPressed: _runningCmd ? null : _installNamedOrUrl,
-                            child: const Text('安装'),
-                          ),
+                            Row(
+                              spacing: 10,
+                              children: [
+                                Expanded(
+                                  child: ui.TonalButton(
+                                    label: '上传安装',
+                                    glyph: AppIcons.backupCloud,
+                                    onPressed: _runningCmd
+                                        ? null
+                                        : _uploadAndInstall,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: ui.FilledButton(
+                                    onPressed: _runningCmd
+                                        ? null
+                                        : _installNamedOrUrl,
+                                    child: const Text('安装'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                          ],
                         ],
                       ),
                     ),
-
-                    // 4. Filter search & tabs
                     ui.SearchField(
                       focusNode: _searchFocus,
-                      hintText: '过滤软件包名称或描述',
+                      hintText: '搜索软件包名称或描述',
                       fill: ui.SurfaceLevel.card.colorOf(cs),
                       onChanged: (v) => setState(() => _query = v),
                     ),
                     ui.SegmentedControl<String>(
                       value: _filterTab,
-                      segments: [
-                        ('installed', '已安装 ($installedCount)'),
+                      segments: const [
+                        ('installed', '已安装'),
                         ('available', '可安装'),
-                        ('updates', '可升级 ($updatesCount)'),
+                        ('updates', '可升级'),
                         ('all', '全部'),
                       ],
                       onChanged: (v) {
@@ -584,27 +558,14 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               spacing: 3,
                               children: [
-                                Row(
-                                  spacing: 6,
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        pkg.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: ui.AppTextStyle.subheadline.of(
-                                          context,
-                                          emphasized: true,
-                                        ),
-                                      ),
-                                    ),
-                                    if (pkg.upgradable)
-                                      StatusPill(
-                                        label: '可升级',
-                                        color: cs.warning,
-                                        compact: true,
-                                      ),
-                                  ],
+                                Text(
+                                  pkg.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: ui.AppTextStyle.subheadline.of(
+                                    context,
+                                    emphasized: true,
+                                  ),
                                 ),
                                 Text(
                                   [
@@ -634,54 +595,59 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                               ],
                             ),
                           ),
-                          if (pkg.upgradable)
-                            ui.FilledButton(
-                              onPressed: _runningCmd
-                                  ? null
-                                  : () => _runAction(
-                                        '升级 ${pkg.name}',
-                                        'upgrade',
-                                        pkg.name,
-                                      ),
-                              child: const Text('升级'),
-                            ),
-                          if (pkg.installed)
-                            ui.TonalChip(
-                              label: '卸载',
-                              color: cs.errorContainer,
-                              foregroundColor: cs.onErrorContainer,
-                              onPressed: _runningCmd
-                                  ? null
-                                  : () async {
-                                      final ok = await showConfirmDialog(
-                                        context,
-                                        title: '确认卸载软件包',
-                                        message: '确定卸载 ${pkg.name}？',
-                                        confirmLabel: '卸载',
-                                        destructive: true,
-                                      );
-                                      if (ok && mounted) {
-                                        await _runAction(
-                                          '卸载 ${pkg.name}',
-                                          'remove',
+                          Column(
+                            spacing: 6,
+                            children: [
+                              if (pkg.upgradable)
+                                ui.FilledButton(
+                                  onPressed: _runningCmd
+                                      ? null
+                                      : () => _runAction(
+                                          '升级 ${pkg.name}',
+                                          'upgrade',
                                           pkg.name,
-                                        );
-                                      }
-                                    },
-                            )
-                          else
-                            ui.TonalChip(
-                              label: '安装',
-                              color: cs.primaryContainer,
-                              foregroundColor: cs.onPrimaryContainer,
-                              onPressed: _runningCmd
-                                  ? null
-                                  : () => _runAction(
-                                        '安装 ${pkg.name}',
-                                        'install',
-                                        pkg.name,
-                                      ),
-                            ),
+                                        ),
+                                  child: const Text('升级'),
+                                ),
+                              if (pkg.installed)
+                                ui.TonalChip(
+                                  label: '卸载',
+                                  color: ui.SurfaceLevel.block.colorOf(cs),
+                                  foregroundColor: cs.onSurfaceVariant,
+                                  onPressed: _runningCmd
+                                      ? null
+                                      : () async {
+                                          final ok = await showConfirmDialog(
+                                            context,
+                                            title: '确认卸载软件包',
+                                            message: '确定卸载 ${pkg.name}？',
+                                            confirmLabel: '卸载',
+                                            destructive: true,
+                                          );
+                                          if (ok && mounted) {
+                                            await _runAction(
+                                              '卸载 ${pkg.name}',
+                                              'remove',
+                                              pkg.name,
+                                            );
+                                          }
+                                        },
+                                )
+                              else
+                                ui.TonalChip(
+                                  label: '安装',
+                                  color: cs.primaryContainer,
+                                  foregroundColor: cs.onPrimaryContainer,
+                                  onPressed: _runningCmd
+                                      ? null
+                                      : () => _runAction(
+                                          '安装 ${pkg.name}',
+                                          'install',
+                                          pkg.name,
+                                        ),
+                                ),
+                            ],
+                          ),
                         ],
                       ),
                     );
@@ -691,6 +657,46 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
           ],
         );
       },
+    );
+  }
+}
+
+class _PackageAction extends StatelessWidget {
+  const _PackageAction({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final ui.Glyph icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    return Expanded(
+      child: ui.PressRegion(
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            spacing: 6,
+            children: [
+              ui.GlyphIcon(
+                icon,
+                size: 21,
+                color: onPressed == null ? cs.onSurfaceVariant : cs.primary,
+              ),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: ui.AppTextStyle.footnote.of(context),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

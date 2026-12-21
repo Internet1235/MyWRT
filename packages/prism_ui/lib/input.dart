@@ -6,7 +6,6 @@ import 'package:prism_ui/dialog.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/l10n.dart';
 import 'package:prism_ui/shape.dart';
-import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/text_field.dart';
 import 'package:prism_ui/theme_data.dart';
 
@@ -272,11 +271,15 @@ class FilledInputTheme extends StatelessWidget {
     return InputDecorationTheme(
       data: InputDecorationTheme.of(context).copyWith(
         filled: true,
-        fillColor: fillColor ?? context.raisedSurfaceLevel.colorOf(colorScheme),
+        fillColor: fillColor ?? colorScheme.surfaceContainerHighest,
         hoverColor: Colors.transparent,
         contentPadding: contentPadding,
         border: none,
-        enabledBorder: none,
+        enabledBorder: fillColor == null
+            ? shape.copyWith(
+                borderSide: BorderSide(color: colorScheme.outlineVariant),
+              )
+            : none,
         disabledBorder: none,
         errorBorder: none,
         focusedBorder: shape.copyWith(

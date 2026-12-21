@@ -8,8 +8,8 @@ class PrefsStore {
   PrefsStore.inMemory() : _nativeAvailable = false;
 
   static const _channel = MethodChannel('maofan_router/prefs');
-  static const fallbackVersionName = '1.7.0';
-  static const fallbackBuildNumber = 21;
+  static const fallbackVersionName = '1.7.0.261220(3)';
+  static const fallbackBuildNumber = 24;
 
   final Map<String, Object?> _cache = {};
   final Map<String, String> _secrets = {};

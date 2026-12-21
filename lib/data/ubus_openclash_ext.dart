@@ -125,7 +125,7 @@ extension UbusOpenClashExtensions on UbusClient {
       autoUpdateGeosite: asBool(mainSec['geosite_auto_update']),
       autoUpdateChnroute: asBool(mainSec['chnr_auto_update']),
       releaseBranch:
-          (asStr(mainSec['release_branch']) ?? 'master').toLowerCase() == 'dev'
+          (asStr(mainSec['release_branch']) ?? 'master').trim().toLowerCase() == 'dev'
               ? 'dev'
               : 'master',
       smartEnable: asBool(mainSec['smart_enable']),
@@ -518,7 +518,6 @@ extension UbusOpenClashExtensions on UbusClient {
   /// OpenClash LuCI's own update channel (`vernesong/OpenClash/core/{branch}/core_version`).
   Future<({String? pluginLatest, String? coreLatest, String? pluginNotes})>
   fetchOpenClashLatestReleases({
-    bool preferAlphaCore = false,
     String releaseBranch = 'master',
     bool smartCore = false,
   }) async {
@@ -528,33 +527,17 @@ extension UbusOpenClashExtensions on UbusClient {
     final http = HttpClient()
       ..connectionTimeout = const Duration(seconds: 5)
       ..idleTimeout = const Duration(seconds: 5);
-    Future<String?> getText(String url, {bool githubJson = false}) async {
+    Future<String?> getText(String url) async {
       try {
-        final req = await http.getUrl(Uri.parse(url)).timeout(
-          const Duration(seconds: 6),
-        );
-        req.headers.set(HttpHeaders.userAgentHeader, 'MyWRT/1.5');
-        if (githubJson) {
-          req.headers.set(
-            HttpHeaders.acceptHeader,
-            'application/vnd.github+json',
-          );
-        }
+        final req = await http
+            .getUrl(Uri.parse(url))
+            .timeout(const Duration(seconds: 6));
+        req.headers.set(HttpHeaders.userAgentHeader, 'MyWRT');
         final resp = await req.close().timeout(const Duration(seconds: 6));
         if (resp.statusCode != 200) return null;
-        return await utf8.decodeStream(resp).timeout(
-          const Duration(seconds: 6),
-        );
-      } catch (_) {
-        return null;
-      }
-    }
-
-    Future<Map<String, dynamic>?> getJson(String url) async {
-      final text = await getText(url, githubJson: true);
-      if (text == null || text.trim().isEmpty) return null;
-      try {
-        return asMap(jsonDecode(text));
+        return await utf8
+            .decodeStream(resp)
+            .timeout(const Duration(seconds: 6));
       } catch (_) {
         return null;
       }
@@ -562,39 +545,22 @@ extension UbusOpenClashExtensions on UbusClient {
 
     try {
       final branch = releaseBranch == 'dev' ? 'dev' : 'master';
-      final ocRelFuture = getJson(
-        'https://api.github.com/repos/vernesong/OpenClash/releases/latest',
-      );
-      final Future<String?> coreLatestFuture = preferAlphaCore
-          ? () async {
-              // Primary: OpenClash's own exact core channel file used by `openclash_core.sh`.
-              final raw = await getText(
-                'https://raw.githubusercontent.com/vernesong/OpenClash/core/$branch/core_version',
-              );
-              if (raw != null) {
-                final v = extractOpenClashCoreVersion(raw, smart: smartCore);
-                if (v != null && v.isNotEmpty) return v;
-              }
-              // Fallback: upstream MetaCubeX/mihomo Prerelease-Alpha.
-              final rel = await getJson(
-                'https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/Prerelease-Alpha',
-              );
-              return extractMihomoAlphaVersion(rel);
-            }()
-          : getJson(
-              'https://api.github.com/repos/MetaCubeX/mihomo/releases/latest',
-            ).then((rel) => asStr(rel?['tag_name']));
-
-      final results = await Future.wait<Object?>([
-        ocRelFuture,
-        coreLatestFuture,
+      const base = 'https://raw.githubusercontent.com/vernesong/OpenClash';
+      final versions = await Future.wait([
+        getText('$base/package/$branch/version'),
+        getText('$base/core/$branch/core_version'),
       ]);
-      final ocRel = results[0] as Map<String, dynamic>?;
-      final coreLatest = results[1] as String?;
+      final plugin = versions.first?.trim().split('\n').first.trim();
+      final core = versions.last;
       return (
-        pluginLatest: asStr(ocRel?['tag_name']),
-        coreLatest: coreLatest,
-        pluginNotes: asStr(ocRel?['name']),
+        pluginLatest:
+            plugin != null && RegExp(r'^v?\d+\.\d+\.\d+').hasMatch(plugin)
+            ? plugin
+            : null,
+        coreLatest: core == null
+            ? null
+            : extractOpenClashCoreVersion(core, smart: smartCore),
+        pluginNotes: null,
       );
     } finally {
       http.close(force: true);

@@ -1702,6 +1702,13 @@ void main() {
             reason: 'Dashboard error at scale=$scale',
           );
 
+          await tester.tap(find.byTooltip('收起流量走势'));
+          await settle(tester);
+          expect(find.byKey(const ValueKey('live')), findsNothing);
+          await tester.tap(find.byTooltip('展开流量走势'));
+          await settle(tester);
+          expect(find.byKey(const ValueKey('live')), findsOneWidget);
+
           // Switch across all 4 tabs (主页, 终端, 应用, 配置)
           for (final tabIndex in const [1, 2, 3, 0]) {
             tester
@@ -1722,8 +1729,8 @@ void main() {
         await settle(tester);
         expect(find.text('应用设置'), findsOneWidget);
         expect(find.text('外观'), findsOneWidget);
-        expect(find.text('检查更新'), findsOneWidget);
-        expect(find.text('每次打开自动检查更新'), findsOneWidget);
+        expect(find.text('检查更新'), findsNothing);
+        expect(find.text('刷新周期'), findsNothing);
         expect(find.text('关于'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
@@ -1738,6 +1745,8 @@ void main() {
         // Open About sub-page
         await tester.tap(find.text('关于'));
         await settle(tester);
+        expect(find.text('检查更新'), findsOneWidget);
+        expect(find.text('每次打开自动检查更新'), findsOneWidget);
         expect(find.text('MyWRT'), findsOneWidget);
         expect(find.text('项目主页'), findsOneWidget);
         expect(find.text('反馈（Issues）'), findsOneWidget);
@@ -1796,6 +1805,9 @@ void main() {
         await tester.tap(find.text('OpenWrt Reference Router'));
         await settle(tester);
         expect(find.text('系统与加速'), findsOneWidget);
+        expect(find.text('物理端口'), findsNothing);
+        expect(find.text('温度传感器'), findsNothing);
+        expect(tester.widget<Text>(find.text('ImmortalWrt 24.10.2').last).maxLines, isNull);
         expect(find.text('重启'), findsOneWidget);
         await tester.tap(find.text('重启'));
         await settle(tester);
@@ -1879,6 +1891,26 @@ void main() {
         store.stopPolling();
         await settle(tester);
         expect(find.text('SSH 命令行'), findsOneWidget);
+        expect(find.text('密码认证'), findsNothing);
+        await tester.longPress(find.text('SSH 命令行'));
+        await settle(tester);
+        expect(find.text('SSH 连接设置'), findsOneWidget);
+        expect(find.text('SSH 端口'), findsOneWidget);
+        final originalHost = store.sshProfile.sshHost;
+        Finder terminalField(String hint) => find.byWidgetPredicate(
+          (w) => w is ui.TextField && w.decoration?.hintText == hint,
+        );
+        await tester.enterText(terminalField('IP 或域名'), 'ssh.example.com');
+        await tester.enterText(terminalField('22'), '2222');
+        await tester.tap(find.byTooltip('保存'));
+        await settle(tester);
+        expect(store.terminalProfile.sshHost, 'ssh.example.com');
+        expect(store.terminalProfile.sshPort, 2222);
+        expect(store.sshProfile.sshHost, originalHost);
+        expect(find.text('长按编辑连接'), findsOneWidget);
+        await store.saveTerminalProfile(null);
+        await settle(tester);
+        expect(store.terminalProfile.sshHost, originalHost);
         expect(find.text('网络共享'), findsOneWidget);
         expect(find.text('Samba4'), findsOneWidget);
         expect(find.text('Meta'), findsNothing);
@@ -1891,6 +1923,15 @@ void main() {
         await settle(tester);
         expect(find.text('SMB 文件共享'), findsOneWidget);
         expect(find.text('NAS'), findsOneWidget);
+        final workgroup = find.byWidgetPredicate(
+          (widget) => widget is ui.TextField && widget.decoration?.hintText == 'WORKGROUP',
+        );
+        await tester.ensureVisible(workgroup);
+        await settle(tester);
+        final decoration = ui.InputDecorationTheme.of(tester.element(workgroup));
+        expect(decoration.filled, isTrue);
+        expect(decoration.enabledBorder?.borderSide.width, greaterThan(0));
+        expect(tester.widget<ui.TextField>(workgroup).controller!.text, store.networkShare.workgroup);
         expect(tester.takeException(), isNull, reason: 'NetworkSharePage failed');
         await tester.tap(find.byTooltip('返回'));
         await settle(tester);
@@ -1906,6 +1947,10 @@ void main() {
         await settle(tester);
         expect(find.text('软件包管理'), findsOneWidget);
         expect(find.text('更新列表'), findsOneWidget);
+        expect(find.text('上传安装'), findsNothing);
+        await tester.tap(find.text('安装软件包'));
+        await settle(tester);
+        expect(find.text('上传安装'), findsOneWidget);
         expect(tester.takeException(), isNull, reason: 'PackagesSheet failed');
         await tester.tap(find.byTooltip('关闭'));
         await settle(tester);
@@ -1930,7 +1975,6 @@ void main() {
           '备份与更新',
           '系统服务',
           '系统日志',
-          'MaoFan 面板配置',
           '实时系统信息',
         ]) {
           await tester.scrollUntilVisible(
@@ -1941,6 +1985,22 @@ void main() {
           await tester.tap(find.text(rowLabel));
           await settle(tester);
           expect(find.byTooltip('返回'), findsOneWidget);
+          if (rowLabel == '防火墙') {
+            expect(find.text('默认策略'), findsOneWidget);
+            await tester.tap(find.text('硬件'));
+            await settle(tester);
+            expect(
+              tester
+                  .widget<ui.SegmentedControl<int>>(
+                    find.widgetWithText(ui.SegmentedControl<int>, '硬件'),
+                  )
+                  .value,
+              2,
+            );
+            await tester.tap(find.text('通信规则'));
+            await settle(tester);
+            expect(find.text('暂无通信规则'), findsOneWidget);
+          }
           final pageErr = tester.takeException();
           expect(
             pageErr,
@@ -3560,6 +3620,11 @@ void main() {
         expect(fetchCalls, 1);
         expect(store.hasAppUpdate, isTrue);
 
+        await store.setThemeModeKey('dark');
+        await store.setSeedArgb(0xFFE35D97);
+        expect(prefs.getInt('seedArgb'), 0xFFE35D97.toSigned(32));
+        expect(RouterStore.compareSemver('1.7.0.261220(2)', '1.7.0.261220(1)'), greaterThan(0));
+
         // Disabling auto-check persists and skips check on next launch.
         await store.setAutoCheckAppUpdate(false);
         expect(prefs.getBool('autoCheckAppUpdate', fallback: true), isFalse);
@@ -3572,6 +3637,8 @@ void main() {
         );
         addTearDown(store2.dispose);
         await store2.init();
+        expect(store2.seedArgb, 0xFFE35D97);
+        expect(store2.themeModeKey, 'dark');
         expect(fetchCalls, 1);
 
         final scheme = ui.ColorScheme.fromSeed(
@@ -3602,17 +3669,9 @@ void main() {
         await tester.pump();
 
         expect(find.text('外观'), findsOneWidget);
-        expect(find.text('检查更新'), findsOneWidget);
-        expect(find.text('每次打开自动检查更新'), findsOneWidget);
-        expect(find.text('新版本 v9.9.9'), findsOneWidget);
-        expect(find.text('前往下载'), findsOneWidget);
         expect(find.text('关于'), findsOneWidget);
-
-        // Trigger manual check button.
-        await tester.tap(find.text('立即检查'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
-        expect(fetchCalls, 2);
+        expect(find.text('检查更新'), findsNothing);
+        expect(find.text('刷新周期'), findsNothing);
 
         // Navigate into About page and verify all required sections.
         await tester.ensureVisible(find.text('关于'));
@@ -3623,6 +3682,22 @@ void main() {
         }
 
         expect(find.text('MyWRT'), findsOneWidget);
+        expect(find.text('检查更新'), findsOneWidget);
+        expect(find.text('每次打开自动检查更新'), findsOneWidget);
+        expect(find.text('新版本 v9.9.9'), findsOneWidget);
+        expect(find.text('前往下载'), findsOneWidget);
+        await tester.ensureVisible(find.text('立即检查'));
+        await tester.pump();
+
+        // Trigger manual check button.
+        await tester.tap(find.text('立即检查'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(fetchCalls, 2);
+        await store.setAutoCheckAppUpdate(true);
+        await tester.pump();
+        expect(fetchCalls, 3);
+
         expect(find.text('项目主页'), findsOneWidget);
         expect(find.text('反馈（Issues）'), findsOneWidget);
         expect(find.text('开发者主页'), findsOneWidget);
@@ -4016,7 +4091,13 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // 2. Verify Main Shell with Demo router (has Wi-Fi SSIDs + PassWall)
-        final store = RouterStore(prefs: PrefsStore.inMemory());
+        final store = RouterStore(
+          prefs: PrefsStore.inMemory(),
+          appReleaseFetcher: () async => const AppReleaseInfo(
+            version: '9.9.9',
+            tagName: 'v9.9.9',
+          ),
+        );
         addTearDown(store.dispose);
         await store.init();
         await store.enterDemoMode();
@@ -4033,22 +4114,20 @@ void main() {
         expect(ui.NavigationDock.heightOf(tester.element(dock)), 62.0);
         expect(tester.widget<ui.NavigationDock>(dock).compact, isFalse);
 
+        expect(find.text('MyWRT v9.9.9 可更新'), findsOneWidget);
+        await store.setAutoCheckAppUpdate(false);
+        await tester.pump();
+        expect(find.text('MyWRT v9.9.9 可更新'), findsNothing);
+
         // Hero card displays bare CPU temperature without "口连通" text
         expect(find.textContaining('口连通'), findsNothing);
         expect(find.textContaining('°C'), findsWidgets);
 
-        // QR code button sits to the left of refresh button and opens Wi-Fi QR sheet
         final qrBtn = find.byTooltip('Wi-Fi 二维码');
-        final refreshBtn = find.byTooltip('刷新');
-        expect(qrBtn, findsOneWidget);
-        expect(
-          find.ancestor(of: qrBtn, matching: find.byType(ui.GooSurface)),
-          findsNothing,
-        );
-        expect(
-          tester.getCenter(qrBtn).dx,
-          lessThan(tester.getCenter(refreshBtn).dx),
-        );
+        await tester.ensureVisible(qrBtn);
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.ancestor(of: qrBtn, matching: find.byType(DashboardCard)), findsOneWidget);
+        expect(tester.getCenter(qrBtn).dy, greaterThan(tester.getBottomLeft(find.text('无线网络')).dy));
         await tester.tap(qrBtn);
         for (var i = 0; i < 8; i++) {
           await tester.pump(const Duration(milliseconds: 65));
@@ -4064,6 +4143,30 @@ void main() {
         for (var i = 0; i < 8; i++) {
           await tester.pump(const Duration(milliseconds: 65));
         }
+
+        final expandAccel = find.byTooltip('展开加速信息');
+        expect(expandAccel, findsOneWidget);
+        expect(find.text('拥塞控制'), findsNothing);
+        await Scrollable.ensureVisible(tester.element(expandAccel), alignment: 0.5);
+        await tester.pump(const Duration(milliseconds: 350));
+        final portCard = find.ancestor(
+          of: find.text('网口与加速'),
+          matching: find.byType(DashboardCard),
+        );
+        final collapsedHeight = tester.getSize(portCard).height;
+        await tester.tap(expandAccel);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        final halfway = tester.getSize(portCard).height;
+        await tester.pump(const Duration(milliseconds: 230));
+        expect(halfway, greaterThan(collapsedHeight));
+        expect(halfway, lessThan(tester.getSize(portCard).height));
+        expect(find.text('拥塞控制'), findsOneWidget);
+        await tester.tap(find.byTooltip('收起加速信息'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(tester.getSize(portCard).height, collapsedHeight);
+        expect(find.text('拥塞控制'), findsNothing);
 
         // Scroll to bottom of Home: PassWall card + "编辑主页" button visible
         final homeScrollable = find

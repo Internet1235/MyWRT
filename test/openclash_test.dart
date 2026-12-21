@@ -457,6 +457,7 @@ class _FakeOpenClashUbusClient extends UbusClient {
     if (object == 'uci' && method == 'get' && args['config'] == 'openclash') {
       final mainSec = <String, dynamic>{
         '.type': 'openclash',
+        'release_branch': 'dev',
         'enable': running ? '1' : '0',
         'en_mode': 'fake-ip-tun',
         'operation_mode': 'rule',
@@ -590,12 +591,19 @@ void main() {
       // 1. Verify OpenClash UCI + Mihomo initial connection
       expect(ctrl.uci.installed, isTrue);
       expect(ctrl.uci.running, isTrue);
+      expect(ctrl.openClashReleaseBranch, 'dev');
+      expect(ctrl.updateChannelLabel, '测试版');
       expect(ctrl.uci.enMode, 'fake-ip-tun');
       expect(ctrl.uci.configFiles.length, 2);
       expect(ctrl.uci.subscriptions.length, 1);
       expect(ctrl.mihomoConnected, isTrue);
       expect(ctrl.version?.version, 'Meta v1.19.3');
       expect(ctrl.orderedGroups.map((g) => g.name), containsAll(['PROXY', '自动选择']));
+      final originalOrder = ctrl.orderedGroups.map((g) => g.name).toList();
+      await ctrl.toggleGroupPin(originalOrder.last);
+      expect(ctrl.orderedGroups.first.name, originalOrder.last);
+      await ctrl.toggleGroupPin(originalOrder.last);
+      expect(ctrl.orderedGroups.map((g) => g.name), originalOrder);
       expect(ctrl.proxyProviders.length, 1);
       expect(ctrl.rules.length, 4);
       expect(ctrl.ruleProviders.length, 1);
@@ -799,6 +807,14 @@ void main() {
         await settleFrames();
         expect(find.text('PROXY'), findsAtLeastNWidgets(1));
         expect(find.text('JP-Hysteria2'), findsNothing);
+
+        await tester.tap(find.byTooltip('更多'));
+        await settleFrames();
+        expect(find.text('滚动到已选').hitTestable(), findsOneWidget);
+        expect(find.text('节点组图标库').hitTestable(), findsOneWidget);
+        expect(find.text('运行日志'), findsNothing);
+        await tester.tapAt(const Offset(10, 360));
+        await settleFrames();
 
         // Tap PROXY header to expand its nodes
         await tester.tap(find.text('PROXY').first);

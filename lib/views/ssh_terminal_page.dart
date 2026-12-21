@@ -160,7 +160,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
     try {
       await _disconnect(silent: true);
       if (!mounted || gen != _connectGen) return;
-      final profile = widget.store.sshProfile;
+      final profile = widget.store.terminalProfile;
       final demo = widget.store.activeDemoBackend;
       if (demo != null) {
         _demoMode = true;
@@ -176,7 +176,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
       }
       _demoMode = false;
       _terminal.write(
-        '\r\n\x1b[36m正在连接 ${profile.username}@${profile.cleanHost}:${profile.sshPort}...\x1b[0m\r\n',
+        '\r\n\x1b[36m正在连接 ${profile.username}@${profile.sshHost}:${profile.sshPort}...\x1b[0m\r\n',
       );
       final res = await widget.store.sshService.openShell(
         profile,
@@ -469,7 +469,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
-    final profile = widget.store.sshProfile;
+    final profile = widget.store.terminalProfile;
 
     final statusColor = switch (_connState) {
       _SshConnState.connecting => cs.warning,
@@ -493,7 +493,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
           children: [
             Flexible(
               child: Text(
-                '${profile.username}@${profile.cleanHost}',
+                '${profile.username}@${profile.sshHost}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),

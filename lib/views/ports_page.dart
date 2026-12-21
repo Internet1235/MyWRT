@@ -20,10 +20,12 @@ class PortStatusTile extends StatelessWidget {
     super.key,
     required this.port,
     this.radius = 15,
+    this.compact = false,
     this.onPressed,
   });
 
   final PortInfo port;
+  final bool compact;
   final double radius;
   final VoidCallback? onPressed;
 
@@ -36,7 +38,7 @@ class PortStatusTile extends StatelessWidget {
         : cs.onSurface;
     final subFg = up
         ? (port.isWan ? cs.onPrimaryContainer : cs.onSuccessContainer)
-            .withValues(alpha: 0.84)
+              .withValues(alpha: 0.84)
         : cs.onSurfaceVariant;
     final fill = up
         ? (port.isWan ? cs.primaryContainer : cs.successContainer)
@@ -45,23 +47,42 @@ class PortStatusTile extends StatelessWidget {
         ? (port.isWan ? cs.primary : cs.success)
         : cs.outlineVariant;
 
+    final label = Text(
+      port.label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: ui.AppTextStyle.footnote
+          .of(context, emphasized: true)
+          .copyWith(color: fg),
+    );
     return DashboardBlock(
       radius: radius,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 7 : 10,
+        vertical: compact ? 6 : 9,
+      ),
       fill: fill,
       onPressed: onPressed,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 4,
+        spacing: compact ? 2 : 4,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            spacing: 4,
             children: [
-              ui.GlyphIcon(
-                port.isUsb ? AppIcons.usb : AppIcons.ethernet,
-                size: 15,
-                color: up ? fg : cs.onSurfaceVariant,
-              ),
+              if (compact)
+                Expanded(child: label)
+              else
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ui.GlyphIcon(
+                      port.isUsb ? AppIcons.usb : AppIcons.ethernet,
+                      size: 15,
+                      color: up ? fg : cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               Container(
                 width: 6.5,
                 height: 6.5,
@@ -72,16 +93,11 @@ class PortStatusTile extends StatelessWidget {
               ),
             ],
           ),
+          if (!compact) label,
           Text(
-            port.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: ui.AppTextStyle.footnote
-                .of(context, emphasized: true)
-                .copyWith(color: fg),
-          ),
-          Text(
-            up ? FormatUtils.formatPortSpeed(port) : (port.isUsb ? '空闲' : '未插线'),
+            up
+                ? FormatUtils.formatPortSpeed(port)
+                : (port.isUsb ? '空闲' : '未插线'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: ui.AppTextStyle.caption2
@@ -108,7 +124,6 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
         final cs = context.colorScheme;
         final snap = store.snapshot;
         if (snap == null) return const SizedBox.shrink();
-        final allPorts = [...snap.ports, ...snap.usbPorts];
         final cpuTemp = snap.temperatures.cpu;
         final cong = FormatUtils.describeCongestion(snap.features.congestion);
         return FlClashSheetScaffold(
@@ -164,9 +179,13 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
                     : '处理器',
               ),
               right: SheetStatTile(
-                value: cpuTemp != null ? '${cpuTemp.toStringAsFixed(1)}°C' : '--',
+                value: cpuTemp != null
+                    ? '${cpuTemp.toStringAsFixed(1)}°C'
+                    : '--',
                 label: 'CPU 温度',
-                valueColor: cpuTemp != null && cpuTemp >= 75 ? cs.warning : null,
+                valueColor: cpuTemp != null && cpuTemp >= 75
+                    ? cs.warning
+                    : null,
               ),
             ),
             const SizedBox(height: 10),
@@ -196,7 +215,11 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
             SheetSectionCard(
               title: '系统与加速',
               children: [
-                KeyValueRow(label: '固件版本', value: snap.board.release),
+                KeyValueRow(
+                  label: '固件版本',
+                  value: snap.board.release,
+                  wrapValue: true,
+                ),
                 const ui.Divider(height: 1),
                 KeyValueRow(
                   label: '运行时长',
@@ -221,66 +244,6 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
                 ),
               ],
             ),
-            if (snap.temperatures.wifiDetails.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              SheetSectionCard(
-                title: '温度传感器',
-                padding: const EdgeInsets.all(14),
-                children: [
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      if (cpuTemp != null)
-                        StatusPill(
-                          label: 'CPU ${cpuTemp.toStringAsFixed(1)}°C',
-                          tone: cpuTemp >= 75
-                              ? StatusTone.warning
-                              : StatusTone.success,
-                        ),
-                      for (final t in snap.temperatures.wifiDetails)
-                        StatusPill(
-                          label: '${t.band} ${t.temp.toStringAsFixed(1)}°C',
-                          tone: t.temp >= 75
-                              ? StatusTone.warning
-                              : StatusTone.muted,
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-            if (allPorts.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              SheetSectionCard(
-                title: '物理端口',
-                padding: const EdgeInsets.all(14),
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final p in allPorts)
-                        SizedBox(width: 96, child: PortStatusTile(port: p)),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  ui.TonalButton(
-                    label: '查看网口与加速详情',
-                    glyph: AppIcons.ethernet,
-                    size: ui.TonalButtonSize.section,
-                    onPressed: () {
-                      Navigator.of(sheetCtx).pop();
-                      rootNav.push(
-                        ui.CardPageRoute<void>(
-                          builder: (_) => PortsPage(store: store),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ],
           ],
         );
       },
@@ -1042,7 +1005,6 @@ class _EthernetPortDetailCard extends StatelessWidget {
     final mac = deviceStatus?.macAddr;
     final mtu = deviceStatus?.mtu;
     final showStats = stats != null && (port.up || stats.totalBytes > 0);
-    final hasIssues = stats != null && (stats.totalErrors + stats.totalDropped) > 0;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
@@ -1235,16 +1197,8 @@ class _EthernetPortDetailCard extends StatelessWidget {
                             const ui.Divider(height: 1),
                             KeyValueRow(
                               label: '错误 / 丢包',
-                              value:
-                                  '${stats.totalErrors} 错误 · ${stats.totalDropped} 丢包',
-                              mono: true,
-                              trailing: hasIssues
-                                  ? const StatusPill(
-                                      label: '存在异常',
-                                      tone: StatusTone.warning,
-                                      compact: true,
-                                    )
-                                  : null,
+                              value: '累计 ${stats.totalErrors} 错误 · ${stats.totalDropped} 丢包',
+                              wrapValue: true,
                             ),
                           ],
                           if (directClients.isNotEmpty) ...[

@@ -144,7 +144,7 @@ class OpenClashController {
   bool checkingUpdate = false;
   String? latestPluginVersion;
   String? latestCoreVersion;
-  bool? _checkedAlphaCoreChannel;
+  final List<String> _pinnedGroups = [];
   String? updateCheckError;
   DateTime? lastUpdateCheckedAt;
 
@@ -162,9 +162,7 @@ class OpenClashController {
   String get openClashReleaseBranch =>
       uci.releaseBranch == 'dev' ? 'dev' : 'master';
 
-  bool get needsCoreChannelRecheck =>
-      _checkedAlphaCoreChannel != null &&
-      _checkedAlphaCoreChannel != isAlphaCore;
+  String get updateChannelLabel => openClashReleaseBranch == 'dev' ? '测试版' : '正式版';
 
   bool get pluginUpdateAvailable => _isRemoteNewer(
         uci.pluginVersion ?? store.openClash.pluginVersion,
@@ -303,6 +301,13 @@ class OpenClashController {
 
   void _loadPrefs() {
     final p = store.prefs;
+    _pinnedGroups.clear();
+    try {
+      final names = jsonDecode(p.getString('oc_pins_$_profileKey', fallback: '[]'));
+      if (names is List) _pinnedGroups.addAll(names.whereType<String>().toSet());
+    } on FormatException {
+      // Leave the router's original ordering intact.
+    }
     proxyColumns = p.getInt('oc_proxy_cols', fallback: 2).clamp(1, 3);
     final styleKey = p.getString('oc_proxy_style', fallback: 'expanded');
     proxyViewStyle = styleKey == 'tabs'
@@ -513,7 +518,13 @@ class OpenClashController {
       );
       if (_disposed || store.isDisposed || store.sessionGen != gen) return;
       if (svcs.isNotEmpty) store.services = svcs;
-      uci = await client.fetchOpenClashUciConfig(cachedServices: svcs);
+      final next = await client.fetchOpenClashUciConfig(cachedServices: svcs);
+      if (next.releaseBranch != uci.releaseBranch || next.smartEnable != uci.smartEnable) {
+        latestPluginVersion = null;
+        latestCoreVersion = null;
+        lastUpdateCheckedAt = null;
+      }
+      uci = next;
       if (_disposed || store.isDisposed || store.sessionGen != gen) return;
       // Keep store's summary synced for Home / Apps cards.
       store.openClash = OpenClashSummary(
@@ -906,24 +917,32 @@ class OpenClashController {
   Future<void> checkForUpdates({bool silent = false}) async {
     if (_disposed || checkingUpdate) return;
     checkingUpdate = true;
-    if (!silent) updateCheckError = null;
+    updateCheckError = null;
     _bumpStatus();
     try {
-      final wantAlpha = isAlphaCore;
-      final rel = await store.client.fetchOpenClashLatestReleases(
-        preferAlphaCore: wantAlpha,
-        releaseBranch: openClashReleaseBranch,
-        smartCore: isSmartCore,
-      );
-      if (_disposed) return;
-      if (rel.pluginLatest != null) latestPluginVersion = rel.pluginLatest;
-      if (rel.coreLatest != null) {
-        latestCoreVersion = rel.coreLatest;
-        _checkedAlphaCoreChannel = wantAlpha;
+      if (!silent) await refreshUciConfig();
+      if (_disposed || store.sessionGen != _boundSessionGen) return;
+      if (uciError != null || !uci.installed) {
+        updateCheckError = '无法读取路由器的更新通道';
+        return;
       }
+      final branch = openClashReleaseBranch;
+      final smart = isSmartCore;
+      final rel = await store.client.fetchOpenClashLatestReleases(
+        releaseBranch: branch,
+        smartCore: smart,
+      );
+      if (_disposed ||
+          store.sessionGen != _boundSessionGen ||
+          branch != openClashReleaseBranch ||
+          smart != isSmartCore) {
+        return;
+      }
+      latestPluginVersion = rel.pluginLatest;
+      latestCoreVersion = rel.coreLatest;
       lastUpdateCheckedAt = DateTime.now();
-      if (rel.pluginLatest == null && rel.coreLatest == null && !silent) {
-        updateCheckError = '无法获取 GitHub 最新发布版本，请检查网络连通性';
+      if (rel.pluginLatest == null || rel.coreLatest == null) {
+        updateCheckError = '未能获取完整的$updateChannelLabel版本信息，请重新检查';
       }
     } catch (e) {
       if (!silent) updateCheckError = e.toString();
@@ -1317,6 +1336,18 @@ class OpenClashController {
 
   // ==================== Proxies & Providers ====================
 
+  bool isGroupPinned(String name) => _pinnedGroups.contains(name);
+
+  Future<void> toggleGroupPin(String name) async {
+    if (_disposed || store.sessionGen != _boundSessionGen) return;
+    if (!_pinnedGroups.remove(name)) _pinnedGroups.insert(0, name);
+    _bumpProxies();
+    await store.prefs.setString(
+      'oc_pins_$_profileKey',
+      jsonEncode(_pinnedGroups),
+    );
+  }
+
   /// Ordered list of strategy groups following Zashboard's `GLOBAL.all` ordering.
   List<MihomoProxyNode> get orderedGroups {
     final result = <MihomoProxyNode>[];
@@ -1347,6 +1378,13 @@ class OpenClashController {
         !seen.contains('GLOBAL') &&
         (showHiddenGroups || result.isEmpty)) {
       result.add(globalGroup);
+    }
+    if (_pinnedGroups.isNotEmpty) {
+      final remaining = {for (final group in result) group.name: group};
+      return [
+        for (final name in _pinnedGroups) ?remaining.remove(name),
+        ...remaining.values,
+      ];
     }
     return result;
   }

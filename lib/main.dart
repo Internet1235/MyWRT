@@ -14,7 +14,6 @@ import 'ui/app_icons.dart';
 import 'ui/dashboard_chrome.dart';
 import 'ui/localizations.dart';
 import 'ui/perf_utils.dart';
-import 'ui/wifi_qr_sheet.dart';
 import 'views/apps_view.dart';
 import 'views/clients_view.dart';
 import 'views/config_view.dart';
@@ -386,18 +385,12 @@ class _RouterShellState extends State<RouterShell> {
     showPackageManagerSheet(context, widget.store);
   }
 
-  void _openWifiQrSheet() {
-    dismissKeyboardFocus();
-    showWifiQrSheet(context, widget.store);
-  }
-
   Widget _buildHomeTitleWidget(BuildContext context) {
     final store = widget.store;
     if (store.dashboardEditing) {
       return const Text('编辑主页', maxLines: 1, overflow: TextOverflow.ellipsis);
     }
     final cs = context.colorScheme;
-    final accent = store.activeRouterColor;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: _openRouterSwitcher,
@@ -408,21 +401,6 @@ class _RouterShellState extends State<RouterShell> {
             mainAxisSize: MainAxisSize.min,
             spacing: 8,
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: ShapeDecoration(
-                  color: accent.withValues(alpha: 0.16),
-                  shape: ui.AppShape.all(9),
-                ),
-                child: Center(
-                  child: ui.GlyphIcon(
-                    AppIcons.forRouterLogo(store.activeRouterLogoKey),
-                    size: 16,
-                    color: accent,
-                  ),
-                ),
-              ),
               Flexible(
                 child: Text(
                   store.activeRouterDisplayName,
@@ -631,13 +609,6 @@ class _RouterShellState extends State<RouterShell> {
           ];
         },
         standaloneActions: switch (_selected) {
-          0 when !store.dashboardEditing => [
-            GlassCircleButton(
-              tooltip: 'Wi-Fi 二维码',
-              onPressed: _openWifiQrSheet,
-              icon: const ui.GlyphIcon(AppIcons.qrCode, size: 20),
-            ),
-          ],
           1 => [
             GlassCircleButton(
               tooltip: '搜索终端',
