@@ -31,15 +31,13 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
   String? _selectedWifi;
   late MergedListenable _viewListenable;
 
-  MergedListenable _createListenable() => MergedListenable([
-    widget.store.realtimeRevision,
-    widget.store.busyNotifier,
-  ]);
+  MergedListenable _createListenable() =>
+      MergedListenable([widget.store.realtimeRevision]);
 
   void _startTimer() {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 2), (_) {
-      unawaited(_refresh());
+      if (!widget.store.loadingRealtimeStats) unawaited(_refresh());
     });
   }
 

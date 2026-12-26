@@ -6,6 +6,9 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/l10n.dart';
 
 import 'focus.dart';
+import 'ios_control.dart';
+import 'ios_menu.dart';
+import 'context.dart';
 import 'popup.dart';
 import 'sortable.dart';
 import 'surface.dart';
@@ -25,12 +28,16 @@ class ContextMenuRegion extends StatefulWidget {
   /// Builds the items only as the menu opens, for a region rebuilt far more
   /// often than its menu is asked for; no items, no menu.
   final List<PopupMenuItem> Function(BuildContext context)? menuBuilder;
+
+  /// Stable identity for rows whose long-press menu can be presented by UIKit.
+  final Object? nativeMenuId;
   final Widget child;
 
   const ContextMenuRegion({
     super.key,
     this.menuItems,
     this.menuBuilder,
+    this.nativeMenuId,
     required this.child,
   }) : assert(menuItems == null || menuBuilder == null);
 
@@ -39,6 +46,9 @@ class ContextMenuRegion extends StatefulWidget {
 }
 
 class _ContextMenuRegionState extends State<ContextMenuRegion> {
+  static const _bridge = MethodChannel('maofan_router/prefs');
+  static int _nextToken = 0;
+  int? _nativeToken;
   Timer? _holdTimer;
   LogicalKeyboardKey? _heldKey;
   AnchoredPopupRoute<void>? _menu;
@@ -59,6 +69,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   @override
   void didUpdateWidget(ContextMenuRegion oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.nativeMenuId != oldWidget.nativeMenuId) _closeNativeMenu();
     _closeUnlessEnabled();
   }
 
@@ -80,7 +91,15 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     _closeMenu();
   }
 
+  void _closeNativeMenu() {
+    final token = _nativeToken;
+    if (token == null) return;
+    _nativeToken = null;
+    unawaited(_bridge.invokeMethod<void>('dismissRowMenu', {'token': token}));
+  }
+
   void _closeMenu() {
+    _closeNativeMenu();
     final menu = _menu;
     if (menu == null) {
       return;
@@ -94,7 +113,8 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     });
   }
 
-  void _open(Offset globalPosition, {bool avoid = false}) {
+  Future<void> _open(Offset globalPosition, {bool avoid = false}) async {
+    if (_nativeToken != null) return;
     final items = widget.menuItems ?? widget.menuBuilder?.call(context);
     final navigator = Navigator.maybeOf(context);
     final navigatorBox = navigator?.context.findRenderObject();
@@ -106,6 +126,37 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
         box is! RenderBox ||
         !box.hasSize) {
       return;
+    }
+    if (widget.nativeMenuId != null && IOSControl.enabled) {
+      final token = _nativeToken = ++_nextToken;
+      final menu = IOSMenu();
+      try {
+        final entries = await menu.encodeItems(items);
+        if (!mounted || token != _nativeToken || !box.attached) return;
+        final rect = MatrixUtils.transformRect(
+          box.getTransformTo(null),
+          Offset.zero & box.size,
+        );
+        final result = await _bridge.invokeMethod<int>('showRowMenu', {
+          'token': token,
+          'x': globalPosition.dx.clamp(rect.left, rect.right),
+          'y': rect.top,
+          'height': rect.height,
+          'dark': context.colorScheme.brightness == Brightness.dark,
+          'items': entries,
+        });
+        if (!mounted || token != _nativeToken) return;
+        // Older systems have no public API for opening a button menu on demand.
+        if (result != -1) {
+          if (result != null) menu.invoke(result);
+          return;
+        }
+      } on MissingPluginException {
+        if (!mounted) return;
+      } finally {
+        if (_nativeToken == token) _nativeToken = null;
+      }
+      if (!box.attached || !navigatorBox.attached || !navigator.mounted) return;
     }
     final point = navigatorBox.globalToLocal(globalPosition);
     final rowRect = MatrixUtils.transformRect(

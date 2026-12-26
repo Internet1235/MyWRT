@@ -15,7 +15,7 @@ class SelectionCheck extends StatelessWidget implements ListLeadingSpace {
 
   @override
   ListLeadingFit leadingFitIn(BuildContext context) =>
-      ListLeadingFit.ink(listLeadingGlyphInkInset * size / Glyph.size);
+      const ListLeadingFit.ink(listLeadingGlyphInkInset * size / Glyph.size);
 
   @override
   Widget build(BuildContext context) {

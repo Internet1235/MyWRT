@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
+import 'package:prism_ui/ios_control.dart';
+import 'package:prism_ui/ios_scroll.dart';
 
 import 'data/app_logger.dart';
 import 'data/router_store.dart';
@@ -13,6 +15,7 @@ import 'ui/app_icons.dart';
 import 'ui/dashboard_chrome.dart';
 import 'ui/localizations.dart';
 import 'ui/language.dart';
+import 'ui/ios_navigation.dart';
 import 'ui/perf_utils.dart';
 import 'views/apps_view.dart';
 import 'views/clients_view.dart';
@@ -26,16 +29,17 @@ import 'views/settings_view.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  IOSControl.registered = defaultTargetPlatform == TargetPlatform.iOS;
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   final prevFlutterError = FlutterError.onError;
   FlutterError.onError = (details) {
-    AppLogger.instance.error(
-      'Flutter',
-      details.exceptionAsString(),
-      null,
-      details.stack,
-    );
     prevFlutterError?.call(details);
+    // Settings observes the log. Notifying its listeners during build would
+    // recursively report setState-during-build errors and mask the first error.
+    final message = details.exceptionAsString();
+    scheduleMicrotask(() => AppLogger.instance.error(
+      'Flutter', message, null, details.stack,
+    ));
   };
   PlatformDispatcher.instance.onError = (error, stack) {
     AppLogger.instance.error('Zone', tr("未捕获异常"), error, stack);
@@ -63,14 +67,34 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
   (int, String, bool)? _cachedThemeKey;
   late ui.ThemeData _lightTheme;
   late ui.ThemeData _darkTheme;
+  double? _iosCornerRadius;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _ensureThemes();
+    if (IOSControl.enabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_readDisplayRadius());
+      });
+    }
     if (!_store.initialized) {
       unawaited(_store.init());
+    }
+  }
+
+  Future<void> _readDisplayRadius() async {
+    try {
+      final radius = await const MethodChannel('maofan_router/prefs')
+          .invokeMethod<double>('displayCornerRadius');
+      if (mounted && radius != null && radius > 0 && radius.isFinite) {
+        setState(() => _iosCornerRadius = radius);
+      }
+    } on MissingPluginException {
+      // Hosts without the iOS bridge use the safe-area estimate below.
+    } on PlatformException {
+      // A window may be unavailable while the scene is changing.
     }
   }
 
@@ -158,10 +182,20 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
           ],
           builder: (context, child) {
             final size = MediaQuery.sizeOf(context);
-            return ui.ViewScope(
+            final content = ui.ViewScope(
               size: size,
               isMobile: size.width < 700,
               child: ui.KeyboardInsetHold(child: child!),
+            );
+            if (!IOSControl.enabled) return content;
+            final media = MediaQuery.of(context);
+            if (media.displayCornerRadii != null) return content;
+            final top = media.viewPadding.top;
+            final radius = _iosCornerRadius ??
+                (top >= 59 ? top : top >= 44 ? 44.0 : 0.0);
+            return MediaQuery(
+              data: media.applyDisplayCornerRadii(BorderRadius.circular(radius)),
+              child: content,
             );
           },
           home: !_store.initialized
@@ -186,11 +220,11 @@ class RouterShell extends StatefulWidget {
   State<RouterShell> createState() => _RouterShellState();
 }
 
-class _RouterShellState extends State<RouterShell> {
+class _RouterShellState extends State<RouterShell> with WidgetsBindingObserver {
   final PageController _pageController = PageController();
   final List<ScrollController> _scrolls = List.generate(
     4,
-    (_) => ScrollController(),
+    (_) => PageListController(),
   );
   final ValueNotifier<int> _tabNotifier = ValueNotifier(0);
   final ValueNotifier<int> _titleRevision = ValueNotifier(0);
@@ -206,10 +240,32 @@ class _RouterShellState extends State<RouterShell> {
   bool _animatingToPage = false;
   bool _appsLoaded = false;
   bool _configLoaded = false;
+  IOSNavigation? _iosNavigation;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    final locale = Localizations.localeOf(context);
+    final navigation = _iosNavigation ??= IOSNavigation((index) {
+      // Never dismiss an editor or a confirmation dialog for a shortcut.
+      if (mounted && _pageController.hasClients &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          !widget.store.dashboardEditing) {
+        _selectTab(index);
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        navigation.attach(locale, [tr("主页"), tr("终端"), tr("应用"), tr("配置")]);
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _lastRouterTitle = widget.store.activeRouterDisplayName;
     widget.store.snapshotRevision.addListener(_syncRouterTitleFromSnapshot);
     _barListenable = _createBarListenable(widget.store);
@@ -252,6 +308,8 @@ class _RouterShellState extends State<RouterShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _iosNavigation?.dispose();
     widget.store.snapshotRevision.removeListener(_syncRouterTitleFromSnapshot);
     _barListenable.dispose();
     _titleRevision.dispose();
@@ -285,9 +343,21 @@ class _RouterShellState extends State<RouterShell> {
     }
   }
 
+  @override
+  void handleStatusBarTap() {
+    if (_iosNavigation == null ||
+        _animatingToPage ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        widget.store.dashboardEditing) {
+      return;
+    }
+    _dockCollapse.expand();
+    _scrollToTop(_selected);
+  }
+
   void _scrollToTop(int index) {
     final c = _scrolls[index];
-    if (c.hasClients && c.offset > 0) {
+    if (c.positions.length == 1 && c.offset > 0) {
       c.animateTo(
         0,
         duration: const Duration(milliseconds: 300),
@@ -336,6 +406,7 @@ class _RouterShellState extends State<RouterShell> {
       widget.store.setDashboardEditing(false);
     }
     if (_selected != index) {
+      _iosNavigation?.pageChanged();
       setState(() => _selected = index);
       _tabNotifier.value = index;
     }
@@ -563,18 +634,23 @@ class _RouterShellState extends State<RouterShell> {
         searchController: _selected == 1 ? _clientsSearchCtrl : _idleSearchCtrl,
         searchHint: tr("搜索设备、IP、MAC…"),
         onCloseSearch: _closeClientsSearch,
-        titleBuilder: (barCtx) => AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          child: Align(
+        titleBuilder: (barCtx) {
+          final title = Align(
             key: ValueKey(
               'tab_title_${_selected}_${store.dashboardEditing}_${store.activeProfileId}',
             ),
             alignment: AlignmentDirectional.centerStart,
             child: _buildTitleForTab(barCtx, _selected),
-          ),
-        ),
+          );
+          // The title shares the same frame as the new native button group.
+          if (IOSControl.enabled) return title;
+          return AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: title,
+          );
+        },
         pillActionsBuilder: (barCtx) {
           if (_selected == 0 && store.dashboardEditing) {
             return [

@@ -482,16 +482,23 @@ class _SheetModel extends ChangeNotifier {
     return clampDouble((height - shortest) / (tallest - shortest), 0, 1);
   }
 
+  // Keep the same side and bottom inset at both iPhone detents.
+  double get _restingFloat =>
+      defaultTargetPlatform == TargetPlatform.iOS ? 1.0 : 1 - reach;
+
   double get float =>
-      (1 - reach) * (1 - clampDouble(_keyboard / _keyboardUnfloat, 0, 1));
+      _restingFloat * (1 - clampDouble(_keyboard / _keyboardUnfloat, 0, 1));
 
   double scaleAt(double float) =>
       _width > 0 ? 1 - 2 * sheetFloatInset * float / _width : 1;
 
+  BorderRadius radiusAt(BorderRadius? display, double amount) =>
+      floatingSheetRadius(display, amount, scale: scaleAt(amount));
+
   /// Filling content lays out taller to reach the shrunk card's foot, which
   /// the keyboard covers, so that does not lay it out again.
   double slackFor(double height) {
-    final float = 1 - reach;
+    final float = _restingFloat;
     final scale = scaleAt(float);
     return math.max(
       (height * (1 - scale) - sheetFloatInset * float) / scale,
@@ -611,15 +618,14 @@ class _SheetModel extends ChangeNotifier {
 
   /// Read during build, so set after the layout that moved them.
   void _syncCorners(BorderRadius? display) {
-    if (_cornersPending ||
-        floatingSheetRadius(display, float) == corners.value) {
+    if (_cornersPending || radiusAt(display, float) == corners.value) {
       return;
     }
     _cornersPending = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _cornersPending = false;
       if (!_disposed) {
-        corners.value = floatingSheetRadius(display, float);
+        corners.value = radiusAt(display, float);
       }
     });
   }
@@ -1164,11 +1170,11 @@ class _RenderSheetViewport extends RenderBox
       return;
     }
     if (attached) {
-      _presentation.removeListener(markNeedsPaint);
-      value.addListener(markNeedsPaint);
+      _presentation.removeListener(_placementChanged);
+      value.addListener(_placementChanged);
     }
     _presentation = value;
-    markNeedsPaint();
+    _placementChanged();
   }
 
   set cover(Animation<double> value) {
@@ -1176,11 +1182,11 @@ class _RenderSheetViewport extends RenderBox
       return;
     }
     if (attached) {
-      _cover.removeListener(markNeedsPaint);
-      value.addListener(markNeedsPaint);
+      _cover.removeListener(_placementChanged);
+      value.addListener(_placementChanged);
     }
     _cover = value;
-    markNeedsPaint();
+    _placementChanged();
   }
 
   set coverReach(ValueListenable<double> value) {
@@ -1188,28 +1194,34 @@ class _RenderSheetViewport extends RenderBox
       return;
     }
     if (attached) {
-      _coverReach.removeListener(markNeedsPaint);
-      value.addListener(markNeedsPaint);
+      _coverReach.removeListener(_placementChanged);
+      value.addListener(_placementChanged);
     }
     _coverReach = value;
+    _placementChanged();
+  }
+
+  void _placementChanged() {
     markNeedsPaint();
+    // The viewport's transform moves the accessibility targets as well.
+    markNeedsSemanticsUpdate();
   }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _model.addListener(markNeedsLayout);
-    _presentation.addListener(markNeedsPaint);
-    _cover.addListener(markNeedsPaint);
-    _coverReach.addListener(markNeedsPaint);
+    _presentation.addListener(_placementChanged);
+    _cover.addListener(_placementChanged);
+    _coverReach.addListener(_placementChanged);
   }
 
   @override
   void detach() {
     _model.removeListener(markNeedsLayout);
-    _presentation.removeListener(markNeedsPaint);
-    _cover.removeListener(markNeedsPaint);
-    _coverReach.removeListener(markNeedsPaint);
+    _presentation.removeListener(_placementChanged);
+    _cover.removeListener(_placementChanged);
+    _coverReach.removeListener(_placementChanged);
     super.detach();
   }
 
@@ -1255,6 +1267,7 @@ class _RenderSheetViewport extends RenderBox
     }
     _model.endLayout(_display);
     _model.route._below?._coverReach.value = _model.reach;
+    markNeedsSemanticsUpdate();
   }
 
   /// Never tight, so a change in the content's height reaches this layout.
@@ -1319,7 +1332,7 @@ class _RenderSheetViewport extends RenderBox
         needsCompositing,
         offset,
         card,
-        floatingSheetRadius(_display, float).toRSuperellipse(card),
+        _model.radiusAt(_display, float).toRSuperellipse(card),
         (context, offset) => context.paintChild(child, offset),
         oldLayer: _clipLayer.layer,
       );
@@ -1333,12 +1346,16 @@ class _RenderSheetViewport extends RenderBox
     if (child == null || !child.hasSize) {
       return false;
     }
-    final (:transform, :foot, float: _) = _placement;
+    final (:transform, :foot, :float) = _placement;
+    final outline = _model
+        .radiusAt(_display, float)
+        .toRSuperellipse(Offset.zero & Size(size.width, foot));
     return result.addWithPaintTransform(
       transform: transform,
       position: position,
       hitTest: (result, position) =>
-          position.dy <= foot && child.hitTest(result, position: position),
+          outline.contains(position) &&
+          child.hitTest(result, position: position),
     );
   }
 

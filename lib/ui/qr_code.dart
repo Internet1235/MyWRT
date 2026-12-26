@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
@@ -558,19 +559,38 @@ class QrCodeView extends StatelessWidget {
   final Color backgroundColor;
   final int quietZoneModules;
 
+  _QrCodePainter _painter() => _QrCodePainter(
+    matrix: QrMatrix.encode(data),
+    foregroundColor: foregroundColor,
+    backgroundColor: backgroundColor,
+    quietZoneModules: quietZoneModules,
+  );
+
+  /// Use whole pixels per module and preserve the quiet zone in the shared image.
+  Future<Uint8List> toPng() async {
+    final painter = _painter();
+    final side = (painter.matrix.size + 2 * quietZoneModules) * 16;
+    final recorder = ui.PictureRecorder();
+    painter.paint(Canvas(recorder), Size.square(side.toDouble()));
+    final picture = recorder.endRecording();
+    try {
+      final image = await picture.toImage(side, side);
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (data == null) throw Exception('Unable to encode QR image');
+        return Uint8List.sublistView(data);
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      picture.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final matrix = QrMatrix.encode(data);
     return RepaintBoundary(
-      child: CustomPaint(
-        size: Size.square(size),
-        painter: _QrCodePainter(
-          matrix: matrix,
-          foregroundColor: foregroundColor,
-          backgroundColor: backgroundColor,
-          quietZoneModules: quietZoneModules,
-        ),
-      ),
+      child: CustomPaint(size: Size.square(size), painter: _painter()),
     );
   }
 }

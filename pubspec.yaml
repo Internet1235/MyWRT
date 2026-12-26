@@ -26,5 +26,9 @@ flutter:
   assets:
     - assets/images/mywrt_icon_light.png
     - assets/images/mywrt_icon_dark.png
+    - path: ios/Runner/Assets.xcassets/AppIcon.appiconset/light.png
+      platforms: [ios]
+    - path: ios/Runner/Assets.xcassets/AppIcon.appiconset/dark.png
+      platforms: [ios]
     - assets/images/openclash_logo.png
     - assets/images/passwall_logo.png

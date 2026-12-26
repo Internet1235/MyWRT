@@ -671,14 +671,14 @@ class _FirewallPageState extends State<FirewallPage> {
                       ),
                     ),
                   ),
-                  ui.IconButton(
+                  RowIconButton(
+                    key: ValueKey(_fw.forwardings[i].section),
                     tooltip: tr("删除"),
-                    onPressed: _busy
-                        ? null
-                        : () => _deleteSection(
-                            _fw.forwardings[i].section,
-                            '${_fw.forwardings[i].src}→${_fw.forwardings[i].dest}',
-                          ),
+                    enabled: !_busy,
+                    onPressed: () => _deleteSection(
+                      _fw.forwardings[i].section,
+                      '${_fw.forwardings[i].src}→${_fw.forwardings[i].dest}',
+                    ),
                     icon: ui.GlyphIcon(
                       AppIcons.trash,
                       size: 17,
@@ -837,31 +837,28 @@ class _FirewallPageState extends State<FirewallPage> {
               ? null
               : (v) => _runMutation(() => save(v), v ? tr("已启用规则") : tr("已停用规则")),
         ),
-        ui.PopupAnchor(
-          targetBuilder: (open) => ui.IconButton(
-            tooltip: tr("规则操作"),
-            onPressed: _busy ? null : open,
-            icon: ui.GlyphIcon(
-              ui.Glyphs.more,
-              size: 18,
-              color: cs.onSurfaceVariant,
+        RowIconButton(
+          key: ValueKey(section),
+          tooltip: tr("规则操作"),
+          enabled: !_busy,
+          icon: ui.GlyphIcon(
+            ui.Glyphs.more,
+            size: 18,
+            color: cs.onSurfaceVariant,
+          ),
+          menuItems: () => [
+            ui.PopupMenuItem(
+              label: tr("编辑"),
+              glyph: AppIcons.edit,
+              onPressed: edit,
             ),
-          ),
-          popupBuilder: (_) => ui.PopupMenu(
-            items: [
-              ui.PopupMenuItem(
-                label: tr("编辑"),
-                glyph: AppIcons.edit,
-                onPressed: edit,
-              ),
-              ui.PopupMenuItem(
-                label: tr("删除"),
-                glyph: AppIcons.trash,
-                danger: true,
-                onPressed: () => _deleteSection(section, title),
-              ),
-            ],
-          ),
+            ui.PopupMenuItem(
+              label: tr("删除"),
+              glyph: AppIcons.trash,
+              danger: true,
+              onPressed: () => _deleteSection(section, title),
+            ),
+          ],
         ),
       ],
     );
@@ -1039,23 +1036,12 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
   }
 
   Future<void> _deleteAutorebootRule(AutorebootRule rule) async {
-    final confirmed = await ui.showFloatingDialog<bool>(
-      context: context,
-      child: ui.AlertDialog(
-        title: tr("删除定时重启计划"),
-        destructive: true,
-        actions: [
-          ui.TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(tr("取消")),
-          ),
-          ui.TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(tr("删除")),
-          ),
-        ],
-        child: Text(tr("确定删除「{0} {1}」吗？", [rule.weekLabel, rule.timeText])),
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: tr("删除定时重启计划"),
+      destructive: true,
+      confirmLabel: tr("删除"),
+      message: tr("确定删除「{0} {1}」吗？", [rule.weekLabel, rule.timeText]),
     );
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
@@ -1220,13 +1206,13 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
                                         v,
                                       ),
                               ),
-                              ui.IconButton(
+                              RowIconButton(
+                                key: ValueKey(_state.rules[i].section),
                                 tooltip: tr("删除"),
-                                onPressed: _busy
-                                    ? null
-                                    : () => _deleteAutorebootRule(
-                                        _state.rules[i],
-                                      ),
+                                enabled: !_busy,
+                                onPressed: () => _deleteAutorebootRule(
+                                  _state.rules[i],
+                                ),
                                 icon: ui.GlyphIcon(
                                   AppIcons.trash,
                                   size: 17,

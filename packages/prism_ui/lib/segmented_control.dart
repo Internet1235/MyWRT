@@ -9,6 +9,7 @@ import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/lens_content.dart';
 import 'package:prism_ui/liquid_glass.dart';
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/metrics.dart';
 import 'package:prism_ui/press_surface.dart';
 import 'package:prism_ui/segmented_control_boxes.dart';
@@ -66,10 +67,15 @@ class SegmentedControl<T> extends StatefulWidget {
     required this.segments,
     required this.value,
     required this.onChanged,
+    this.nativeUIKit = false,
   });
 
   final List<(T, String)> segments;
   final T value;
+
+  /// Opt in on verified iOS pages. The existing Prism control stays the
+  /// fallback for other platforms, complex sheets and route motion.
+  final bool nativeUIKit;
 
   /// Asked for the segment a tap or a release chose. The control keeps
   /// showing [value]: a parent that does not adopt the choice finds the thumb
@@ -320,6 +326,47 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.nativeUIKit || !IOSControl.enabled) {
+      return _buildFlutter(context);
+    }
+    return ControlBox(
+      height: viewSwitcherHeight,
+      child: IOSRouteControl(
+        pageChrome: true,
+        native: (context) {
+          final colors = context.colorScheme;
+          return IOSControl(
+            'segmented',
+            {
+              'labels': [for (final item in widget.segments) item.$2],
+              'index': _indexOf(widget.value),
+              'font': MediaQuery.textScalerOf(
+                context,
+              ).scale(AppTextStyle.subheadline.size),
+              'track': _trackColor(context).toARGB32(),
+              'tint': colors.primary.toARGB32(),
+              'ink': colors.onSurfaceVariant.toARGB32(),
+              'selectedInk': colors.onPrimary.toARGB32(),
+            },
+            horizontal: true,
+            placeholder: _buildFlutter(context),
+            onEvent: (event, data) {
+              if (event == 'change' &&
+                  data is int &&
+                  data >= 0 &&
+                  data < widget.segments.length) {
+                final value = widget.segments[data].$1;
+                if (value != widget.value) widget.onChanged(value);
+              }
+            },
+          );
+        },
+        inPage: _buildFlutter,
+      ),
+    );
+  }
+
+  Widget _buildFlutter(BuildContext context) {
     final colorScheme = context.colorScheme;
     _instant = MediaQuery.disableAnimationsOf(context);
     _glass = LiquidGlassScope.of(context);

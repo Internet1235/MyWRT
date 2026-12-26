@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -7,6 +9,7 @@ import 'package:prism_ui/scroll_behavior.dart';
 import 'package:prism_ui/shape.dart';
 
 import 'inherited.dart';
+import 'ios_control.dart';
 import 'sheet_navigator.dart';
 import 'package:prism_ui/surface.dart';
 
@@ -85,16 +88,19 @@ class FloatingHeader extends StatelessWidget {
   final double overhang;
   final Widget child;
 
-  Gradient _scrimOf(double height) {
-    final start = (height - overhang) * fadeStart / height;
+  Gradient _scrimOf(double height, [double? underlap]) {
+    // Keep native controls below the status icons and title fully covered.
+    final fade = underlap == null ? fadeStart : (1 + fadeStart) / 2;
+    final start = (height - overhang) * fade / height;
     final stops = <double>[0];
-    final colors = <Color>[backgroundColor.withValues(alpha: _alpha)];
+    final alpha = underlap ?? _alpha;
+    final colors = <Color>[backgroundColor.withValues(alpha: alpha)];
     for (var i = 0; i <= _fadeSteps; i++) {
       final t = i / _fadeSteps;
       stops.add(start + (1 - start) * t);
       colors.add(
         backgroundColor.withValues(
-          alpha: _alpha * (1 - Curves.easeInOut.transform(t)),
+          alpha: alpha * (1 - Curves.easeInOut.transform(t)),
         ),
       );
     }
@@ -117,17 +123,130 @@ class FloatingHeader extends StatelessWidget {
           right: 0,
           bottom: -overhang,
           child: IgnorePointer(
-            child: LayoutBuilder(
-              builder: (_, constraints) => DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: _scrimOf(constraints.maxHeight),
-                ),
-              ),
-            ),
+            child: IOSControl.enabled
+                ? _HeaderBlur(scrim: overhang > 0 ? _scrimOf : null)
+                : LayoutBuilder(
+                    builder: (_, constraints) => DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: _scrimOf(constraints.maxHeight),
+                      ),
+                    ),
+                  ),
           ),
         ),
         child,
       ],
+    );
+  }
+}
+
+class _HeaderBlur extends StatefulWidget {
+  const _HeaderBlur({required this.scrim});
+
+  final Gradient Function(double, double)? scrim;
+
+  @override
+  State<_HeaderBlur> createState() => _HeaderBlurState();
+}
+
+class _HeaderBlurState extends State<_HeaderBlur> {
+  static final _program = ui.FragmentProgram.fromAsset(
+    'packages/prism_ui/shaders/header_blur.frag',
+  );
+  ui.FragmentShader? _horizontal;
+  ui.FragmentShader? _vertical;
+  ScrollNotificationObserverState? _observer;
+  final _underlap = ValueNotifier<double>(0);
+
+  // Flutter's shader cannot blur a live UIKit switch behind the status bar.
+  // Fade in the existing page scrim only while content scrolls under it.
+  void _onScroll(ScrollNotification notice) {
+    final metrics = notice.metrics;
+    if (metrics.axisDirection != AxisDirection.down ||
+        notice is! ScrollUpdateNotification) {
+      return;
+    }
+    _underlap.value = (metrics.extentBefore / pageToolbarHeight).clamp(
+      0.0,
+      1.0,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final observer = ScrollNotificationObserver.maybeOf(context);
+    if (observer == _observer) return;
+    _observer?.removeListener(_onScroll);
+    _observer = observer?..addListener(_onScroll);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (!ui.ImageFilter.isShaderFilterSupported) return;
+    _program.then((program) {
+      if (!mounted) return;
+      setState(() {
+        _horizontal = program.fragmentShader();
+        _vertical = program.fragmentShader();
+      });
+    }, onError: (Object error) => debugPrint('Header blur: $error'));
+  }
+
+  @override
+  void dispose() {
+    _observer?.removeListener(_onScroll);
+    _underlap.dispose();
+    _horizontal?.dispose();
+    _vertical?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.devicePixelRatioOf(context);
+    return ClipRect(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          ui.ImageFilter pass(ui.FragmentShader shader, double x, double y) {
+            // The engine supplies the input texture dimensions at indices 0–1.
+            shader
+              ..setFloat(2, x * scale)
+              ..setFloat(3, y * scale)
+              ..setFloat(4, constraints.maxHeight * scale);
+            return ui.ImageFilter.shader(
+              shader,
+              filterQuality: FilterQuality.low,
+            );
+          }
+
+          final filter = _horizontal == null
+              ? ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2)
+              : ui.ImageFilter.compose(
+                  inner: pass(_horizontal!, 3.5, 0),
+                  outer: pass(_vertical!, 0, 3.5),
+                );
+          final scrim = widget.scrim;
+          return BackdropFilter(
+            filter: filter,
+            child: scrim == null
+                ? const SizedBox.expand()
+                : ValueListenableBuilder<double>(
+                    valueListenable: _underlap,
+                    child: const SizedBox.expand(),
+                    builder: (_, strength, child) => strength == 0
+                        ? child!
+                        : DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: scrim(constraints.maxHeight, strength),
+                            ),
+                            child: child,
+                          ),
+                  ),
+          );
+        },
+      ),
     );
   }
 }

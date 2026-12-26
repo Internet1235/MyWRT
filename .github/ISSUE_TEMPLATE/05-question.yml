@@ -25,4 +25,4 @@ body:
     id: environment
     attributes:
       label: 相关版本或截图
-      description: 按需填写 MyWRT、Android、路由器固件和相关插件的版本，截图请先脱敏。
+      description: 按需填写 MyWRT、Android/iOS、路由器固件和相关插件的版本，截图请先脱敏。

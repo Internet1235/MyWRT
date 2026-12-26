@@ -599,10 +599,11 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
     final visibleEntries = <(MihomoProxyNode, List<MihomoProxyNode>)>[];
     for (final g in groups) {
       final groupMatches = q.isNotEmpty && g.name.toLowerCase().contains(q);
-      final children = ctrl.childrenForGroup(
-        g,
-        query: groupMatches ? '' : query,
-      );
+      // Collapsed groups only show metadata and the total count. Defer
+      // sorting/filtering nodes until a visible expanded card needs them.
+      final children = q.isEmpty
+          ? const <MihomoProxyNode>[]
+          : ctrl.childrenForGroup(g, query: groupMatches ? '' : query);
       if (q.isNotEmpty && !groupMatches && children.isEmpty) continue;
       visibleEntries.add((g, children));
     }
@@ -700,8 +701,11 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
               itemCount: visibleEntries.length,
               separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, idx) {
-                final (g, children) = visibleEntries[idx];
+                final (g, matches) = visibleEntries[idx];
                 final expanded = _expandedGroups.contains(g.name) || q.isNotEmpty;
+                final children = expanded && q.isEmpty
+                    ? ctrl.childrenForGroup(g)
+                    : matches;
                 final chain = ctrl.resolveGroupChain(g.name);
                 final leafName = chain.length > 1 ? chain.last : g.now;
                 final testing = ctrl.testingGroups.value.contains(g.name);

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
 
 import '../data/router_store.dart';
@@ -142,7 +143,13 @@ class _UuBoosterPageState extends State<UuBoosterPage> {
   Widget build(BuildContext context) {
     final store = widget.store;
     return ui.PrismScaffold(
-      bar: RouterScaffoldBar(showBack: true, title: Text(tr("UU 游戏加速器"))),
+      bar: RouterScaffoldBar(
+        showBack: true,
+        title: Text(tr("UU 游戏加速器")),
+        backgroundColor: IOSControl.enabled
+            ? ui.Theme.of(context).scaffoldBackgroundColor
+            : null,
+      ),
       body: Builder(
         builder: (context) => AbsorbPointer(
           absorbing: saving,

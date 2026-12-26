@@ -132,6 +132,7 @@ class ProxyDecoratorProvider extends InheritedWidget {
 
 class SheetProvider<T> extends InheritedWidget {
   final SheetType type;
+  final bool nativePresentation;
   final void Function([T? result])? nestedNavigatorPop;
 
   /// The close button's way out of the sheet; [nestedNavigatorPop] only pops.
@@ -141,6 +142,7 @@ class SheetProvider<T> extends InheritedWidget {
     super.key,
     required super.child,
     required this.type,
+    this.nativePresentation = false,
     this.nestedNavigatorPop,
     this.onClose,
   });
@@ -153,6 +155,7 @@ class SheetProvider<T> extends InheritedWidget {
   }) {
     return SheetProvider<T>(
       type: type ?? this.type,
+      nativePresentation: nativePresentation,
       nestedNavigatorPop: nestedNavigatorPop ?? this.nestedNavigatorPop,
       onClose: onClose ?? this.onClose,
       child: child,
@@ -166,6 +169,7 @@ class SheetProvider<T> extends InheritedWidget {
   @override
   bool updateShouldNotify(SheetProvider oldWidget) =>
       type != oldWidget.type ||
+      nativePresentation != oldWidget.nativePresentation ||
       nestedNavigatorPop != oldWidget.nestedNavigatorPop ||
       onClose != oldWidget.onClose;
 }

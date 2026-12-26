@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
 
@@ -39,7 +40,7 @@ const themeSeedPresets = <(String name, int argb)>[
 typedef ProxyIpFetcher = Future<ProxyOutboundIpInfo?> Function();
 typedef AppReleaseFetcher = Future<AppReleaseInfo?> Function();
 
-/// Latest MyWRT Android release metadata fetched from GitHub Releases.
+/// Latest shared MyWRT release metadata fetched from GitHub Releases.
 class AppReleaseInfo {
   const AppReleaseInfo({
     required this.version,
@@ -48,6 +49,7 @@ class AppReleaseInfo {
     this.notes = const [],
     this.htmlUrl = RouterStore.appReleasesUrl,
     this.apkDownloadUrl,
+    this.ipaDownloadUrl,
     this.publishedDate = '',
   });
 
@@ -57,8 +59,62 @@ class AppReleaseInfo {
   final List<String> notes;
   final String htmlUrl;
   final String? apkDownloadUrl;
+  final String? ipaDownloadUrl;
   final String publishedDate;
+
+  /// A release can exist before an installation package for iOS is published.
+  static AppReleaseInfo? fromGithubJson(Map<String, dynamic> json) {
+    final tagName = (asStr(json['tag_name']) ?? '').trim();
+    final version = tagName.replaceFirst(RegExp(r'^[vV]'), '').trim();
+    if (version.isEmpty || _commonAppVersion(version) == null) return null;
+    final notes = (asStr(json['body']) ?? '')
+        .split('\n')
+        .map((l) => l.trim().replaceFirst(RegExp(r'^[-*•#]+\s*'), ''))
+        .where((l) => l.isNotEmpty)
+        .take(8)
+        .toList();
+
+    String? apkUrl;
+    String? ipaUrl;
+    var ipaRank = -1;
+    for (final asset in asList(json['assets'])) {
+      if (asset is! Map) continue;
+      final am = asMap(asset);
+      final name = (asStr(am['name']) ?? '').toLowerCase();
+      final url = asStr(am['browser_download_url']) ?? '';
+      if (url.isEmpty) continue;
+      if (name.endsWith('.apk')) apkUrl ??= url;
+      if (name.endsWith('.ipa') && !name.contains('simulator')) {
+        // Do not prefer a device-specific development build over a
+        // generally distributable package when both are attached.
+        final rank = name.contains('development') ? 0 : 1;
+        if (rank > ipaRank) {
+          ipaUrl = url;
+          ipaRank = rank;
+        }
+      }
+    }
+    final htmlUrl = asStr(json['html_url']);
+    return AppReleaseInfo(
+      version: version,
+      tagName: tagName,
+      name: asStr(json['name']) ?? tagName,
+      notes: notes,
+      htmlUrl: htmlUrl == null || htmlUrl.isEmpty
+          ? RouterStore.appReleasesUrl
+          : htmlUrl,
+      apkDownloadUrl: apkUrl,
+      ipaDownloadUrl: ipaUrl,
+      publishedDate: (asStr(json['published_at']) ?? '').split('T').first,
+    );
+  }
 }
+
+/// Legacy tags such as 1.7.1.261224.3 encode Android build details.
+/// A shared iOS marketing version only compares the three release components.
+String? _commonAppVersion(String value) => RegExp(
+  r'^([0-9]+\.[0-9]+\.[0-9]+)(?:[.+(\-].*)?$',
+).firstMatch(value.trim().replaceFirst(RegExp(r'^[vV]'), ''))?.group(1);
 
 class RouterStore extends ChangeNotifier {
   static const String appProjectUrl =
@@ -145,7 +201,13 @@ class RouterStore extends ChangeNotifier {
       ? 'v$appVersionName'
       : 'v$appVersionName ($appBuildNumber)';
 
-  // MyWRT App Update state
+  // Android and iOS share one GitHub Releases feed.
+  bool get supportsAppUpdates =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+  bool get isIOSAppUpdate => defaultTargetPlatform == TargetPlatform.iOS;
+  bool get latestAppReleaseHasIOSPackage =>
+      latestAppRelease?.ipaDownloadUrl?.isNotEmpty == true;
   bool autoCheckAppUpdate = true;
   bool checkingAppUpdate = false;
   AppReleaseInfo? latestAppRelease;
@@ -156,7 +218,11 @@ class RouterStore extends ChangeNotifier {
   bool get hasAppUpdate =>
       latestAppRelease != null &&
       latestAppRelease!.version.isNotEmpty &&
-      compareSemver(latestAppRelease!.version, appVersionName) > 0;
+      compareAppReleaseVersions(
+        latestAppRelease!.version,
+        appVersionName,
+        platform: defaultTargetPlatform,
+      ) > 0;
 
   // Dashboard card layout (FlClash-style add / delete / drag-reorder)
   List<DashboardCardId> dashboardCards = List<DashboardCardId>.of(
@@ -606,7 +672,8 @@ class RouterStore extends ChangeNotifier {
     final pkgInfo = await prefs.getPackageInfo();
     appVersionName = pkgInfo.versionName;
     appBuildNumber = pkgInfo.versionCode;
-    autoCheckAppUpdate = prefs.getBool('autoCheckAppUpdate', fallback: true);
+    autoCheckAppUpdate = supportsAppUpdates &&
+        prefs.getBool('autoCheckAppUpdate', fallback: true);
     await AppLogger.instance.init(prefs, appVersion: appVersionLabel);
 
     host = prefs.getString('host', fallback: 'http://10.0.0.1');
@@ -802,7 +869,7 @@ class RouterStore extends ChangeNotifier {
   }
 
   /// Loads saved profiles while isolating any malformed JSON items and merging
-  /// secrets stored in Android Keystore. Returns true when legacy plaintext
+  /// secrets stored in platform secure storage. Returns true when legacy plaintext
   /// secrets were detected and need migration.
   bool _loadSavedProfiles() {
     final rawJson = prefs.getString('routerProfilesJson');
@@ -911,7 +978,7 @@ class RouterStore extends ChangeNotifier {
       }
     }
     await prefs.setString('activeProfileId', activeProfileId);
-    // Scrub legacy plaintext password from SharedPreferences and store only in Keystore.
+    // Scrub legacy plaintext password from preferences and use platform secure storage.
     await prefs.remove('password');
     if (rememberPassword && savedPassword.isNotEmpty) {
       await prefs.setSecret('fallback_password', savedPassword);
@@ -2931,9 +2998,10 @@ class RouterStore extends ChangeNotifier {
     final gen = _sessionGen;
     final activeClient = _client;
     loadingRealtimeStats = true;
+    final hadError = realtimeStatsError != null;
     realtimeStatsError = null;
     if (showIndicator) _pushBusy(true);
-    _bumpRealtime();
+    if (hadError) _bumpRealtime();
     try {
       final nextStats = await activeClient.fetchRealtimeStatsSnapshot(
         ifaceDevice: ifaceDevice ?? realtimeStats.selectedInterface,
@@ -3012,6 +3080,22 @@ class RouterStore extends ChangeNotifier {
       if (va != vb) return va.compareTo(vb);
     }
     return 0;
+  }
+
+  /// Compare the shared release number on iOS, leaving the older Android
+  /// date/build tag comparison (and router firmware comparison) unchanged.
+  static int compareAppReleaseVersions(
+    String release,
+    String installed, {
+    required TargetPlatform platform,
+  }) {
+    if (platform == TargetPlatform.iOS) {
+      final releaseVersion = _commonAppVersion(release);
+      final installedVersion = _commonAppVersion(installed);
+      if (releaseVersion == null || installedVersion == null) return 0;
+      return compareSemver(releaseVersion, installedVersion);
+    }
+    return compareSemver(release, installed);
   }
 
   /// Checks both the installed MaoFan version on the router and the latest
@@ -3115,7 +3199,7 @@ class RouterStore extends ChangeNotifier {
   // ==================== MyWRT App Update Check ====================
 
   Future<void> setAutoCheckAppUpdate(bool value) async {
-    if (autoCheckAppUpdate == value) return;
+    if (!supportsAppUpdates || autoCheckAppUpdate == value) return;
     autoCheckAppUpdate = value;
     _bumpApp();
     await prefs.setBool('autoCheckAppUpdate', value);
@@ -3130,6 +3214,9 @@ class RouterStore extends ChangeNotifier {
     AppReleaseInfo? release,
     String message,
   })> checkAppUpdate({bool silent = false}) async {
+    if (!supportsAppUpdates) {
+      return (ok: false, hasUpdate: false, release: null, message: '');
+    }
     if (_disposed) {
       return (
         ok: false,
@@ -3174,13 +3261,15 @@ class RouterStore extends ChangeNotifier {
       latestAppRelease = release;
       appUpdateCheckError = null;
       lastAppUpdateCheckedAt = DateTime.now();
-      final update = compareSemver(release.version, appVersionName) > 0;
+      final update = hasAppUpdate;
       return (
         ok: true,
         hasUpdate: update,
         release: release,
         message: update
-            ? tr("发现新版本 v{0}", [release.version])
+            ? (isIOSAppUpdate && !latestAppReleaseHasIOSPackage
+                ? tr("发现新版本 v{0}，暂未提供 iOS 安装包", [release.version])
+                : tr("发现新版本 v{0}", [release.version]))
             : tr("当前已是最新版本 (v{0})", [appVersionName]),
       );
     } catch (e) {
@@ -3222,37 +3311,7 @@ class RouterStore extends ChangeNotifier {
           .transform(utf8.decoder)
           .join()
           .timeout(const Duration(seconds: 10));
-      final m = asMap(jsonDecode(body));
-      final tagName = (asStr(m['tag_name']) ?? '').trim();
-      final version = tagName.replaceFirst(RegExp(r'^[vV]'), '').trim();
-      if (version.isEmpty) return null;
-      final rawBody = asStr(m['body']) ?? '';
-      final notes = rawBody
-          .split('\n')
-          .map((l) => l.trim().replaceFirst(RegExp(r'^[-*•#]+\s*'), ''))
-          .where((l) => l.isNotEmpty)
-          .take(8)
-          .toList();
-      String? apkUrl;
-      for (final asset in asList(m['assets'])) {
-        if (asset is! Map) continue;
-        final am = asMap(asset);
-        final aName = (asStr(am['name']) ?? '').toLowerCase();
-        final aUrl = asStr(am['browser_download_url']) ?? '';
-        if (aName.endsWith('.apk') && aUrl.isNotEmpty) {
-          apkUrl = aUrl;
-          break;
-        }
-      }
-      return AppReleaseInfo(
-        version: version,
-        tagName: tagName,
-        name: asStr(m['name']) ?? tagName,
-        notes: notes,
-        htmlUrl: asStr(m['html_url']) ?? appReleasesUrl,
-        apkDownloadUrl: apkUrl,
-        publishedDate: (asStr(m['published_at']) ?? '').split('T').first,
-      );
+      return AppReleaseInfo.fromGithubJson(asMap(jsonDecode(body)));
     } finally {
       http.close(force: true);
     }

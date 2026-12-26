@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
@@ -14,6 +15,7 @@ import '../data/router_store.dart';
 import '../data/ssh_service.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
+
 import 'package:maofan_router/ui/language.dart';
 
 /// Pure Prism-UI interactive SSH terminal powered by `dartssh2` + `xterm/core`
@@ -48,15 +50,14 @@ class _SshTerminalPageState extends State<SshTerminalPage>
   bool _ctrlLatched = false;
   bool _altLatched = false;
   double _fontSize = 13.0;
-  int _cols = 80;
-  int _rows = 24;
+  int get _cols => _terminal.viewWidth;
+  int get _rows => _terminal.viewHeight;
   bool _connecting = false;
   int _connectGen = 0;
   bool _autoFollow = true;
-  int _bufferRevision = 0;
-  double _viewportScrollOffset = 0.0;
-  int _lastPaintedFirstRow = 0;
-  int _lastPaintedLastRow = 0;
+  final _bufferRevision = ValueNotifier(0);
+  final _glyphs = _TerminalGlyphs();
+  bool _followScheduled = false;
   TextEditingValue _lastEditingValue = const TextEditingValue(
     text: _sentinel,
     selection: TextSelection.collapsed(offset: _sentinel.length),
@@ -101,6 +102,8 @@ class _SshTerminalPageState extends State<SshTerminalPage>
     unawaited(_disconnect(silent: true));
     _focusNode.dispose();
     _scrollCtrl.dispose();
+    _bufferRevision.dispose();
+    _glyphs.dispose();
     super.dispose();
   }
 
@@ -108,30 +111,26 @@ class _SshTerminalPageState extends State<SshTerminalPage>
     if (!mounted || !_scrollCtrl.hasClients) return;
     final pos = _scrollCtrl.position;
     final distFromBottom = pos.maxScrollExtent - pos.pixels;
-    final nextFollow = distFromBottom <= 48.0;
-    if (nextFollow != _autoFollow) {
-      _autoFollow = nextFollow;
-    }
-    final cellH = _fontSize * 1.32;
-    final firstRow = math.max(0, ((pos.pixels - 6.0) / cellH).floor() - 2);
-    final lastRow = ((pos.pixels + pos.viewportDimension) / cellH).ceil() + 2;
-    if (firstRow != _lastPaintedFirstRow || lastRow != _lastPaintedLastRow) {
-      _viewportScrollOffset = pos.pixels;
-      setState(() {});
-    }
+    _autoFollow = distFromBottom <= 48.0;
   }
 
   void _onTerminalBufferChanged() {
     if (!mounted) return;
-    _bufferRevision++;
-    setState(() {});
-    if (_autoFollow) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _autoFollow && _scrollCtrl.hasClients) {
-          _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
-        }
-      });
-    }
+    _bufferRevision.value++;
+    _followAfterLayout();
+  }
+
+  void _followAfterLayout() {
+    if (!_autoFollow || _followScheduled) return;
+    _followScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _followScheduled = false;
+      if (!mounted || !_autoFollow || !_scrollCtrl.hasClients) return;
+      final pos = _scrollCtrl.position;
+      if (pos.pixels != pos.maxScrollExtent && !pos.isScrollingNotifier.value) {
+        _scrollCtrl.jumpTo(pos.maxScrollExtent);
+      }
+    });
   }
 
   Future<void> _disconnect({bool silent = false}) async {
@@ -167,7 +166,10 @@ class _SshTerminalPageState extends State<SshTerminalPage>
         _demoMode = true;
         _demoInputBuf.clear();
         _terminal.write(
-          tr("\r\n\u001b[36m已进入测试路由器模拟 SSH 终端 ({0}@{1})\u001b[0m\r\n\u001b[32mBusyBox v1.36.1 (ImmortalWrt 24.10.2 Demo · MaoFan)\u001b[0m\r\n输入 \u001b[33mhelp\u001b[0m 查看支持的模拟命令（如 uname -a, uptime, ip a, uci show, ps, logread）。\r\n\r\n", [profile.username, demo.hostname]),
+          tr(
+            "\r\n\u001b[36m已进入测试路由器模拟 SSH 终端 ({0}@{1})\u001b[0m\r\n\u001b[32mBusyBox v1.36.1 (ImmortalWrt 24.10.2 Demo · MaoFan)\u001b[0m\r\n输入 \u001b[33mhelp\u001b[0m 查看支持的模拟命令（如 uname -a, uptime, ip a, uci show, ps, logread）。\r\n\r\n",
+            [profile.username, demo.hostname],
+          ),
         );
         _writeDemoPrompt(demo);
         setState(() => _connState = _SshConnState.connected);
@@ -175,12 +177,18 @@ class _SshTerminalPageState extends State<SshTerminalPage>
       }
       _demoMode = false;
       _terminal.write(
-        tr("\r\n\u001b[36m正在连接 {0}@{1}:{2}...\u001b[0m\r\n", [profile.username, profile.sshHost, profile.sshPort]),
+        tr("\r\n\u001b[36m正在连接 {0}@{1}:{2}...\u001b[0m\r\n", [
+          profile.username,
+          profile.sshHost,
+          profile.sshPort,
+        ]),
       );
+      final requestedCols = _cols;
+      final requestedRows = _rows;
       final res = await widget.store.sshService.openShell(
         profile,
-        width: _cols,
-        height: _rows,
+        width: requestedCols,
+        height: requestedRows,
       );
       if (!mounted || gen != _connectGen) {
         res.session.close();
@@ -189,6 +197,10 @@ class _SshTerminalPageState extends State<SshTerminalPage>
       }
       _sshClient = res.client;
       _session = res.session;
+      // The keyboard or orientation may have changed during connection.
+      if (_cols != requestedCols || _rows != requestedRows || _rows < 8) {
+        res.session.resizeTerminal(_cols, _rows);
+      }
 
       final stdoutDecoder = const Utf8Decoder(allowMalformed: true)
           .startChunkedConversion(
@@ -467,6 +479,16 @@ class _SshTerminalPageState extends State<SshTerminalPage>
 
   @override
   Widget build(BuildContext context) {
+    if (ui.Theme.brightnessOf(context) == Brightness.dark) {
+      return _buildTerminal(context);
+    }
+    return ui.Theme(
+      data: ui.ThemeData(brightness: Brightness.dark),
+      child: Builder(builder: _buildTerminal),
+    );
+  }
+
+  Widget _buildTerminal(BuildContext context) {
     final cs = context.colorScheme;
     final profile = widget.store.terminalProfile;
 
@@ -561,242 +583,202 @@ class _SshTerminalPageState extends State<SshTerminalPage>
       ),
       body: Builder(
         builder: (bodyCtx) {
-          final topClear = MediaQuery.paddingOf(bodyCtx).top;
+          final topClear =
+              ui.FloatingBarScope.of(bodyCtx) ??
+              MediaQuery.paddingOf(bodyCtx).top;
           final bottomSafe = MediaQuery.paddingOf(bodyCtx).bottom;
           return Column(
             children: [
               SizedBox(height: topClear),
-          if (_errorMsg != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-              child: Row(
-                spacing: 8,
-                children: [
-                  Expanded(
-                    child: Text(
-                      _errorMsg!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: cs.destructive,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                  ui.TonalChip(
-                    label: tr("重连"),
-                    color: cs.primaryContainer,
-                    foregroundColor: cs.onPrimaryContainer,
-                    onPressed: _connect,
-                  ),
-                ],
-              ),
-            ),
-          Expanded(
-            child: Focus(
-              focusNode: _focusNode,
-              onKeyEvent: (_, event) {
-                if (event is KeyDownEvent || event is KeyRepeatEvent) {
-                  final key = event.logicalKey;
-                  if (key == LogicalKeyboardKey.enter) {
-                    _terminal.keyInput(TerminalKey.enter);
-                    return KeyEventResult.handled;
-                  }
-                  if (key == LogicalKeyboardKey.backspace) {
-                    _terminal.keyInput(TerminalKey.backspace);
-                    return KeyEventResult.handled;
-                  }
-                  if (key == LogicalKeyboardKey.tab) {
-                    _terminal.keyInput(TerminalKey.tab);
-                    return KeyEventResult.handled;
-                  }
-                  if (key == LogicalKeyboardKey.escape) {
-                    _terminal.keyInput(TerminalKey.escape);
-                    return KeyEventResult.handled;
-                  }
-                  if (key == LogicalKeyboardKey.arrowUp) {
-                    _terminal.keyInput(TerminalKey.arrowUp);
-                    return KeyEventResult.handled;
-                  }
-                  if (key == LogicalKeyboardKey.arrowDown) {
-                    _terminal.keyInput(TerminalKey.arrowDown);
-                    return KeyEventResult.handled;
-                  }
-                  if (key == LogicalKeyboardKey.arrowLeft) {
-                    _terminal.keyInput(TerminalKey.arrowLeft);
-                    return KeyEventResult.handled;
-                  }
-                  if (key == LogicalKeyboardKey.arrowRight) {
-                    _terminal.keyInput(TerminalKey.arrowRight);
-                    return KeyEventResult.handled;
-                  }
-                  final ch = event.character;
-                  if (ch != null && ch.isNotEmpty) {
-                    _sendTypedText(ch);
-                    return KeyEventResult.handled;
-                  }
-                }
-                return KeyEventResult.ignored;
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _openTextInput,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    const charWFactor = 0.605;
-                    const lineHFactor = 1.32;
-                    final cellW = _fontSize * charWFactor;
-                    final cellH = _fontSize * lineHFactor;
-                    final nextCols = math.max(
-                      24,
-                      ((constraints.maxWidth - 16) / cellW).floor(),
-                    );
-                    final nextRows = math.max(
-                      10,
-                      ((constraints.maxHeight - 12) / cellH).floor(),
-                    );
-                    if (nextCols != _cols || nextRows != _rows) {
-                      _cols = nextCols;
-                      _rows = nextRows;
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) {
-                          _terminal.resize(
-                            nextCols,
-                            nextRows,
-                            constraints.maxWidth.round(),
-                            constraints.maxHeight.round(),
-                          );
-                        }
-                      });
-                    }
-                    final bufferHeight = _terminal.buffer.height;
-                    final contentH = math.max(
-                      constraints.maxHeight,
-                      bufferHeight * cellH + 12,
-                    );
-                    final scrollPixels = _scrollCtrl.hasClients
-                        ? _scrollCtrl.offset
-                        : _viewportScrollOffset;
-                    final firstRow = math.max(
-                      0,
-                      ((scrollPixels - 6.0) / cellH).floor() - 2,
-                    );
-                    final lastRow = math.min(
-                      bufferHeight,
-                      ((scrollPixels + constraints.maxHeight) / cellH).ceil() +
-                          2,
-                    );
-                    _lastPaintedFirstRow = firstRow;
-                    _lastPaintedLastRow = lastRow;
-                    return SingleChildScrollView(
-                      controller: _scrollCtrl,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      child: SizedBox(
-                        width: constraints.maxWidth - 16,
-                        height: contentH,
-                        child: RepaintBoundary(
-                          child: CustomPaint(
-                            painter: _PrismTerminalPainter(
-                              terminal: _terminal,
-                              fontSize: _fontSize,
-                              cellWidth: cellW,
-                              cellHeight: cellH,
-                              palette: _ansi16,
-                              revision: _bufferRevision,
-                              firstRow: firstRow,
-                              lastRow: lastRow,
-                              cursorX: _terminal.buffer.cursorX,
-                              cursorY: _terminal.buffer.absoluteCursorY,
-                            ),
-                          ),
+              if (_errorMsg != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _errorMsg!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: cs.destructive, fontSize: 12),
                         ),
                       ),
-                    );
+                      ui.TonalChip(
+                        label: tr("重连"),
+                        color: cs.primaryContainer,
+                        foregroundColor: cs.onPrimaryContainer,
+                        onPressed: _connect,
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: Focus(
+                  focusNode: _focusNode,
+                  onKeyEvent: (_, event) {
+                    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+                      final key = event.logicalKey;
+                      if (key == LogicalKeyboardKey.enter) {
+                        _terminal.keyInput(TerminalKey.enter);
+                        return KeyEventResult.handled;
+                      }
+                      if (key == LogicalKeyboardKey.backspace) {
+                        _terminal.keyInput(TerminalKey.backspace);
+                        return KeyEventResult.handled;
+                      }
+                      if (key == LogicalKeyboardKey.tab) {
+                        _terminal.keyInput(TerminalKey.tab);
+                        return KeyEventResult.handled;
+                      }
+                      if (key == LogicalKeyboardKey.escape) {
+                        _terminal.keyInput(TerminalKey.escape);
+                        return KeyEventResult.handled;
+                      }
+                      if (key == LogicalKeyboardKey.arrowUp) {
+                        _terminal.keyInput(TerminalKey.arrowUp);
+                        return KeyEventResult.handled;
+                      }
+                      if (key == LogicalKeyboardKey.arrowDown) {
+                        _terminal.keyInput(TerminalKey.arrowDown);
+                        return KeyEventResult.handled;
+                      }
+                      if (key == LogicalKeyboardKey.arrowLeft) {
+                        _terminal.keyInput(TerminalKey.arrowLeft);
+                        return KeyEventResult.handled;
+                      }
+                      if (key == LogicalKeyboardKey.arrowRight) {
+                        _terminal.keyInput(TerminalKey.arrowRight);
+                        return KeyEventResult.handled;
+                      }
+                      final ch = event.character;
+                      if (ch != null && ch.isNotEmpty) {
+                        _sendTypedText(ch);
+                        return KeyEventResult.handled;
+                      }
+                    }
+                    return KeyEventResult.ignored;
                   },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _openTextInput,
+                    child: LayoutBuilder(builder: _buildViewport),
+                  ),
                 ),
               ),
-            ),
-          ),
 
-          // Shortcut Keybar pinned cleanly above IME keyboard (PrismScaffold
-          // already shifts body up by viewInsets.bottom, so only safe-area pad).
-          Container(
-            color: const Color(0xFF171A22),
-            padding: EdgeInsets.fromLTRB(
-              8,
-              6,
-              8,
-              bottomSafe + 6,
-            ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                spacing: 6,
-                children: [
-                  _TermKeyChip(
-                    label: 'ESC',
-                    onTap: () => _terminal.keyInput(TerminalKey.escape),
+              // Shortcut Keybar pinned cleanly above IME keyboard (PrismScaffold
+              // already shifts body up by viewInsets.bottom, so only safe-area pad).
+              Container(
+                color: const Color(0xFF171A22),
+                padding: EdgeInsets.fromLTRB(8, 6, 8, bottomSafe + 6),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    spacing: 6,
+                    children: [
+                      _TermKeyChip(
+                        label: 'ESC',
+                        onTap: () => _terminal.keyInput(TerminalKey.escape),
+                      ),
+                      _TermKeyChip(
+                        label: 'TAB',
+                        onTap: () => _terminal.keyInput(TerminalKey.tab),
+                      ),
+                      _TermKeyChip(
+                        label: 'CTRL',
+                        active: _ctrlLatched,
+                        onTap: () =>
+                            setState(() => _ctrlLatched = !_ctrlLatched),
+                      ),
+                      _TermKeyChip(
+                        label: 'ALT',
+                        active: _altLatched,
+                        onTap: () => setState(() => _altLatched = !_altLatched),
+                      ),
+                      _TermKeyChip(
+                        label: 'Ctrl+C',
+                        onTap: () => _terminal.charInput(0x63, ctrl: true),
+                      ),
+                      _TermKeyChip(
+                        label: '↑',
+                        onTap: () => _terminal.keyInput(TerminalKey.arrowUp),
+                      ),
+                      _TermKeyChip(
+                        label: '↓',
+                        onTap: () => _terminal.keyInput(TerminalKey.arrowDown),
+                      ),
+                      _TermKeyChip(
+                        label: '←',
+                        onTap: () => _terminal.keyInput(TerminalKey.arrowLeft),
+                      ),
+                      _TermKeyChip(
+                        label: '→',
+                        onTap: () => _terminal.keyInput(TerminalKey.arrowRight),
+                      ),
+                      _TermKeyChip(label: tr("键盘"), onTap: _openTextInput),
+                      _TermKeyChip(
+                        label: 'A-',
+                        onTap: () => setState(
+                          () => _fontSize = (_fontSize - 1).clamp(9.0, 20.0),
+                        ),
+                      ),
+                      _TermKeyChip(
+                        label: 'A+',
+                        onTap: () => setState(
+                          () => _fontSize = (_fontSize + 1).clamp(9.0, 20.0),
+                        ),
+                      ),
+                    ],
                   ),
-                  _TermKeyChip(
-                    label: 'TAB',
-                    onTap: () => _terminal.keyInput(TerminalKey.tab),
-                  ),
-                  _TermKeyChip(
-                    label: 'CTRL',
-                    active: _ctrlLatched,
-                    onTap: () => setState(() => _ctrlLatched = !_ctrlLatched),
-                  ),
-                  _TermKeyChip(
-                    label: 'ALT',
-                    active: _altLatched,
-                    onTap: () => setState(() => _altLatched = !_altLatched),
-                  ),
-                  _TermKeyChip(
-                    label: 'Ctrl+C',
-                    onTap: () => _terminal.charInput(0x63, ctrl: true),
-                  ),
-                  _TermKeyChip(
-                    label: '↑',
-                    onTap: () => _terminal.keyInput(TerminalKey.arrowUp),
-                  ),
-                  _TermKeyChip(
-                    label: '↓',
-                    onTap: () => _terminal.keyInput(TerminalKey.arrowDown),
-                  ),
-                  _TermKeyChip(
-                    label: '←',
-                    onTap: () => _terminal.keyInput(TerminalKey.arrowLeft),
-                  ),
-                  _TermKeyChip(
-                    label: '→',
-                    onTap: () => _terminal.keyInput(TerminalKey.arrowRight),
-                  ),
-                  _TermKeyChip(
-                    label: tr("键盘"),
-                    onTap: _openTextInput,
-                  ),
-                  _TermKeyChip(
-                    label: 'A-',
-                    onTap: () => setState(
-                      () => _fontSize = (_fontSize - 1).clamp(9.0, 20.0),
-                    ),
-                  ),
-                  _TermKeyChip(
-                    label: 'A+',
-                    onTap: () => setState(
-                      () => _fontSize = (_fontSize + 1).clamp(9.0, 20.0),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildViewport(BuildContext context, BoxConstraints constraints) {
+    const padding = EdgeInsets.symmetric(horizontal: 8, vertical: 6);
+    final cellW = _glyphs
+        .layout(0x4D, _fontSize, const Color(0xFFFFFFFF), 0)
+        .width;
+    final cellH = _fontSize * 1.32;
+    final width = constraints.maxWidth - padding.horizontal;
+    final height = constraints.maxHeight - padding.vertical;
+    if (width < cellW || height < cellH) return const SizedBox.shrink();
+    final cols = (width / cellW).floor();
+    final rows = (height / cellH).floor();
+    if (cols != _cols || rows != _rows) {
+      // xterm.resize mutates the buffer without notifying its listeners.
+      // Resize before reading the line count and cursor for this frame.
+      _terminal.resize(cols, rows, width.round(), height.round());
+      _followAfterLayout();
+    }
+    return ValueListenableBuilder(
+      valueListenable: _bufferRevision,
+      builder: (context, revision, _) => ListView.builder(
+        controller: _scrollCtrl,
+        padding: padding,
+        itemExtent: cellH,
+        itemCount: _terminal.buffer.height,
+        itemBuilder: (_, row) => CustomPaint(
+          painter: _PrismTerminalPainter(
+            terminal: _terminal,
+            glyphs: _glyphs,
+            fontSize: _fontSize,
+            cellWidth: cellW,
+            cellHeight: cellH,
+            palette: _ansi16,
+            revision: revision,
+            row: row,
+            gridSize: (cols, rows),
+            cursorX: _terminal.buffer.cursorX,
+            cursorY: _terminal.buffer.absoluteCursorY,
+          ),
+        ),
       ),
     );
   }
@@ -863,28 +845,71 @@ class _TerminalWriteSink implements StringSink {
   }
 }
 
+class _TerminalGlyphs {
+  final _cache = <(int, double, Color, int), TextPainter>{};
+
+  TextPainter layout(int code, double size, Color fg, int flags) {
+    final key = (code, size, fg, flags);
+    final cached = _cache[key];
+    if (cached != null) return cached;
+    if (_cache.length >= 512) _cache.remove(_cache.keys.first)?.dispose();
+    return _cache[key] = TextPainter(
+      text: TextSpan(
+        text: String.fromCharCode(code),
+        style: TextStyle(
+          color: fg,
+          fontSize: size,
+          height: 1,
+          fontFamily: defaultTargetPlatform == TargetPlatform.iOS
+              ? 'Menlo'
+              : 'monospace',
+          fontWeight: (flags & CellAttr.bold) != 0
+              ? FontWeight.w700
+              : FontWeight.w400,
+          fontStyle: (flags & CellAttr.italic) != 0
+              ? FontStyle.italic
+              : FontStyle.normal,
+          decoration: (flags & CellAttr.underline) != 0
+              ? TextDecoration.underline
+              : null,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  }
+
+  void dispose() {
+    for (final glyph in _cache.values) {
+      glyph.dispose();
+    }
+    _cache.clear();
+  }
+}
+
 class _PrismTerminalPainter extends CustomPainter {
   _PrismTerminalPainter({
     required this.terminal,
+    required this.glyphs,
     required this.fontSize,
     required this.cellWidth,
     required this.cellHeight,
     required this.palette,
     required this.revision,
-    required this.firstRow,
-    required this.lastRow,
+    required this.row,
+    required this.gridSize,
     required this.cursorX,
     required this.cursorY,
   });
 
   final Terminal terminal;
+  final _TerminalGlyphs glyphs;
   final double fontSize;
   final double cellWidth;
   final double cellHeight;
   final List<Color> palette;
   final int revision;
-  final int firstRow;
-  final int lastRow;
+  final int row;
+  final (int, int) gridSize;
   final int cursorX;
   final int cursorY;
 
@@ -918,96 +943,76 @@ class _PrismTerminalPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final buf = terminal.buffer;
-    final totalLines = buf.height;
+    if (row >= buf.height) return;
     final cols = terminal.viewWidth;
     final cell = CellData.empty();
     final bgPaint = Paint();
     final cursorPaint = Paint()..color = const Color(0xCC61AFEF);
-    final cursorRowAbs = buf.absoluteCursorY;
-    final cursorCol = buf.cursorX;
+    final line = buf.lines[row];
+    const y = 0.0;
+    final limit = math.min(cols, line.length);
 
-    final startRow = firstRow.clamp(0, totalLines);
-    final endRow = lastRow.clamp(startRow, totalLines);
+    for (var col = 0; col < limit; col++) {
+      line.getCellData(col, cell);
+      final width = cell.content >> CellContent.widthShift;
+      // Cleared cells also have width zero. Only skip CJK continuations.
+      if (width == 0 && col > 0 && line.getWidth(col - 1) == 2) continue;
 
-    for (var row = startRow; row < endRow; row++) {
-      final line = buf.lines[row];
-      final y = row * cellHeight;
-      final limit = math.min(cols, line.length);
-
-      for (var col = 0; col < limit; col++) {
-        line.getCellData(col, cell);
-        final width = cell.content >> CellContent.widthShift;
-        if (width == 0) continue; // second cell of double-width CJK char
-
-        final flags = cell.flags;
-        final inverse = (flags & CellAttr.inverse) != 0;
-        var fg = _decodeColor(cell.foreground, _defaultFg);
-        var bg = _decodeColor(cell.background, _defaultBg);
-        if (inverse) {
-          final tmp = fg;
-          fg = bg;
-          bg = tmp;
-        }
-        if ((flags & CellAttr.faint) != 0) {
-          fg = fg.withValues(alpha: 0.55);
-        }
-
-        final cellSpan = math.max(1, width);
-        final x = col * cellWidth;
-        final isCursor = row == cursorRowAbs && col == cursorCol;
-
-        if (bg != _defaultBg && !isCursor) {
-          bgPaint.color = bg;
-          canvas.drawRect(
-            Rect.fromLTWH(x, y, cellWidth * cellSpan, cellHeight),
-            bgPaint,
-          );
-        }
-
-        if (isCursor && terminal.cursorVisibleMode) {
-          canvas.drawRect(
-            Rect.fromLTWH(x, y, cellWidth * cellSpan, cellHeight),
-            cursorPaint,
-          );
-          fg = const Color(0xFF0E1015);
-        }
-
-        final codePoint = cell.content & CellContent.codepointMask;
-        if (codePoint <= 0 || codePoint == 32 || (flags & CellAttr.invisible) != 0) {
-          continue;
-        }
-
-        final tp = TextPainter(
-          text: TextSpan(
-            text: String.fromCharCode(codePoint),
-            style: TextStyle(
-              color: fg,
-              fontSize: fontSize,
-              height: 1.0,
-              fontFamily: 'monospace',
-              fontWeight: (flags & CellAttr.bold) != 0
-                  ? FontWeight.w700
-                  : FontWeight.w400,
-              fontStyle: (flags & CellAttr.italic) != 0
-                  ? FontStyle.italic
-                  : FontStyle.normal,
-              decoration: (flags & CellAttr.underline) != 0
-                  ? TextDecoration.underline
-                  : null,
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        tp.paint(canvas, Offset(x, y + (cellHeight - tp.height) * 0.5));
+      final flags = cell.flags;
+      final inverse = (flags & CellAttr.inverse) != 0;
+      var fg = _decodeColor(cell.foreground, _defaultFg);
+      var bg = _decodeColor(cell.background, _defaultBg);
+      if (inverse) {
+        final tmp = fg;
+        fg = bg;
+        bg = tmp;
       }
+      if ((flags & CellAttr.faint) != 0) {
+        fg = fg.withValues(alpha: 0.55);
+      }
+
+      final cellSpan = math.max(1, width);
+      final x = col * cellWidth;
+      final isCursor =
+          terminal.cursorVisibleMode &&
+          row == cursorY &&
+          cursorX >= col &&
+          cursorX < col + cellSpan;
+
+      if (bg != _defaultBg && !isCursor) {
+        bgPaint.color = bg;
+        canvas.drawRect(
+          Rect.fromLTWH(x, y, cellWidth * cellSpan, cellHeight),
+          bgPaint,
+        );
+      }
+
+      if (isCursor) {
+        canvas.drawRect(
+          Rect.fromLTWH(x, y, cellWidth * cellSpan, cellHeight),
+          cursorPaint,
+        );
+        fg = const Color(0xFF0E1015);
+      }
+
+      final codePoint = cell.content & CellContent.codepointMask;
+      if (codePoint <= 0 ||
+          codePoint == 32 ||
+          (flags & CellAttr.invisible) != 0) {
+        continue;
+      }
+
+      final tp = glyphs.layout(codePoint, fontSize, fg, flags);
+      final dx = (cellWidth * cellSpan - tp.width) * 0.5;
+      tp.paint(canvas, Offset(x + dx, (cellHeight - tp.height) * 0.5));
     }
   }
 
   @override
   bool shouldRepaint(covariant _PrismTerminalPainter old) =>
       revision != old.revision ||
-      firstRow != old.firstRow ||
-      lastRow != old.lastRow ||
+      row != old.row ||
+      gridSize != old.gridSize ||
       fontSize != old.fontSize ||
       cellWidth != old.cellWidth ||
       cellHeight != old.cellHeight ||

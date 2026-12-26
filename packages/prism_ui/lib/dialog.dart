@@ -381,6 +381,9 @@ class _AlertFrame extends StatelessWidget {
 }
 
 class AlertDialog extends StatelessWidget {
+  /// Horizontal text inset for platform editors inside a filled alert field.
+  static const fieldTextInset = _textInset - _actionInset;
+
   final String title;
   final Widget? trailing;
   final Widget? child;

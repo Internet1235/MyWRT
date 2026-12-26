@@ -1,7 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
 
 import '../data/models.dart';
@@ -9,6 +12,7 @@ import '../data/router_store.dart';
 import 'app_icons.dart';
 import 'dashboard_chrome.dart';
 import 'qr_code.dart';
+
 import 'package:maofan_router/ui/language.dart';
 
 /// Opens a FlClash-styled bottom sheet showing a scannable Wi-Fi quick-connect
@@ -17,6 +21,7 @@ Future<void> showWifiQrSheet(BuildContext context, RouterStore store) {
   dismissKeyboardFocus();
   return ui.showSnapSheet<void>(
     context,
+    nativePresentation: true,
     builder: (_, _) => _WifiQrSheet(store: store),
   );
 }
@@ -60,13 +65,25 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
   @override
   void initState() {
     super.initState();
-    if (widget.store.wifiConfigs.isEmpty) {
-      _initialFetching = true;
-      unawaited(
-        widget.store.refreshNetwork(showIndicator: true).whenComplete(() {
-          if (mounted) setState(() => _initialFetching = false);
-        }),
-      );
+    if (widget.store.wifiConfigs.isNotEmpty) return;
+    _initialFetching = true;
+
+    Future<void> load() async {
+      if (!mounted) return;
+      try {
+        if (widget.store.wifiConfigs.isEmpty) {
+          await widget.store.refreshNetwork(showIndicator: true);
+        }
+      } finally {
+        if (mounted) setState(() => _initialFetching = false);
+      }
+    }
+
+    if (IOSControl.enabled) {
+      // The native route mounts while dashboard listeners are still active.
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(load()));
+    } else {
+      unawaited(load());
     }
   }
 
@@ -137,7 +154,9 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
 
   static String _encryptionLabel(String raw) {
     final lower = raw.trim().toLowerCase();
-    if (lower.isEmpty || lower == 'none' || lower == 'open') return tr("开放（无密码）");
+    if (lower.isEmpty || lower == 'none' || lower == 'open') {
+      return tr("开放（无密码）");
+    }
     if (lower.contains('sae-mixed')) return tr("WPA2/WPA3 混合");
     if (lower.contains('sae')) return 'WPA3-SAE';
     if (lower.contains('psk-mixed')) return tr("WPA/WPA2 混合");
@@ -145,6 +164,68 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
     if (lower.contains('psk')) return 'WPA-PSK';
     if (lower.contains('wep')) return 'WEP';
     return raw.toUpperCase();
+  }
+
+  bool _sharing = false;
+
+  Widget _code(_WifiQrEntry entry) {
+    final code = QrCodeView(
+      data: WifiQrFormatter.buildPayload(
+        ssid: entry.ssid,
+        password: entry.password,
+        encryption: entry.encryption,
+        hidden: entry.hidden,
+      ),
+      size: 214,
+    );
+    if (defaultTargetPlatform != TargetPlatform.iOS || !entry.hasCredentials) {
+      return code;
+    }
+    return Builder(
+      builder: (anchor) => Semantics(
+        label: tr("分享 Wi-Fi 二维码"),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onLongPress: () => _share(anchor, entry, code),
+          child: code,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _share(
+    BuildContext anchor,
+    _WifiQrEntry entry,
+    QrCodeView code,
+  ) async {
+    if (_sharing) return;
+    _sharing = true;
+    try {
+      final confirmed = await showConfirmDialog(
+        context,
+        title: tr("分享 Wi-Fi 二维码"),
+        message: tr("二维码包含 {0} 的连接信息，收到的人可扫码加入网络。请仅分享给信任的人。", [entry.ssid]),
+        confirmLabel: tr("打开分享面板"),
+      );
+      if (!confirmed || !anchor.mounted) return;
+      final png = await code.toPng();
+      if (!anchor.mounted || ModalRoute.of(anchor)?.isCurrent != true) return;
+      final box = anchor.findRenderObject() as RenderBox;
+      final origin = box.localToGlobal(Offset.zero);
+      await const MethodChannel('maofan_router/prefs')
+          .invokeMethod<bool>('shareWifiCode', {
+            'png': png,
+            'title': tr('Wi-Fi 二维码'),
+            'anchor': [origin.dx, origin.dy, box.size.width, box.size.height],
+            'dark': anchor.colorScheme.brightness == Brightness.dark,
+          });
+    } on Exception {
+      if (mounted) {
+        showToast(context, tr("无法分享二维码"), level: ui.BannerLevel.error);
+      }
+    } finally {
+      _sharing = false;
+    }
   }
 
   @override
@@ -281,7 +362,9 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                                       .of(context)
                                       .copyWith(
                                         color: selected
-                                            ? cs.onPrimary.withValues(alpha: 0.8)
+                                            ? cs.onPrimary.withValues(
+                                                alpha: 0.8,
+                                              )
                                             : cs.onSurfaceVariant,
                                       ),
                                 ),
@@ -349,15 +432,7 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                         padding: const EdgeInsets.all(10),
                         child: ClipRSuperellipse(
                           borderRadius: ui.AppRadius.all(14),
-                          child: QrCodeView(
-                            data: WifiQrFormatter.buildPayload(
-                              ssid: active.ssid,
-                              password: active.password,
-                              encryption: active.encryption,
-                              hidden: active.hidden,
-                            ),
-                            size: 214,
-                          ),
+                          child: _code(active),
                         ),
                       ),
                     ),
@@ -387,7 +462,8 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                       size: 15,
                       color: cs.onSurfaceVariant,
                     ),
-                    onTap: () => copyWithToast(context, tr("Wi-Fi 名称"), active.ssid),
+                    onTap: () =>
+                        copyWithToast(context, tr("Wi-Fi 名称"), active.ssid),
                   ),
                   const ui.Divider(height: 1),
                   KeyValueRow(
@@ -398,7 +474,9 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                   if (active.password.isEmpty)
                     KeyValueRow(
                       label: tr("连接密码"),
-                      value: active.hasCredentials ? tr("无密码（开放网络）") : tr("未读取到密码"),
+                      value: active.hasCredentials
+                          ? tr("无密码（开放网络）")
+                          : tr("未读取到密码"),
                     )
                   else
                     Padding(

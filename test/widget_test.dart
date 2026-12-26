@@ -2160,7 +2160,10 @@ void main() {
         await tester.scrollUntilVisible(
           find.text('重启内核'),
           240,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: find.descendant(
+            of: find.byType(DashboardView),
+            matching: find.byType(Scrollable),
+          ).first,
         );
         expect(find.text('OpenClash'), findsOneWidget);
         expect(find.text('SG'), findsOneWidget);
@@ -4141,7 +4144,11 @@ void main() {
         expect(store.dashboardEditing, isFalse);
 
         // Scroll back up so "网络流量" card is visible, then long-press to enter edit mode
-        await tester.ensureVisible(find.text('网络流量'));
+        await tester.scrollUntilVisible(
+          find.text('网络流量'),
+          -300,
+          scrollable: homeScrollable,
+        );
         await tester.pump(const Duration(milliseconds: 120));
         await tester.longPress(find.text('网络流量'));
         await tester.pump(const Duration(milliseconds: 220));

@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/view_scope.dart';
 
@@ -110,7 +111,9 @@ const listLeadingSlotWidth = 24.0;
 /// hangs a leading glyph this far out of its inset so its ink starts on it,
 /// and sets the title one gap past the ink's right edge.
 const listLeadingGlyphInkInset = 2.25;
-const pageToolbarHeight = 72.0;
+// SafeArea supplies the status bar inset separately.
+double get pageToolbarHeight =>
+    defaultTargetPlatform == TargetPlatform.iOS ? 44.0 : 72.0;
 const sheetToolbarHeight = 48.0;
 const sheetAppBarHeight = 68.0;
 

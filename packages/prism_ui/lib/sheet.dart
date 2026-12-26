@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/l10n.dart';
 import 'package:prism_ui/color.dart';
@@ -11,9 +12,12 @@ import 'package:prism_ui/inherited.dart';
 import 'package:prism_ui/navigator.dart';
 import 'package:prism_ui/paged_sheet.dart';
 import 'package:prism_ui/shape.dart';
+import 'package:prism_ui/surface.dart';
+import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/view_scope.dart';
 
 import 'form_sheet.dart';
+import 'ios_control.dart';
 import 'sheet_navigator.dart';
 import 'side_sheet.dart';
 import 'snap_sheet.dart';
@@ -60,8 +64,25 @@ const sheetFloatInset = 8.0;
 
 /// A foot rounder than a square display's corners would show beside it;
 /// where the platform reports no corners, a floating foot matches the top.
-BorderRadius floatingSheetRadius(BorderRadius? display, double float) {
+BorderRadius floatingSheetRadius(
+  BorderRadius? display,
+  double float, {
+  double scale = 1,
+}) {
   final corners = display ?? BorderRadius.zero;
+  if (defaultTargetPlatform == TargetPlatform.iOS && float > 0) {
+    // The clip is drawn before the sheet is scaled. Keep its visible lower
+    // corners concentric with the display at the same inset as the edges.
+    Radius lower(Radius corner) => Radius.circular(
+      math.max(_sheetCorner, corner.x - sheetFloatInset * float) / scale,
+    );
+    return BorderRadius.only(
+      topLeft: Radius.circular(_sheetCorner / scale),
+      topRight: Radius.circular(_sheetCorner / scale),
+      bottomLeft: lower(corners.bottomLeft),
+      bottomRight: lower(corners.bottomRight),
+    );
+  }
   Radius top(Radius corner) => Radius.circular(
     corner.x > 0 ? math.min(corner.x, _sheetCorner) : AppCorner.xxl,
   );
@@ -101,8 +122,13 @@ Future<T?> showSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   SheetProps props = const SheetProps(),
-}) {
+  bool nativePresentation = false,
+}) async {
   if (context.isMobileView) {
+    if (nativePresentation) {
+      final native = await _showNativeSheet<T>(context, builder, props.detents);
+      if (native.presented || !context.mounted) return native.result;
+    }
     return _showBottomSheet<T>(context, builder: builder, props: props);
   }
   return _showSideSheet<T>(
@@ -111,6 +137,204 @@ Future<T?> showSheet<T>({
     maxWidth: props.sideMaxWidth,
     builder: builder,
   );
+}
+
+const _systemSheetChannel = MethodChannel('maofan_router/prefs');
+const _nativeSheetViewportChannel = MethodChannel(
+  'mywrt/native-sheet-viewport',
+);
+
+/// A native sheet clips the same full-window Flutter drawable. Give the sheet
+/// widgets the real visible constraints without asking the engine to resize
+/// its backing surface on every detent animation frame.
+class _NativeSheetViewport extends StatelessWidget {
+  const _NativeSheetViewport({
+    required this.viewport,
+    required this.background,
+    required this.child,
+  });
+
+  final ValueListenable<({Size size, EdgeInsets safe})?> viewport;
+  final Color background;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return ValueListenableBuilder(
+      valueListenable: viewport,
+      child: child,
+      builder: (context, geometry, child) {
+        final size = geometry?.size ?? media.size;
+        final safe = geometry?.safe ?? media.viewPadding.copyWith(top: 0);
+        final clippedHeight = math.max(0.0, media.size.height - size.height);
+        final keyboard = math.max(0.0, media.viewInsets.bottom - clippedHeight);
+        final insets = media.viewInsets.copyWith(top: 0, bottom: keyboard);
+        final padding = safe.copyWith(
+          bottom: math.max(0.0, safe.bottom - keyboard),
+        );
+        return ColoredBox(
+          color: background,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: size.width,
+              height: size.height,
+              child: MediaQuery(
+                data: media.copyWith(
+                  size: size,
+                  viewPadding: safe,
+                  padding: padding,
+                  viewInsets: insets,
+                ),
+                child: child!,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+Future<({bool presented, T? result})> _showNativeSheet<T>(
+  BuildContext context,
+  WidgetBuilder builder,
+  List<double> detents,
+) async {
+  const unavailable = (presented: false, result: null);
+  if (!IOSControl.enabled || SheetProvider.of(context) != null) {
+    return unavailable;
+  }
+
+  try {
+    final prepared = await _systemSheetChannel.invokeMethod<bool>(
+      'prepareNativeSheet',
+    );
+    if (prepared != true) return unavailable;
+  } on MissingPluginException {
+    return unavailable;
+  }
+  if (!context.mounted) {
+    await _systemSheetChannel.invokeMethod<void>('revealNativeSheetSource');
+    return unavailable;
+  }
+
+  final navigator = sheetNavigatorOf(context);
+  final dark = context.colorScheme.brightness == Brightness.dark;
+  final overhang = ValueNotifier(0.0);
+  final viewport = ValueNotifier<({Size size, EdgeInsets safe})?>(null);
+  _nativeSheetViewportChannel.setMethodCallHandler((call) async {
+    if (call.method == 'viewport' && call.arguments is Map) {
+      final data = call.arguments as Map;
+      double number(String key) => (data[key] as num?)?.toDouble() ?? 0;
+      final size = Size(number('width'), number('height'));
+      if (!size.isEmpty) {
+        viewport.value = (
+          size: size,
+          safe: EdgeInsets.fromLTRB(
+            number('left'),
+            0,
+            number('right'),
+            number('bottom'),
+          ),
+        );
+      }
+    }
+    return null;
+  });
+  final route = _NativeSheetRoute<T>(
+    builder: (context) => ElevatedSurfaceTheme(
+      child: Builder(
+        builder: (context) {
+          final color = SurfaceLevel.page.colorOf(context.colorScheme);
+          return _NativeSheetViewport(
+            viewport: viewport,
+            background: color,
+            child: Theme(
+              data: Theme.of(context).copyWith(scaffoldBackgroundColor: color),
+              child: Surface(
+                color: color,
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  child: SheetProvider(
+                    type: SheetType.bottomSheet,
+                    nativePresentation: true,
+                    child: SheetOverhangScope(
+                      overhang: overhang,
+                      child: Builder(builder: builder),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+  final closed = navigator.push(route);
+  bool? presented;
+  try {
+    // Leave the original page's snapshot onscreen while Flutter lays out the
+    // original sheet content, then move the same Flutter controller into UIKit.
+    await WidgetsBinding.instance.endOfFrame;
+    await WidgetsBinding.instance.endOfFrame;
+    if (route.isActive) {
+      presented = await _systemSheetChannel.invokeMethod<bool>(
+        'presentNativeSheet',
+        {'detents': detents, 'dark': dark},
+      );
+    }
+  } finally {
+    if (navigator.mounted && route.isActive) {
+      route.nativeDismissed = true;
+      // An interactive UIKit dismissal closes the sheet alone. Do not pop
+      // an unrelated route that a sheet action has pushed in its place.
+      if (route.isCurrent) {
+        navigator.pop<T>();
+      } else {
+        navigator.removeRoute(route);
+      }
+    }
+    await WidgetsBinding.instance.endOfFrame;
+    await WidgetsBinding.instance.endOfFrame;
+    await _systemSheetChannel.invokeMethod<void>('revealNativeSheetSource');
+    _nativeSheetViewportChannel.setMethodCallHandler(null);
+    viewport.dispose();
+    overhang.dispose();
+  }
+  return (presented: presented == true, result: await closed);
+}
+
+class _NativeSheetRoute<T> extends PageRouteBuilder<T> {
+  _NativeSheetRoute({required WidgetBuilder builder})
+    : super(
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+        pageBuilder: (context, _, _) => builder(context),
+        allowSnapshotting: false,
+      );
+
+  bool nativeDismissed = false;
+  bool _dismissRequested = false;
+  T? _result;
+
+  @override
+  bool didPop(T? result) {
+    if (nativeDismissed) {
+      return super.didPop(_dismissRequested ? _result : result);
+    }
+    if (!_dismissRequested) {
+      _dismissRequested = true;
+      _result = result;
+      // Keep the live sheet page until UIKit has actually slid it away; popping
+      // here used to reveal the underlying Flutter home inside a moving sheet.
+      unawaited(_systemSheetChannel.invokeMethod<void>('dismissNativeSheet'));
+    }
+    return false;
+  }
 }
 
 /// Opens a form: a bottom sheet in the mobile layout, and elsewhere a card
@@ -241,7 +465,16 @@ Future<T?> showNestedExtend<T>(
 Future<T?> showSnapSheet<T>(
   BuildContext context, {
   required SnapSheetBuilder builder,
-}) {
+  bool nativePresentation = false,
+}) async {
+  if (nativePresentation && context.isMobileView) {
+    final native = await _showNativeSheet<T>(
+      context,
+      (context) => builder(context, null),
+      snapSheetDetents,
+    );
+    if (native.presented || !context.mounted) return native.result;
+  }
   final completer = Completer<T?>();
 
   void open({required bool isMobile}) {

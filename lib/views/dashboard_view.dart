@@ -627,12 +627,17 @@ class _DashboardViewState extends State<DashboardView> {
 
   Widget _buildPortsCard(BuildContext context, SnapshotResponse snap) {
     final allPorts = [...snap.ports, ...snap.usbPorts];
+    const rowGap = 8.0;
     final cong = FormatUtils.describeCongestion(snap.features.congestion);
     return ui.OpenContainer<void>(
       transition: ui.OpenContainerTransition.zoom,
       closedShape: ui.AppShape.all(DashboardCorner.card),
       closedBuilder: (context, open) => DashboardCard(
-        padding: const EdgeInsets.all(14),
+        // The 48pt control has its own vertical inset around the 32pt
+        // disclosure. Avoid counting that inset again above this header.
+        padding: defaultTargetPlatform == TargetPlatform.iOS
+            ? const EdgeInsets.fromLTRB(14, 6, 14, 14)
+            : const EdgeInsets.all(14),
         onPressed: open,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -665,7 +670,7 @@ class _DashboardViewState extends State<DashboardView> {
               ),
             ),
             if (allPorts.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: rowGap),
               LayoutBuilder(
                 builder: (context, constraints) {
                   const gap = 6.0;
@@ -679,7 +684,7 @@ class _DashboardViewState extends State<DashboardView> {
                       (constraints.maxWidth - gap * (cols - 1)) / cols;
                   return Wrap(
                     spacing: gap,
-                    runSpacing: gap,
+                    runSpacing: rowGap,
                     children: [
                       for (final p in allPorts)
                         SizedBox(
@@ -706,7 +711,7 @@ class _DashboardViewState extends State<DashboardView> {
                 );
               },
               child: Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: rowGap),
                 child: Row(
                   spacing: 8,
                   children: [
@@ -1124,7 +1129,7 @@ class _DashboardViewState extends State<DashboardView> {
         final cpuPct = store.effectiveCpuPercent;
         final memPct = snap.memory.percent;
 
-        Widget slotFor(DashboardCardId id) {
+        Widget buildSlot(BuildContext context, DashboardCardId id) {
           final card = _buildCardById(
             context,
             store,
@@ -1140,25 +1145,27 @@ class _DashboardViewState extends State<DashboardView> {
             cpuPct: cpuPct,
             memPct: memPct,
           );
-          return KeyedSubtree(
-            key: ValueKey(id),
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onLongPress: () {
-                unawaited(HapticFeedback.mediumImpact());
-                store.setDashboardEditing(true);
-              },
-              child: RepaintBoundary(child: card),
-            ),
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onLongPress: () {
+              unawaited(HapticFeedback.mediumImpact());
+              store.setDashboardEditing(true);
+            },
+            child: RepaintBoundary(child: card),
           );
         }
+
+        Widget slotFor(DashboardCardId id) => Builder(
+          key: ValueKey(id),
+          builder: (context) => buildSlot(context, id),
+        );
 
         // Pack consecutive half-width cards into 2-column Bento rows,
         // or smoothly animated 2D Bento board in edit mode (FlClash-identical).
         final cards = store.dashboardCards;
-        final Widget bodyContent;
+        final rows = <Widget>[];
         if (cards.isEmpty) {
-          bodyContent = DashboardCard(
+          rows.add(DashboardCard(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 34),
             child: Column(
               spacing: 12,
@@ -1186,9 +1193,9 @@ class _DashboardViewState extends State<DashboardView> {
                 ),
               ],
             ),
-          );
+          ));
         } else if (editing) {
-          bodyContent = _EditableBentoBoard(
+          rows.add(_EditableBentoBoard(
             cards: cards,
             cardBuilder: (id) => _buildCardById(
               context,
@@ -1213,9 +1220,10 @@ class _DashboardViewState extends State<DashboardView> {
               unawaited(HapticFeedback.selectionClick());
               unawaited(store.moveDashboardCard(dragged, target));
             },
-          );
+          ));
         } else {
-          final rows = <Widget>[];
+          // Give the viewport individual rows so offscreen charts and cards
+          // don't participate in every live snapshot update.
           for (var i = 0; i < cards.length;) {
             final cur = cards[i];
             if (cur.isHalf && i + 1 < cards.length && cards[i + 1].isHalf) {
@@ -1234,10 +1242,6 @@ class _DashboardViewState extends State<DashboardView> {
               rows.add(const SizedBox(height: 12));
             }
           }
-          bodyContent = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: rows,
-          );
         }
 
         return ListView(
@@ -1270,7 +1274,14 @@ class _DashboardViewState extends State<DashboardView> {
                     ),
                     Expanded(
                       child: Text(
-                        tr("MyWRT v{0} 可更新", [store.latestAppRelease!.version]),
+                        store.isIOSAppUpdate &&
+                                !store.latestAppReleaseHasIOSPackage
+                            ? tr("发现新版本 v{0}，暂未提供 iOS 安装包", [
+                                store.latestAppRelease!.version,
+                              ])
+                            : tr("MyWRT v{0} 可更新", [
+                                store.latestAppRelease!.version,
+                              ]),
                         style: ui.AppTextStyle.subheadline
                             .of(context, emphasized: true)
                             .copyWith(color: cs.onPrimaryContainer),
@@ -1331,7 +1342,7 @@ class _DashboardViewState extends State<DashboardView> {
               ),
               const SizedBox(height: 12),
             ],
-            bodyContent,
+            ...rows,
             const SizedBox(height: 16),
             if (!editing)
               Center(

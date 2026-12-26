@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 
-/// Native Android SharedPreferences & lightweight OS bridge (package info &
-/// SAF file picker/saver) with graceful in-memory fallback for tests.
+/// Shared Android and iOS bridge for settings, credentials and system dialogs.
+/// Tests can use the in-memory implementation without a platform channel.
 class PrefsStore {
   PrefsStore({bool nativeChannel = true}) : _nativeAvailable = nativeChannel;
 

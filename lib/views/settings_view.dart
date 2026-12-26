@@ -215,7 +215,9 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
               _SettingsNavRow(
                 glyph: AppIcons.globe,
                 title: tr("关于"),
-                subtitle: tr("检查更新 · {0}", [store.appVersionLabel]),
+                subtitle: store.supportsAppUpdates
+                    ? tr("检查更新 · {0}", [store.appVersionLabel])
+                    : store.appVersionLabel,
                 trailingText: store.hasAppUpdate ? tr("有新版本") : '',
                 onTap: () => Navigator.of(context).push(
                   ui.CardPageRoute<void>(
@@ -313,6 +315,7 @@ class AppearanceSettingsPage extends StatelessWidget {
                       glyph: AppIcons.palette,
                     ),
                     ui.SegmentedControl<String>(
+                      nativeUIKit: true,
                       value: store.themeModeKey,
                       segments: [
                         ('system', tr("跟随系统")),
@@ -356,6 +359,7 @@ class AppearanceSettingsPage extends StatelessWidget {
                               .copyWith(color: cs.onSurfaceVariant),
                         ),
                         ui.SegmentedControl<String>(
+                          nativeUIKit: true,
                           value: store.colorStyleKey,
                           segments: [
                             ('vivid', tr("鲜艳")),
@@ -378,27 +382,28 @@ class AppearanceSettingsPage extends StatelessWidget {
                   spacing: 14,
                   children: [
                     CardSectionTitle(title: tr("材质与显示")),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 6,
-                      children: [
-                        Text(
-                          tr("液态玻璃"),
-                          style: ui.AppTextStyle.footnote
-                              .of(context, emphasized: true)
-                              .copyWith(color: cs.onSurfaceVariant),
-                        ),
-                        ui.SegmentedControl<String>(
-                          value: store.glassQualityKey,
-                          segments: [
-                            ('standard', tr("标准")),
-                            ('ultra', tr("超清")),
-                            ('off', tr('关闭功能')),
-                          ],
-                          onChanged: store.setGlassQualityKey,
-                        ),
-                      ],
-                    ),
+                    if (!Platform.isIOS)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 6,
+                        children: [
+                          Text(
+                            tr("液态玻璃"),
+                            style: ui.AppTextStyle.footnote
+                                .of(context, emphasized: true)
+                                .copyWith(color: cs.onSurfaceVariant),
+                          ),
+                          ui.SegmentedControl<String>(
+                            value: store.glassQualityKey,
+                            segments: [
+                              ('standard', tr("标准")),
+                              ('ultra', tr("超清")),
+                              ('off', tr('关闭功能')),
+                            ],
+                            onChanged: store.setGlassQualityKey,
+                          ),
+                        ],
+                      ),
                     DashboardBlock(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -458,10 +463,10 @@ class AboutPage extends StatelessWidget {
     final latest = store.latestAppRelease;
     final updateStatusText = store.checkingAppUpdate
         ? tr("正在检查最新版本…")
-        : store.hasAppUpdate && latest != null
-        ? tr("发现新版本 v{0}（当前 v{1}）", [latest.version, store.appVersionName])
         : store.appUpdateCheckError != null
         ? store.appUpdateCheckError!
+        : store.hasAppUpdate && latest != null
+        ? tr("发现新版本 v{0}（当前 v{1}）", [latest.version, store.appVersionName])
         : latest != null
         ? tr("当前已是最新版本 (v{0})", [store.appVersionName])
         : tr("点击检查 GitHub Releases 最新版本");
@@ -515,7 +520,7 @@ class AboutPage extends StatelessWidget {
                 ),
                 ui.Switch(
                   value: store.autoCheckAppUpdate,
-                  onChanged: (v) => unawaited(store.setAutoCheckAppUpdate(v)),
+                  onChanged: store.setAutoCheckAppUpdate,
                 ),
               ],
             ),
@@ -544,10 +549,10 @@ class AboutPage extends StatelessWidget {
                         style: ui.AppTextStyle.caption1
                             .of(context)
                             .copyWith(
-                              color: store.hasAppUpdate
-                                  ? cs.success
-                                  : (store.appUpdateCheckError != null
-                                        ? cs.destructive
+                              color: store.appUpdateCheckError != null
+                                  ? cs.destructive
+                                  : (store.hasAppUpdate
+                                        ? cs.success
                                         : cs.onSurfaceVariant),
                             ),
                       ),
@@ -615,22 +620,39 @@ class AboutPage extends StatelessWidget {
                           ),
                       ],
                     ),
+                  if (store.isIOSAppUpdate)
+                    Text(
+                      store.latestAppReleaseHasIOSPackage
+                          ? tr("iOS 安装包需要有效的签名和设备授权，下载后请按发布说明安装。")
+                          : tr("该版本暂未提供 iOS 安装包。"),
+                      style: ui.AppTextStyle.caption1
+                          .of(context)
+                          .copyWith(color: cs.onSurfaceVariant),
+                    ),
                   Row(
                     spacing: 8,
                     children: [
-                      Expanded(
-                        child: ui.FilledButton(
-                          onPressed: () => unawaited(
-                            _openExternalLink(
-                              context,
-                              store,
-                              latest.apkDownloadUrl ?? latest.htmlUrl,
-                              label: tr("安装包下载链接"),
+                      if (!store.isIOSAppUpdate ||
+                          store.latestAppReleaseHasIOSPackage)
+                        Expanded(
+                          child: ui.FilledButton(
+                            onPressed: () => unawaited(
+                              _openExternalLink(
+                                context,
+                                store,
+                                store.isIOSAppUpdate
+                                    ? latest.ipaDownloadUrl!
+                                    : (latest.apkDownloadUrl ?? latest.htmlUrl),
+                                label: tr("安装包下载链接"),
+                              ),
+                            ),
+                            child: Text(
+                              store.isIOSAppUpdate
+                                  ? tr("下载 IPA")
+                                  : tr("前往下载"),
                             ),
                           ),
-                          child: Text(tr("前往下载")),
                         ),
-                      ),
                       ui.TonalButton(
                         label: tr("发布页"),
                         onPressed: () => unawaited(
@@ -745,8 +767,10 @@ class AboutPage extends StatelessWidget {
               ),
               const SizedBox(height: 12),
 
-              _buildUpdateCard(context),
-              const SizedBox(height: 12),
+              if (store.supportsAppUpdates) ...[
+                _buildUpdateCard(context),
+                const SizedBox(height: 12),
+              ],
 
               // 2. 项目主页、反馈（Issues）、开发者主页
               DashboardCard(

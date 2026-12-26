@@ -360,8 +360,15 @@ abstract final class FormatUtils {
 
   static String formatClientAccessShort(ClientInfo c) {
     final raw = c.access.trim();
-    if (raw.isEmpty || raw == '有线／待识别') return tr("有线");
+    if (raw.isEmpty || raw == '有线／待识别' || raw == '有线') return tr("有线");
+    if (raw == '无线') return tr("无线");
     return raw;
+  }
+
+  static String accountingPeriodLabel(String? period) {
+    if (period == null || period.isEmpty) return tr("7天");
+    final days = RegExp(r'^近\s*([0-9]+)\s*天$').firstMatch(period.trim());
+    return days == null ? period : tr("近{0}天", [days[1]]);
   }
 
   static String deviceCategoryLabel(String key) {

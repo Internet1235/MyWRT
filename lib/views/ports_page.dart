@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
 
 import '../data/format_utils.dart';
@@ -114,11 +115,13 @@ class PortStatusTile extends StatelessWidget {
 
 /// Opens the router hardware specification sheet (CPU, memory, thermals,
 /// reboot, and a shortcut into the full [PortsPage]).
-Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
+Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) async {
   dismissKeyboardFocus();
   final rootNav = Navigator.of(context);
-  return ui.showSheet<void>(
+  var openPortsAfterSheet = false;
+  await ui.showSheet<void>(
     context: context,
+    nativePresentation: true,
     builder: (sheetCtx) => ListenableBuilder(
       listenable: store.snapshotRevision,
       builder: (context, _) {
@@ -207,6 +210,11 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
                 label: tr("网口连通"),
                 valueColor: cs.success,
                 onPressed: () {
+                  if (ui.SheetProvider.of(sheetCtx)?.nativePresentation == true) {
+                    openPortsAfterSheet = true;
+                    Navigator.of(sheetCtx).pop();
+                    return;
+                  }
                   Navigator.of(sheetCtx).pop();
                   rootNav.push(
                     ui.CardPageRoute<void>(
@@ -254,6 +262,9 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
       },
     ),
   );
+  if (openPortsAfterSheet && rootNav.mounted) {
+    rootNav.push(ui.CardPageRoute<void>(builder: (_) => PortsPage(store: store)));
+  }
 }
 
 enum _PortFilter { all, up, down }
@@ -538,6 +549,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
             (sum, p) => sum + (devs[p.name]?.stats?.totalBytes ?? 0),
           );
 
+          const sectionGap = 18.0;
           return ListView(
             padding: EdgeInsets.fromLTRB(16, topPad + 8, 16, bottomPad + 36),
             children: [
@@ -555,7 +567,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
                 keyFor: _portKey,
                 onSelect: _toggleSelectFromChassis,
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: sectionGap),
 
               // 2. Ethernet ports section
               Row(
@@ -570,6 +582,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
                     const SizedBox(width: 12),
                     Expanded(
                       child: ui.SegmentedControl<_PortFilter>(
+                        nativeUIKit: true,
                         value: _filter,
                         segments: [
                           (_PortFilter.all, tr("全部 {0}", [ethPorts.length])),
@@ -654,7 +667,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
 
               // 3. USB physical ports section
               if (usbPorts.isNotEmpty) ...[
-                const SizedBox(height: 20),
+                const SizedBox(height: sectionGap),
                 Text(
                   tr("USB 接口"),
                   style: ui.AppTextStyle.headline.of(context),
@@ -672,7 +685,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
 
               // 4. Hardware acceleration & forwarding features
               if (snap != null) ...[
-                const SizedBox(height: 20),
+                const SizedBox(height: sectionGap),
                 _AccelerationSection(
                   features: snap.features,
                   onOpenFirewall: () => Navigator.of(context).push(
@@ -1395,6 +1408,10 @@ class _AccelerationSection extends StatelessWidget {
       'sw' => tr("已启用软件流量卸载（Software Flow Offloading）"),
       _ => tr("未开启快速转发，所有流量均经由标准内核协议栈"),
     };
+    final heading = Text(
+      tr("硬件加速与转发"),
+      style: ui.AppTextStyle.headline.of(context),
+    );
     final congDesc = cong.isBbr
         ? tr("基于带宽与 RTT 估计，高延迟或弱网吞吐更佳")
         : (cong.label == 'CUBIC'
@@ -1408,10 +1425,7 @@ class _AccelerationSection extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              tr("硬件加速与转发"),
-              style: ui.AppTextStyle.headline.of(context),
-            ),
+            IOSControl.enabled ? Flexible(child: heading) : heading,
             ui.TextButton(
               onPressed: onOpenFirewall,
               child: Text(tr("防火墙设置")),

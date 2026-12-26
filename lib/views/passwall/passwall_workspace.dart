@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/ios_scroll.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
@@ -32,8 +33,8 @@ class PassWallPage extends StatefulWidget {
 class _PassWallPageState extends State<PassWallPage> {
   final PageController _pageController = PageController();
   final List<ScrollController> _scrolls = [
-    ScrollController(),
-    ScrollController(),
+    PageListController(),
+    PageListController(),
   ];
   final ValueNotifier<bool> _idleSearchVisible = ValueNotifier(false);
   final TextEditingController _idleSearchCtrl = TextEditingController();
@@ -403,8 +404,10 @@ class _PassWallPageState extends State<PassWallPage> {
     final q = _nodeSearchVisible.value
         ? _nodeSearchCtrl.text.trim().toLowerCase()
         : '';
+    final allGroups = _selectedGroup == tr("全部");
+    if (allGroups && q.isEmpty) return _config.nodes;
     return _config.nodes.where((n) {
-      if (_selectedGroup != '全部' && n.groupLabel != _selectedGroup) {
+      if (!allGroups && n.groupLabel != _selectedGroup) {
         return false;
       }
       if (q.isEmpty) return true;
@@ -527,7 +530,7 @@ class _PassWallPageState extends State<PassWallPage> {
                   child: ExcludeFocus(
                     excluding: _selected != 0,
                     child: FocusScope(
-                      child: RepaintBoundary(child: _buildOverviewTab(bodyCtx)),
+                      child: RepaintBoundary(child: Builder(builder: _buildOverviewTab)),
                     ),
                   ),
                 ),
@@ -535,7 +538,7 @@ class _PassWallPageState extends State<PassWallPage> {
                   child: ExcludeFocus(
                     excluding: _selected != 1,
                     child: FocusScope(
-                      child: RepaintBoundary(child: _buildNodesTab(bodyCtx)),
+                      child: RepaintBoundary(child: Builder(builder: _buildNodesTab)),
                     ),
                   ),
                 ),

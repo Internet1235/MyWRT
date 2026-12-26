@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
 
 import '../data/format_utils.dart';
@@ -212,6 +213,9 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
     final cs = context.colorScheme;
     final g = widget.graph;
     final left = g.left.take(10).toList();
+    final compactLabels = IOSControl.enabled && appLanguage.languageCode != 'zh';
+    Widget heading(Widget label) =>
+        IOSControl.enabled ? Flexible(child: label) : label;
     final right = g.right.take(10).toList();
     final leftIds = {for (final n in left) n.id};
     final rightIds = {for (final n in right) n.id};
@@ -374,23 +378,29 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          tr("局域网设备 ({0})", [left.length]),
-                          style: ui.AppTextStyle.caption1
-                              .of(context, emphasized: true)
-                              .copyWith(color: cs.onSurfaceVariant),
+                        heading(
+                          Text(
+                            tr(compactLabels ? "LAN 设备 ({0})" : "局域网设备 ({0})", [left.length]),
+                            style: ui.AppTextStyle.caption1
+                                .of(context, emphasized: true)
+                                .copyWith(color: cs.onSurfaceVariant),
+                          ),
                         ),
-                        Text(
-                          tr("点击节点聚焦"),
-                          style: ui.AppTextStyle.caption2
-                              .of(context)
-                              .copyWith(color: cs.onSurfaceVariant),
+                        heading(
+                          Text(
+                            tr(compactLabels ? "轻点聚焦" : "点击节点聚焦"),
+                            style: ui.AppTextStyle.caption2
+                                .of(context)
+                                .copyWith(color: cs.onSurfaceVariant),
+                          ),
                         ),
-                        Text(
-                          tr("远端目标 ({0})", [right.length]),
-                          style: ui.AppTextStyle.caption1
-                              .of(context, emphasized: true)
-                              .copyWith(color: cs.onSurfaceVariant),
+                        heading(
+                          Text(
+                            tr(compactLabels ? "远端 ({0})" : "远端目标 ({0})", [right.length]),
+                            style: ui.AppTextStyle.caption1
+                                .of(context, emphasized: true)
+                                .copyWith(color: cs.onSurfaceVariant),
+                          ),
                         ),
                       ],
                     ),

@@ -12,6 +12,7 @@ import 'package:prism_ui/drag_back.dart';
 import 'package:prism_ui/keyboard_inset_hold.dart';
 import 'package:prism_ui/navigator.dart';
 import 'package:prism_ui/page_transition.dart';
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
 
@@ -267,6 +268,27 @@ class _OpenContainerRoute<T> extends ModalRoute<T>
   // dismissed, so it moves between its tile and the route twice per cycle
   // rather than at every status change.
   final _closedRect = ValueNotifier<Rect?>(null);
+
+  // The dashboard accepts another scroll before the closing spring rests.
+  // Follow that movement directly in paint, without feeding list velocity
+  // into the spring or moving the GlobalKey back and forth.
+  ScrollPosition? _sourceScroll;
+  double _sourcePixels = 0;
+  final _scrollShift = ValueNotifier<double>(0);
+
+  void _trackSourceScroll() {
+    final position = _sourceScroll!;
+    final delta = _sourcePixels - position.pixels;
+    _scrollShift.value = position.axisDirection == AxisDirection.up
+        ? -delta
+        : delta;
+  }
+
+  void _releaseSourceScroll() {
+    _sourceScroll?.removeListener(_trackSourceScroll);
+    _sourceScroll = null;
+  }
+
   final _hostsClosed = ValueNotifier<bool>(false);
 
   /// Kept from the tile's place, so its buttons' implicit theme animations
@@ -280,7 +302,9 @@ class _OpenContainerRoute<T> extends ModalRoute<T>
 
   /// The tile only ever shows in the route while it moves, and fades out
   /// over most of the way, so its opacity goes onto one image draw too.
-  final _closedSnapshot = SnapshotController(allowSnapshotting: true);
+  final _closedSnapshot = SnapshotController(
+    allowSnapshotting: !IOSControl.enabled,
+  );
   late final Widget _closedChild = IgnorePointer(
     child: ExcludeFocus(
       child: ExcludeSemantics(
@@ -328,10 +352,13 @@ class _OpenContainerRoute<T> extends ModalRoute<T>
   /// The tile's rect where the page below shows it now.
   Rect? _closedRectIn(Size size) {
     final rect = _closedRect.value;
-    if (rect == null || !_sourceRecedes) {
-      return rect;
-    }
-    return recededRect(rect, size, _sourceCovered);
+    if (rect == null) return null;
+    if (!_sourceRecedes) return rect.translate(0, _scrollShift.value);
+    return recededRect(
+      rect.translate(0, _scrollShift.value),
+      size,
+      _sourceCovered,
+    );
   }
 
   /// The tile's rect once the page below has receded by [covered].
@@ -386,7 +413,7 @@ class _OpenContainerRoute<T> extends ModalRoute<T>
   final _openSnapshot = SnapshotController();
 
   void _updateOpenSnapshot() {
-    _openSnapshot.allowSnapshotting = !_settled;
+    _openSnapshot.allowSnapshotting = !IOSControl.enabled && !_settled;
     updateBarItems();
     if (_source case final CardRouteMixin<dynamic> source) {
       source.updateBarItems();
@@ -570,7 +597,9 @@ class _OpenContainerRoute<T> extends ModalRoute<T>
   @override
   void didEndDragBack() {
     super.didEndDragBack();
-    if (isCurrent) {
+    // A tap during an iOS spring-back may already have pushed a new
+    // route. Finish the covered page too, or it returns slightly scaled.
+    if (isCurrent || (IOSControl.enabled && isActive && _dismiss == null)) {
       _dragged.value = Offset.zero;
       controller!.value = 1;
     }
@@ -594,12 +623,15 @@ class _OpenContainerRoute<T> extends ModalRoute<T>
     _dragged.dispose();
     _openSnapshot.dispose();
     _closedSnapshot.dispose();
+    _releaseSourceScroll();
+    _scrollShift.dispose();
     _closedRect.dispose();
     _hostsClosed.dispose();
     _closedThemes.dispose();
   }
 
   void _returnClosedChild({required bool visible}) {
+    _releaseSourceScroll();
     final hideable = hideableKey.currentState;
     if (hideable == null) {
       return;
@@ -633,6 +665,14 @@ class _OpenContainerRoute<T> extends ModalRoute<T>
         from: hideable,
         to: navigatorState.context,
       );
+      if (delayForSourceRoute && IOSControl.enabled) {
+        final scroll = Scrollable.maybeOf(hideable, axis: Axis.vertical);
+        if (scroll != null && scroll.position.hasPixels) {
+          _releaseSourceScroll();
+          _sourcePixels = scroll.position.pixels;
+          _sourceScroll = scroll.position..addListener(_trackSourceScroll);
+        }
+      }
       _closedRect.value = rect;
       hideableKey.currentState!.placeholderSize = rect.size;
       _hostsClosed.value = true;
@@ -878,6 +918,8 @@ class _RenderContainerTransition extends RenderBox
       _cutOpening();
     }
     _handleChange();
+    // Recompute the screen bounds of controls when the card reaches the page.
+    markNeedsSemanticsUpdate();
   }
 
   void _listen() {
@@ -886,6 +928,7 @@ class _RenderContainerTransition extends RenderBox
       ..addListener(_handleChange)
       ..addStatusListener(_handleStatus);
     _route._dragged.addListener(_handleChange);
+    _route._scrollShift.addListener(markNeedsPaint);
   }
 
   void _unlisten() {
@@ -893,6 +936,7 @@ class _RenderContainerTransition extends RenderBox
       ..removeListener(_handleChange)
       ..removeStatusListener(_handleStatus);
     _route._dragged.removeListener(_handleChange);
+    _route._scrollShift.removeListener(markNeedsPaint);
   }
 
   @override
@@ -989,7 +1033,7 @@ class _RenderContainerTransition extends RenderBox
     final scale = dismiss.scale;
     return _ZoomFrame(
       rect: Rect.fromCenter(
-        center: dismiss.center,
+        center: dismiss.center.translate(0, _route._scrollShift.value),
         width: size.width * scale,
         height:
             lerpDouble(closed.height / from, size.height, progress)! * scale,

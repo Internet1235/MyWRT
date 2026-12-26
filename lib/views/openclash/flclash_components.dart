@@ -3,12 +3,15 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 import 'package:prism_ui/shapes/shapes.dart';
 
 import '../../ui/app_icons.dart';
 import '../../ui/dashboard_chrome.dart';
+
 import 'package:maofan_router/ui/language.dart';
 
 const _morphDuration = Duration(milliseconds: 450);
@@ -209,7 +212,12 @@ class _FlClashStartToggleButtonState extends State<FlClashStartToggleButton>
     return ui.Tooltip(
       message: widget.tooltip ?? (widget.running ? tr("停止服务") : tr("启动服务")),
       child: ui.PressRegion(
-        onTap: enabled ? widget.onPressed : null,
+        onTap: enabled
+            ? () {
+                if (IOSControl.enabled) HapticFeedback.selectionClick();
+                widget.onPressed?.call();
+              }
+            : null,
         onPressChange: (v) => setState(() => _pressed = v),
         child: ui.ElasticPress(
           enabled: enabled,
@@ -279,10 +287,7 @@ class _MorphShadowPainter extends CustomPainter {
           path,
           Paint()
             ..color = shadow
-            ..maskFilter = MaskFilter.blur(
-              BlurStyle.normal,
-              7 / size.width,
-            ),
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, 7 / size.width),
         )
         ..restore();
     }
@@ -371,7 +376,7 @@ class FlClashSearchScaffoldBar extends StatelessWidget
   static final _idleLoading = ValueNotifier<bool>(false);
 
   @override
-  Size get preferredSize => const Size.fromHeight(ui.pageToolbarHeight);
+  Size get preferredSize => Size.fromHeight(ui.pageToolbarHeight);
 
   @override
   Widget build(BuildContext context) {
@@ -479,6 +484,70 @@ class _BouncySearchAppBarRowState extends State<_BouncySearchAppBarRow>
     final glass = ui.LiquidGlassScope.of(context);
     final barLevel = ui.SurfaceLevel.floatingOf(cs);
 
+    final normalBar = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        spacing: 10,
+        children: [
+          if (widget.showBack)
+            GlassCircleButton(
+              nativeToolbar: true,
+              tooltip: tr("返回"),
+              onPressed: () {
+                dismissKeyboardFocus();
+                Navigator.of(context).maybePop();
+              },
+              icon: ui.GlyphIcon(
+                ui.Glyphs.backFor(defaultTargetPlatform),
+                size: 20,
+              ),
+            ),
+          Expanded(
+            child: DefaultTextStyle(
+              style: ui.AppTextStyle.title3.of(context, emphasized: true),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              child: widget.title,
+            ),
+          ),
+          GlassBarActions(
+            nativeToolbar: true,
+            pillActions: widget.pillActions,
+            menuItemsBuilder: widget.menuItemsBuilder,
+            extraActions: widget.extraActions,
+            standaloneActions: widget.standaloneActions,
+            accentAction: widget.accentAction,
+            rightPadding: 0,
+          ),
+        ],
+      ),
+    );
+    final searchPillContent = ui.SearchField(
+      nativeUIKit: widget.searchTrailing == null,
+      controller: widget.searchController,
+      focusNode: _focusNode,
+      hintText: widget.searchHint,
+      height: ui.TonalButtonSize.bar.button,
+      fill: glass ? const Color(0x00000000) : barLevel.colorOf(cs),
+      trailing: widget.searchTrailing,
+    );
+
+    final searchPill = glass
+        ? ui.LiquidGlass(
+            style: ui.LiquidGlassStyle.pill(cs),
+            child: searchPillContent,
+          )
+        : DecoratedBox(
+            decoration: ShapeDecoration(
+              color: barLevel.colorOf(cs),
+              shape: ui.AppShape.full,
+              shadows: cs.brightness == Brightness.dark
+                  ? null
+                  : DashboardShadows.e1,
+            ),
+            child: searchPillContent,
+          );
+
     return SafeArea(
       bottom: false,
       child: SizedBox(
@@ -493,32 +562,7 @@ class _BouncySearchAppBarRowState extends State<_BouncySearchAppBarRow>
             final fieldScaleX = (0.30 + 0.70 * t).clamp(0.25, 1.045);
             final fieldScaleY = (0.90 + 0.10 * t).clamp(0.85, 1.035);
 
-            final searchPillContent = ui.SearchField(
-              controller: widget.searchController,
-              focusNode: _focusNode,
-              hintText: widget.searchHint,
-              height: ui.TonalButtonSize.bar.button,
-              fill: glass ? const Color(0x00000000) : barLevel.colorOf(cs),
-              trailing: widget.searchTrailing,
-            );
-
-            final searchPill = glass
-                ? ui.LiquidGlass(
-                    style: ui.LiquidGlassStyle.pill(cs),
-                    child: searchPillContent,
-                  )
-                : DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: barLevel.colorOf(cs),
-                      shape: ui.AppShape.full,
-                      shadows: cs.brightness == Brightness.dark
-                          ? null
-                          : DashboardShadows.e1,
-                    ),
-                    child: searchPillContent,
-                  );
-
-            return Stack(
+            final bar = Stack(
               alignment: Alignment.center,
               clipBehavior: Clip.none,
               children: [
@@ -529,45 +573,7 @@ class _BouncySearchAppBarRowState extends State<_BouncySearchAppBarRow>
                     opacity: normalOpacity,
                     child: Transform.scale(
                       scale: 1.0 - 0.04 * clamped,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          spacing: 10,
-                          children: [
-                            if (widget.showBack)
-                              GlassCircleButton(
-                                tooltip: tr("返回"),
-                                onPressed: () {
-                                  dismissKeyboardFocus();
-                                  Navigator.of(context).maybePop();
-                                },
-                                icon: ui.GlyphIcon(
-                                  ui.Glyphs.backFor(defaultTargetPlatform),
-                                  size: 20,
-                                ),
-                              ),
-                            Expanded(
-                              child: DefaultTextStyle(
-                                style: ui.AppTextStyle.title3.of(
-                                  context,
-                                  emphasized: true,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                child: widget.title,
-                              ),
-                            ),
-                            GlassBarActions(
-                              pillActions: widget.pillActions,
-                              menuItemsBuilder: widget.menuItemsBuilder,
-                              extraActions: widget.extraActions,
-                              standaloneActions: widget.standaloneActions,
-                              accentAction: widget.accentAction,
-                              rightPadding: 0,
-                            ),
-                          ],
-                        ),
-                      ),
+                      child: normalBar,
                     ),
                   ),
                 ),
@@ -597,6 +603,7 @@ class _BouncySearchAppBarRowState extends State<_BouncySearchAppBarRow>
                             Transform.scale(
                               scale: (0.72 + 0.28 * t).clamp(0.6, 1.06),
                               child: GlassCircleButton(
+                                nativeToolbar: true,
                                 tooltip: tr("关闭搜索"),
                                 onPressed: widget.onCloseSearch,
                                 icon: const ui.GlyphIcon(
@@ -612,6 +619,7 @@ class _BouncySearchAppBarRowState extends State<_BouncySearchAppBarRow>
                   ),
               ],
             );
+            return IOSControlMotion(active: _anim.isAnimating, child: bar);
           },
         ),
       ),

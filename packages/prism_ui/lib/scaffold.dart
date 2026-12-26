@@ -16,6 +16,7 @@ import 'package:prism_ui/view_scope.dart';
 import 'button.dart';
 import 'common_button.dart';
 import 'inherited.dart';
+import 'ios_control.dart';
 import 'loading.dart';
 import 'popup.dart';
 import 'sheet.dart';
@@ -36,7 +37,9 @@ class ScaffoldSurface {
       provider: provider,
       isModal: provider != null && provider.type != SheetType.page,
       isCompact: provider?.type.isCompact ?? false,
-      hasDragHandle: provider?.type == SheetType.bottomSheet,
+      hasDragHandle:
+          provider?.type == SheetType.bottomSheet &&
+          provider?.nativePresentation != true,
     );
   }
 
@@ -560,7 +563,7 @@ class _ScaffoldFrame extends StatelessWidget {
         padding: bodyData.padding.copyWith(top: barHeight),
       );
     }
-    return Surface(
+    final frame = Surface(
       color: backgroundColor ?? Theme.of(context).scaffoldBackgroundColor,
       child: Stack(
         children: [
@@ -597,6 +600,7 @@ class _ScaffoldFrame extends StatelessWidget {
         ],
       ),
     );
+    return IOSControl.enabled ? ScrollNotificationObserver(child: frame) : frame;
   }
 }
 

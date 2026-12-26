@@ -13,6 +13,7 @@ import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/lens_content.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -565,7 +566,86 @@ class NavigationDock extends StatelessWidget {
       heightOf(context) + _bottomMarginOf(context);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => IOSRouteControl(
+    pageChrome: true,
+    native: _native,
+    inPage: IOSControl.enabled ? _nativeTransition : _inPage,
+    hideWhileCovered: true,
+  );
+
+  Widget _native(BuildContext context) {
+    // UIKit draws its own glass, selection and safe-area margins. Keep the
+    // platform view stable when Flutter scroll notifications change compact.
+    final scheme = context.colorScheme;
+    return Align(
+      heightFactor: 1,
+      child: SizedBox(
+        width: _widestPhone,
+        height: insetOf(context),
+        child: IOSGlyphs(
+          icons: [for (final item in destinations) (item.glyph, 1.0)],
+          builder: (images) => Listener(
+            onPointerDown: (_) => HapticFeedback.lightImpact(),
+            child: IOSControl(
+              'dock',
+              {
+                'labels': [for (final item in destinations) item.label],
+                'icons': images,
+                'index': selectedIndex,
+                'tint': scheme.primary.toARGB32(),
+                'ink': scheme.onSurfaceVariant.toARGB32(),
+              },
+              horizontal: true,
+              onEvent: (event, value) {
+                if (event == 'change' &&
+                    value is int &&
+                    value >= 0 &&
+                    value < destinations.length) {
+                  onSelected(value);
+                }
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Flutter sheets and page transitions move in Flutter's compositor. Use
+  // the very same expanded tab-bar footprint during that motion: the old
+  // compact fallback jumped upwards and narrowed if the page had scrolled.
+  // At rest (including UIKit's own sheets), the real UITabBar owns the UI.
+  Widget _nativeTransition(BuildContext context) {
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: SizedBox(
+        width: _widestPhone,
+        height: insetOf(context),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(_edgeMargin, 0, _edgeMargin, 20),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              height: heightOf(context),
+              // UIKit centers a short tab bar (two/three items) instead of
+              // spreading it edge to edge. Match its 94pt item footprint
+              // during zoom transitions; the four-tab home bar stays full.
+              width: destinations.length < 4
+                  ? destinations.length * 94.0
+                  : double.infinity,
+              child: FloatingNavigationBar(
+                destinations: destinations,
+                selectedIndex: selectedIndex,
+                onSelected: onSelected,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _inPage(BuildContext context) {
     return _AnimatedNavigationDock(
       destinations: destinations,
       selectedIndex: selectedIndex,

@@ -3,10 +3,11 @@ import 'dart:async';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
-
 import '../data/app_logger.dart';
 import 'dashboard_chrome.dart';
+
 import 'package:maofan_router/ui/language.dart';
 
 /// Category of an OpenWrt / MyWRT error code.
@@ -664,6 +665,32 @@ Future<void> showErrorCodeDialog(
   );
   _errorCodeDialogOpen = true;
   try {
+    if (IOSControl.enabled) {
+      final details = [
+        hint.summary,
+        if (message.trim().isNotEmpty) tr("原始报错：{0}", [message.trim()]),
+        if (hint.causes.isNotEmpty) [tr("常见原因"), ...hint.causes].join('\n'),
+        if (hint.suggestions.isNotEmpty)
+          [tr("排查建议"), ...hint.suggestions].join('\n'),
+      ].join('\n\n');
+      final copy = await showConfirmDialog(
+        context,
+        title: '[${hint.codeLabel}] ${title ?? hint.title}',
+        message: details,
+        cancelLabel: tr("我知道了"),
+        confirmLabel: tr("复制报错"),
+      );
+      if (copy) {
+        await Clipboard.setData(
+          ClipboardData(text: '[${hint.codeLabel}] ${hint.title}\n$details'),
+        );
+        if (context.mounted) {
+          ui.BannerHost.maybeOf(context)
+              ?.show(tr("已复制报错详情"), level: ui.BannerLevel.success);
+        }
+      }
+      return;
+    }
     await ui.showFloatingDialog<void>(
       context: context,
       child: _ErrorCodeHintDialog(
