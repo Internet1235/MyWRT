@@ -11,6 +11,7 @@ import '../data/router_store.dart';
 import '../data/ssh_service.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Opens FlClash-style elevated bottom sheet to switch between saved routers,
 /// edit credentials/SSH keys, test uBus/SSH connectivity, and add new routers
@@ -88,7 +89,7 @@ class _RouterListPageState extends State<_RouterListPage> {
     if (!context.mounted) return;
     showToast(
       context,
-      '已添加 ${demo.name}，点击即可切换体验全部模拟功能',
+      tr("已添加 {0}，点击即可切换体验全部模拟功能", [demo.name]),
       level: ui.BannerLevel.success,
     );
   }
@@ -99,11 +100,11 @@ class _RouterListPageState extends State<_RouterListPage> {
   ) async {
     final store = widget.store;
     if (store.routerProfiles.length <= 1) {
-      showToast(context, '至少需要保留一个路由器配置', level: ui.BannerLevel.info);
+      showToast(context, tr("至少需要保留一个路由器配置"), level: ui.BannerLevel.info);
       return;
     }
     if (profile.id == store.activeProfileId) {
-      showToast(context, '请先切换到其他路由器再删除当前项', level: ui.BannerLevel.info);
+      showToast(context, tr("请先切换到其他路由器再删除当前项"), level: ui.BannerLevel.info);
       return;
     }
     final label = profile.name.trim().isNotEmpty
@@ -111,9 +112,9 @@ class _RouterListPageState extends State<_RouterListPage> {
         : profile.displayAddress;
     final confirmed = await showConfirmDialog(
       context,
-      title: '删除路由器配置',
-      message: '确定移除 $label？',
-      confirmLabel: '删除',
+      title: tr("删除路由器配置"),
+      message: tr("确定移除 {0}？", [label]),
+      confirmLabel: tr("删除"),
       destructive: true,
     );
     if (!confirmed || !context.mounted) return;
@@ -145,10 +146,10 @@ class _RouterListPageState extends State<_RouterListPage> {
 
         if (_managing) {
           return FlClashSheetScaffold(
-            title: '管理路由器',
+            title: tr("管理路由器"),
             loading: store.busyNotifier,
             accentAction: GlassCircleButton(
-              tooltip: '完成',
+              tooltip: tr("完成"),
               isSelected: true,
               onPressed: () => setState(() => _managing = false),
               icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
@@ -168,7 +169,7 @@ class _RouterListPageState extends State<_RouterListPage> {
                       ),
                       sliver: SliverToBoxAdapter(
                         child: Text(
-                          '按住左侧手柄拖动排序，点击右侧图标删除',
+                          tr("按住左侧手柄拖动排序，点击右侧图标删除"),
                           style: ui.AppTextStyle.caption1
                               .of(context)
                               .copyWith(color: cs.onSurfaceVariant),
@@ -233,28 +234,28 @@ class _RouterListPageState extends State<_RouterListPage> {
         }
 
         return FlClashSheetScaffold(
-          title: '路由器列表',
+          title: tr("路由器列表"),
           loading: store.busyNotifier,
           pillActions: [
             ui.IconButton(
-              tooltip: '添加路由器',
+              tooltip: tr("添加路由器"),
               onPressed: () => _openEditor(context, null),
               icon: const ui.GlyphIcon(AppIcons.plus, size: 19),
             ),
           ],
           fuseMenuInPill: true,
           menuGlyph: AppIcons.listLines,
-          menuTooltip: '管理',
+          menuTooltip: tr("管理"),
           menuItemsBuilder: () => [
             ui.PopupMenuItem(
-              label: '管理',
+              label: tr("管理"),
               glyph: AppIcons.edit,
               onPressed: () {
                 if (mounted) setState(() => _managing = true);
               },
             ),
             ui.PopupMenuItem(
-              label: '测试模式',
+              label: tr("测试模式"),
               glyph: AppIcons.flask,
               section: const ui.PopupMenuSection(),
               onPressed: () => unawaited(_addDemoRouter(context)),
@@ -282,7 +283,7 @@ class _RouterListPageState extends State<_RouterListPage> {
                 children: [
                   ui.GlyphIcon(AppIcons.plus, size: 18, color: cs.primary),
                   Text(
-                    '添加新路由器',
+                    tr("添加新路由器"),
                     style: ui.AppTextStyle.body
                         .of(context, emphasized: true)
                         .copyWith(color: cs.primary),
@@ -335,7 +336,7 @@ class _RouterProfileTile extends StatelessWidget {
               ? profile.routerModel.trim()
               : profile.displayAddress);
     final subtitleText = profile.isDemo
-        ? '本地模拟路由器 · 支持全部功能体验'
+        ? tr("本地模拟路由器 · 支持全部功能体验")
         : (routerNameLabel == title ? profile.displayAddress : routerNameLabel);
 
     final identityRow = Row(
@@ -374,13 +375,13 @@ class _RouterProfileTile extends StatelessWidget {
                   ),
                   if (profile.isDemo)
                     StatusPill(
-                      label: '测试',
+                      label: tr("测试"),
                       color: accent,
                       compact: true,
                     ),
                   if (isActive)
                     StatusPill(
-                      label: '当前',
+                      label: tr("当前"),
                       color: cs.success,
                       compact: true,
                     ),
@@ -447,7 +448,7 @@ class _RouterProfileTile extends StatelessWidget {
               ),
               if (managing)
                 ui.IconButton(
-                  tooltip: canDelete ? '删除路由器' : '无法删除当前项',
+                  tooltip: canDelete ? tr("删除路由器") : tr("无法删除当前项"),
                   onPressed: onDelete,
                   icon: ui.GlyphIcon(
                     AppIcons.trash,
@@ -459,7 +460,7 @@ class _RouterProfileTile extends StatelessWidget {
                 )
               else
                 ui.IconButton(
-                  tooltip: '编辑路由器',
+                  tooltip: tr("编辑路由器"),
                   onPressed: onEdit,
                   icon: const ui.GlyphIcon(AppIcons.edit, size: 18),
                 ),
@@ -592,12 +593,12 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
       setState(() => _testResult = null);
       showToast(
         context,
-        '已导入私钥文件 ${picked.name}',
+        tr("已导入私钥文件 {0}", [picked.name]),
         level: ui.BannerLevel.success,
       );
     } catch (e) {
       if (mounted) {
-        showToast(context, '读取私钥文件失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("读取私钥文件失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -606,7 +607,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
     dismissKeyboardFocus();
     final draft = _buildDraft();
     if (draft.cleanHost.isEmpty) {
-      showToast(context, '请先填写路由器 IP 或域名', level: ui.BannerLevel.error);
+      showToast(context, tr("请先填写路由器 IP 或域名"), level: ui.BannerLevel.error);
       return;
     }
     if (draft.sshAuthMode == SshAuthMode.privateKey) {
@@ -638,7 +639,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
     dismissKeyboardFocus();
     final draft = _buildDraft();
     if (draft.cleanHost.isEmpty) {
-      showToast(context, '请输入路由器 IP 或域名', level: ui.BannerLevel.error);
+      showToast(context, tr("请输入路由器 IP 或域名"), level: ui.BannerLevel.error);
       return;
     }
     setState(() => _saving = true);
@@ -657,7 +658,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
     if (!mounted) return;
     setState(() => _saving = false);
     Navigator.of(context).pop();
-    showToast(context, '已保存路由器配置', level: ui.BannerLevel.success);
+    showToast(context, tr("已保存路由器配置"), level: ui.BannerLevel.success);
   }
 
   Future<void> _resetDemoState() async {
@@ -665,9 +666,9 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
     if (init == null || !init.isDemo || _resettingDemo) return;
     final confirmed = await showConfirmDialog(
       context,
-      title: '重置模拟数据',
-      message: '将清除所有模拟开关、Wi-Fi、防火墙、软件包与 OpenClash 改动并恢复初始状态，是否继续？',
-      confirmLabel: '重置',
+      title: tr("重置模拟数据"),
+      message: tr("将清除所有模拟开关、Wi-Fi、防火墙、软件包与 OpenClash 改动并恢复初始状态，是否继续？"),
+      confirmLabel: tr("重置"),
     );
     if (!confirmed || !mounted) return;
     setState(() => _resettingDemo = true);
@@ -682,9 +683,9 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
     if (init == null) return;
     final confirmed = await showConfirmDialog(
       context,
-      title: '删除路由器配置',
-      message: '确定移除 ${init.name.isNotEmpty ? init.name : init.displayAddress}？',
-      confirmLabel: '删除',
+      title: tr("删除路由器配置"),
+      message: tr("确定移除 {0}？", [init.name.isNotEmpty ? init.name : init.displayAddress]),
+      confirmLabel: tr("删除"),
       destructive: true,
     );
     if (!confirmed || !mounted) return;
@@ -699,12 +700,12 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
   List<Widget> _authFields(BuildContext context) {
     final cs = context.colorScheme;
     return [
-      const SheetFieldLabel('SSH 登录方式'),
+      SheetFieldLabel(tr("SSH 登录方式")),
       ui.SegmentedControl<SshAuthMode>(
         value: _sshAuthMode,
-        segments: const [
-          (SshAuthMode.password, '密码登录'),
-          (SshAuthMode.privateKey, '私钥登录'),
+        segments: [
+          (SshAuthMode.password, tr("密码登录")),
+          (SshAuthMode.privateKey, tr("私钥登录")),
         ],
         onChanged: (m) => setState(() {
           _sshAuthMode = m;
@@ -713,7 +714,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
       ),
       if (widget.terminalOnly && _sshAuthMode == SshAuthMode.password) ...[
         const SizedBox(height: 12),
-        const SheetFieldLabel('SSH 密码'),
+        SheetFieldLabel(tr("SSH 密码")),
         ui.SecretTextFormField(controller: _passCtrl),
       ],
       if (_sshAuthMode == SshAuthMode.privateKey) ...[
@@ -721,9 +722,9 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
         Row(
           spacing: 8,
           children: [
-            const Expanded(child: SheetFieldLabel('SSH 私钥内容 (OpenSSH / PEM)')),
+            Expanded(child: SheetFieldLabel(tr("SSH 私钥内容 (OpenSSH / PEM)"))),
             ui.TonalChip(
-              label: '从文件导入',
+              label: tr("从文件导入"),
               color: cs.primaryContainer,
               foregroundColor: cs.onPrimaryContainer,
               onPressed: _importPrivateKeyFile,
@@ -739,10 +740,10 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
           maxLines: 6,
         ),
         const SizedBox(height: 10),
-        const SheetFieldLabel('私钥口令 Passphrase（无加密可留空）'),
+        SheetFieldLabel(tr("私钥口令 Passphrase（无加密可留空）")),
         ui.SecretTextFormField(
           controller: _passphraseCtrl,
-          decoration: const ui.InputDecoration(hintText: '可选密钥解密口令'),
+          decoration: ui.InputDecoration(hintText: tr("可选密钥解密口令")),
         ),
       ],
     ];
@@ -762,11 +763,11 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
           draft.parsedHostPort.embeddedPort != null ||
           (host.contains(':') &&
               InternetAddress.tryParse(draft.sshHost) == null)) {
-        showToast(context, '请填写 IP 或域名，端口单独填写', level: ui.BannerLevel.warning);
+        showToast(context, tr("请填写 IP 或域名，端口单独填写"), level: ui.BannerLevel.warning);
         return;
       }
       if (port == null || port < 1 || port > 65535) {
-        showToast(context, 'SSH 端口范围为 1–65535', level: ui.BannerLevel.warning);
+        showToast(context, tr("SSH 端口范围为 1–65535"), level: ui.BannerLevel.warning);
         return;
       }
       if (draft.sshAuthMode == SshAuthMode.privateKey) {
@@ -793,9 +794,9 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
 
   Widget _terminalEditor() {
     return FlClashSheetScaffold(
-      title: 'SSH 连接设置',
+      title: tr("SSH 连接设置"),
       accentAction: GlassCircleButton(
-        tooltip: '保存',
+        tooltip: tr("保存"),
         icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
         onPressed: _saving ? null : _saveTerminal,
       ),
@@ -805,11 +806,11 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
           child: SheetSectionCard(
             padding: const EdgeInsets.all(16),
             children: [
-              const SheetFieldLabel('SSH 地址'),
+              SheetFieldLabel(tr("SSH 地址")),
               ui.TextField(
                 controller: _hostCtrl,
                 keyboardType: TextInputType.url,
-                decoration: const ui.InputDecoration(hintText: 'IP 或域名'),
+                decoration: ui.InputDecoration(hintText: tr("IP 或域名")),
                 onChanged: (value) {
                   if (value.trim() != widget.initial!.sshHost &&
                       _passCtrl.text == widget.initial!.password) {
@@ -826,7 +827,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const SheetFieldLabel('用户名'),
+                        SheetFieldLabel(tr("用户名")),
                         ui.TextField(
                           controller: _userCtrl,
                           decoration: const ui.InputDecoration(
@@ -840,7 +841,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const SheetFieldLabel('SSH 端口'),
+                        SheetFieldLabel(tr("SSH 端口")),
                         ui.TextField(
                           controller: _sshPortCtrl,
                           keyboardType: TextInputType.number,
@@ -859,7 +860,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
         if (widget.initial!.id.startsWith('terminal:'))
           ui.TextButton(
             onPressed: _saving ? null : () => _saveTerminal(reset: true),
-            child: const Text('恢复路由器默认连接'),
+            child: Text(tr("恢复路由器默认连接")),
           ),
       ],
     );
@@ -872,20 +873,20 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
     final selectedColor = Color(_colorArgb);
 
     return FlClashSheetScaffold(
-      title: _isEditing ? '编辑路由器' : '添加路由器',
+      title: _isEditing ? tr("编辑路由器") : tr("添加路由器"),
       showBack: true,
       children: [
         SheetSectionCard(
-          title: '外观与标识',
+          title: tr("外观与标识"),
           children: [
-            const SheetFieldLabel('显示名称'),
+            SheetFieldLabel(tr("显示名称")),
             ui.TextField(
               controller: _nameCtrl,
-              decoration: const ui.InputDecoration(hintText: '例如：主路由 / 客厅 AP'),
+              decoration: ui.InputDecoration(hintText: tr("例如：主路由 / 客厅 AP")),
               textInputAction: TextInputAction.next,
             ),
             const SizedBox(height: 14),
-            const SheetFieldLabel('Logo 样式'),
+            SheetFieldLabel(tr("Logo 样式")),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -930,7 +931,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
               ],
             ),
             const SizedBox(height: 14),
-            const SheetFieldLabel('Logo 主题色'),
+            SheetFieldLabel(tr("Logo 主题色")),
             Wrap(
               spacing: 10,
               runSpacing: 10,
@@ -967,12 +968,12 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
         const SizedBox(height: 14),
         if (_isDemo)
           SheetSectionCard(
-            title: '测试模式说明',
+            title: tr("测试模式说明"),
             children: [
               Padding(
                 padding: const EdgeInsets.only(top: 6, bottom: 12),
                 child: Text(
-                  '此路由器运行在本地离线模拟环境中，主页图表、终端管理、Wi-Fi、接口、防火墙、UPnP、软件包、Samba 共享、OpenClash 面板与 SSH 终端均可自由开关设置，不会影响任何真实网络设备。',
+                  tr("此路由器运行在本地离线模拟环境中，主页图表、终端管理、Wi-Fi、接口、防火墙、UPnP、软件包、Samba 共享、OpenClash 面板与 SSH 终端均可自由开关设置，不会影响任何真实网络设备。"),
                   style: ui.AppTextStyle.footnote
                       .of(context)
                       .copyWith(color: cs.onSurfaceVariant, height: 1.45),
@@ -980,16 +981,16 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
               ),
               ui.OutlinedButton(
                 onPressed: (_saving || _resettingDemo) ? null : _resetDemoState,
-                child: Text(_resettingDemo ? '重置中...' : '重置模拟数据'),
+                child: Text(_resettingDemo ? tr("重置中...") : tr("重置模拟数据")),
               ),
               const SizedBox(height: 10),
             ],
           )
         else
           SheetSectionCard(
-            title: '连接设置',
+            title: tr("连接设置"),
           children: [
-            const SheetFieldLabel('连接协议'),
+            SheetFieldLabel(tr("连接协议")),
             ui.SegmentedControl<bool>(
               value: _useHttps,
               segments: const [
@@ -1015,7 +1016,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SheetFieldLabel('IP / 域名'),
+                      SheetFieldLabel(tr("IP / 域名")),
                       ui.TextField(
                         controller: _hostCtrl,
                         decoration: const ui.InputDecoration(hintText: '10.0.0.1'),
@@ -1028,7 +1029,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SheetFieldLabel('Web 端口'),
+                      SheetFieldLabel(tr("Web 端口")),
                       ui.TextField(
                         controller: _portCtrl,
                         decoration: ui.InputDecoration(
@@ -1050,7 +1051,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SheetFieldLabel('用户名'),
+                      SheetFieldLabel(tr("用户名")),
                       ui.TextField(
                         controller: _userCtrl,
                         decoration: const ui.InputDecoration(hintText: 'root'),
@@ -1062,7 +1063,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SheetFieldLabel('SSH 端口'),
+                      SheetFieldLabel(tr("SSH 端口")),
                       ui.TextField(
                         controller: _sshPortCtrl,
                         decoration: const ui.InputDecoration(hintText: '22'),
@@ -1074,10 +1075,10 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
               ],
             ),
             const SizedBox(height: 12),
-            const SheetFieldLabel('路由器管理密码（uBus / SSH）'),
+            SheetFieldLabel(tr("路由器管理密码（uBus / SSH）")),
             ui.SecretTextFormField(
               controller: _passCtrl,
-              decoration: const ui.InputDecoration(hintText: '输入管理密码'),
+              decoration: ui.InputDecoration(hintText: tr("输入管理密码")),
             ),
             const SizedBox(height: 12),
             ..._authFields(context),
@@ -1093,7 +1094,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                       children: [
                         Expanded(
                           child: Text(
-                            '已信任安全指纹 (TOFU)',
+                            tr("已信任安全指纹 (TOFU)"),
                             style: ui.AppTextStyle.caption1.of(
                               context,
                               emphasized: true,
@@ -1101,7 +1102,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                           ),
                         ),
                         ui.TonalButton(
-                          label: '重置指纹',
+                          label: tr("重置指纹"),
                           size: ui.TonalButtonSize.compact,
                           onPressed: () async {
                             final id = widget.initial?.id ?? '';
@@ -1117,7 +1118,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                             });
                             showToast(
                               this.context,
-                              '已清除本地安全指纹，下次连接将重新记录',
+                              tr("已清除本地安全指纹，下次连接将重新记录"),
                               level: ui.BannerLevel.info,
                             );
                           },
@@ -1166,7 +1167,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                   spacing: 8,
                   children: [
                     StatusPill(
-                      label: _testResult!.ubusOk ? 'uBus 正常' : 'uBus 失败',
+                      label: _testResult!.ubusOk ? tr("uBus 正常") : tr("uBus 失败"),
                       color: _testResult!.ubusOk ? cs.success : cs.destructive,
                       compact: true,
                     ),
@@ -1179,7 +1180,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                     if (!_testResult!.ubusOk &&
                         ErrorCodeHint.resolve(_testResult!.ubusMessage) != null)
                       StatusPill(
-                        label: '排查提示',
+                        label: tr("排查提示"),
                         tone: StatusTone.error,
                         compact: true,
                         onPressed: () => showErrorCodeDialog(
@@ -1194,7 +1195,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                     spacing: 8,
                     children: [
                       StatusPill(
-                        label: _testResult!.sshOk ? 'SSH 正常' : 'SSH 失败',
+                        label: _testResult!.sshOk ? tr("SSH 正常") : tr("SSH 失败"),
                         color: _testResult!.sshOk ? cs.success : cs.destructive,
                         compact: true,
                       ),
@@ -1220,8 +1221,8 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                   : () => _save(switchNow: !_isCurrentActive),
               child: Text(
                 _saving
-                    ? '保存中...'
-                    : (_isCurrentActive ? '保存更新' : '保存并切换'),
+                    ? tr("保存中...")
+                    : (_isCurrentActive ? tr("保存更新") : tr("保存并切换")),
               ),
             ),
           )
@@ -1229,7 +1230,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
           BentoTwoColumn(
             left: ui.OutlinedButton(
               onPressed: (_testing || _saving) ? null : _runTest,
-              child: Text(_testing ? '测试中...' : '测试连接'),
+              child: Text(_testing ? tr("测试中...") : tr("测试连接")),
             ),
             right: ui.FilledButton(
               onPressed: (_testing || _saving)
@@ -1237,8 +1238,8 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
                   : () => _save(switchNow: !_isCurrentActive),
               child: Text(
                 _saving
-                    ? '保存中...'
-                    : (_isCurrentActive ? '保存更新' : '保存并切换'),
+                    ? tr("保存中...")
+                    : (_isCurrentActive ? tr("保存更新") : tr("保存并切换")),
               ),
             ),
           ),
@@ -1247,7 +1248,7 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
           ui.TextButton(
             onPressed: _saving ? null : _deleteProfile,
             child: Text(
-              '删除此路由器配置',
+              tr("删除此路由器配置"),
               style: TextStyle(color: cs.destructive),
             ),
           ),

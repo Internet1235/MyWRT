@@ -13,6 +13,7 @@ import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
 import 'network_view.dart';
 import 'openwrt_config_pages.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Compact port tile shared by the Home "网口与加速" card and hardware overview sheet.
 class PortStatusTile extends StatelessWidget {
@@ -97,7 +98,7 @@ class PortStatusTile extends StatelessWidget {
           Text(
             up
                 ? FormatUtils.formatPortSpeed(port)
-                : (port.isUsb ? '空闲' : '未插线'),
+                : (port.isUsb ? tr("空闲") : tr("未插线")),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: ui.AppTextStyle.caption2
@@ -136,16 +137,16 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
               onPressed: () async {
                 final confirmed = await showConfirmDialog(
                   context,
-                  title: '确认重启路由器',
-                  message: '路由器将断开所有设备连接并重新启动，确定现在重启吗？',
-                  confirmLabel: '确认重启',
+                  title: tr("确认重启路由器"),
+                  message: tr("路由器将断开所有设备连接并重新启动，确定现在重启吗？"),
+                  confirmLabel: tr("确认重启"),
                   destructive: true,
                 );
                 if (!confirmed || !context.mounted) return;
                 final res = await store.rebootRouter();
                 if (context.mounted) showActionToast(context, res);
               },
-              child: const Padding(
+              child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -157,7 +158,7 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
                       color: Color(0xFFFFFFFF),
                     ),
                     Text(
-                      '重启',
+                      tr("重启"),
                       style: TextStyle(
                         color: Color(0xFFFFFFFF),
                         fontSize: 13,
@@ -173,16 +174,16 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
             BentoTwoColumn(
               gap: 10,
               left: SheetStatTile(
-                value: snap.cpuCores != null ? '${snap.cpuCores} 核' : '--',
+                value: snap.cpuCores != null ? tr("{0} 核", [snap.cpuCores]) : '--',
                 label: snap.cpuFreqMhz != null
                     ? '${snap.cpuFreqMhz} MHz'
-                    : '处理器',
+                    : tr("处理器"),
               ),
               right: SheetStatTile(
                 value: cpuTemp != null
                     ? '${cpuTemp.toStringAsFixed(1)}°C'
                     : '--',
-                label: 'CPU 温度',
+                label: tr("CPU 温度"),
                 valueColor: cpuTemp != null && cpuTemp >= 75
                     ? cs.warning
                     : null,
@@ -192,14 +193,18 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
             BentoTwoColumn(
               gap: 10,
               left: SheetStatTile(
-                value: '${snap.memory.percent.toStringAsFixed(0)}%',
-                label:
-                    '内存 ${FormatUtils.formatBytes(snap.memory.used)} / ${FormatUtils.formatBytes(snap.memory.total)}',
+                value: snap.memory.total == 0
+                    ? '--'
+                    : '${snap.memory.percent.toStringAsFixed(0)}%',
+                label: snap.memory.total == 0
+                    ? tr("内存")
+                    : tr("内存 {0} / {1}", [FormatUtils.formatBytes(snap.memory.used), FormatUtils.formatBytes(snap.memory.total)]),
               ),
               right: SheetStatTile(
-                value:
-                    '${snap.ports.where((p) => p.up).length}/${snap.ports.length}',
-                label: '网口连通',
+                value: store.maofanMissing && snap.ports.isEmpty
+                    ? '--'
+                    : '${snap.ports.where((p) => p.up).length}/${snap.ports.length}',
+                label: tr("网口连通"),
                 valueColor: cs.success,
                 onPressed: () {
                   Navigator.of(sheetCtx).pop();
@@ -213,34 +218,34 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) {
             ),
             const SizedBox(height: 16),
             SheetSectionCard(
-              title: '系统与加速',
+              title: tr("系统与加速"),
               children: [
                 KeyValueRow(
-                  label: '固件版本',
+                  label: tr("固件版本"),
                   value: snap.board.release,
                   wrapValue: true,
                 ),
                 const ui.Divider(height: 1),
                 KeyValueRow(
-                  label: '运行时长',
+                  label: tr("运行时长"),
                   value: FormatUtils.formatUptime(snap.uptime),
                 ),
                 if (snap.storage != null) ...[
                   const ui.Divider(height: 1),
                   KeyValueRow(
-                    label: '闪存空间',
+                    label: tr("闪存空间"),
                     value:
                         '${FormatUtils.formatBytes(snap.storage!.usedBytes)} / ${FormatUtils.formatBytes(snap.storage!.totalBytes)}',
                   ),
                 ],
                 const ui.Divider(height: 1),
-                KeyValueRow(label: '流量加速', value: snap.features.offload.label),
+                KeyValueRow(label: tr("流量加速"), value: snap.features.offload.label),
                 const ui.Divider(height: 1),
-                KeyValueRow(label: '拥塞控制', value: cong.label),
+                KeyValueRow(label: tr("拥塞控制"), value: cong.label),
                 const ui.Divider(height: 1),
                 KeyValueRow(
                   label: 'FullCone NAT',
-                  value: snap.features.fullcone.enabled ? '已开启' : '未开启',
+                  value: snap.features.fullcone.statusLabel,
                 ),
               ],
             ),
@@ -432,19 +437,19 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
       if (entry.value.bridgeMembers.contains(port.name)) {
         for (final iface in ifaces) {
           if (iface.device == entry.key || iface.l3Device == entry.key) {
-            return '${iface.name.toUpperCase()} · ${entry.key} 成员';
+            return tr("{0} · {1} 成员", [iface.name.toUpperCase(), entry.key]);
           }
         }
-        return '${entry.key} 网桥成员';
+        return tr("{0} 网桥成员", [entry.key]);
       }
     }
     if (port.isWan && snap != null) {
       for (final w in snap.wans) {
         if (w.device == port.name) return '${w.label} (${(w.proto ?? 'WAN').toUpperCase()})';
       }
-      return 'WAN 上行口';
+      return tr("WAN 上行口");
     }
-    return port.role == 'lan' ? 'LAN 局域网口' : port.role.toUpperCase();
+    return port.role == 'lan' ? tr("LAN 局域网口") : port.role.toUpperCase();
   }
 
   bool _hasBoundInterface(
@@ -469,7 +474,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('网口与加速'),
+        title: Text(tr("网口与加速")),
         loading: store.busyNotifier,
         pillActions: [
           BarRefreshIconButton(
@@ -479,12 +484,12 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
         ],
         menuItemsBuilder: () => [
           ui.PopupMenuItem(
-            label: '刷新网口与统计',
+            label: tr("刷新网口与统计"),
             glyph: AppIcons.refresh,
             onPressed: () => unawaited(_refresh(showIndicator: true)),
           ),
           ui.PopupMenuItem(
-            label: '网络接口设置',
+            label: tr("网络接口设置"),
             glyph: AppIcons.globe,
             section: const ui.PopupMenuSection(),
             onPressed: () => Navigator.of(context).push(
@@ -494,7 +499,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
             ),
           ),
           ui.PopupMenuItem(
-            label: '防火墙与加速',
+            label: tr("防火墙与加速"),
             glyph: AppIcons.firewall,
             onPressed: () => Navigator.of(context).push(
               ui.CardPageRoute<void>(
@@ -538,7 +543,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
             children: [
               // 1. Visual switch chassis strip + 3-column summary
               _PortChassisCard(
-                model: snap?.board.model ?? '路由器',
+                model: snap?.board.model ?? tr("路由器"),
                 ports: allPorts,
                 ethUpCount: upCount,
                 ethTotalCount: ethPorts.length,
@@ -558,7 +563,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Text(
-                    '以太网网口',
+                    tr("以太网网口"),
                     style: ui.AppTextStyle.headline.of(context),
                   ),
                   if (upCount > 0 && downCount > 0) ...[
@@ -567,9 +572,9 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
                       child: ui.SegmentedControl<_PortFilter>(
                         value: _filter,
                         segments: [
-                          (_PortFilter.all, '全部 ${ethPorts.length}'),
-                          (_PortFilter.up, '连通 $upCount'),
-                          (_PortFilter.down, '空闲 $downCount'),
+                          (_PortFilter.all, tr("全部 {0}", [ethPorts.length])),
+                          (_PortFilter.up, tr("连通 {0}", [upCount])),
+                          (_PortFilter.down, tr("空闲 {0}", [downCount])),
                         ],
                         onChanged: (v) => setState(() => _filter = v),
                       ),
@@ -595,8 +600,8 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
                       ),
                       Text(
                         ethPorts.isEmpty
-                            ? '暂未检测到物理网口信息'
-                            : '当前筛选条件下无网口',
+                            ? tr("暂未检测到物理网口信息")
+                            : tr("当前筛选条件下无网口"),
                         style: ui.AppTextStyle.subheadline.of(
                           context,
                           emphasized: true,
@@ -604,7 +609,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
                       ),
                       if (ethPorts.isEmpty && store.maofanMissing)
                         Text(
-                          '安装 MaoFan 插件后可获取完整物理端口与速率详情',
+                          tr("安装 MaoFan 插件后可获取完整物理端口与速率详情"),
                           textAlign: TextAlign.center,
                           style: ui.AppTextStyle.caption1
                               .of(context)
@@ -651,7 +656,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
               if (usbPorts.isNotEmpty) ...[
                 const SizedBox(height: 20),
                 Text(
-                  'USB 接口',
+                  tr("USB 接口"),
                   style: ui.AppTextStyle.headline.of(context),
                 ),
                 const SizedBox(height: 10),
@@ -740,7 +745,7 @@ class _PortChassisCard extends StatelessWidget {
                   spacing: 2,
                   children: [
                     Text(
-                      '面板总览',
+                      tr("面板总览"),
                       style: ui.AppTextStyle.headline.of(context),
                     ),
                     Text(
@@ -755,7 +760,7 @@ class _PortChassisCard extends StatelessWidget {
                 ),
               ),
               StatusPill(
-                label: '$ethUpCount / $ethTotalCount 连通',
+                label: tr("{0} / {1} 连通", [ethUpCount, ethTotalCount]),
                 tone: ethUpCount > 0 ? StatusTone.success : StatusTone.muted,
                 showDot: ethUpCount > 0,
               ),
@@ -809,14 +814,14 @@ class _PortChassisCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _SummaryMiniBlock(
-                  label: '在线网口',
+                  label: tr("在线网口"),
                   value: '$ethUpCount/$ethTotalCount',
                   valueColor: ethUpCount > 0 ? cs.success : null,
                 ),
               ),
               Expanded(
                 child: _SummaryMiniBlock(
-                  label: '最高协商',
+                  label: tr("最高协商"),
                   value: _formatMaxSpeed(),
                   valueColor: maxSpeedMbps >= 2500 ? cs.primary : null,
                 ),
@@ -824,11 +829,11 @@ class _PortChassisCard extends StatelessWidget {
               Expanded(
                 child: usbTotalCount > 0
                     ? _SummaryMiniBlock(
-                        label: 'USB 外设',
+                        label: tr("USB 外设"),
                         value: '$usbUpCount/$usbTotalCount',
                       )
                     : _SummaryMiniBlock(
-                        label: '累计收发',
+                        label: tr("累计收发"),
                         value: totalPortBytes > 0
                             ? FormatUtils.formatBytes(totalPortBytes)
                             : '--',
@@ -1089,7 +1094,7 @@ class _EthernetPortDetailCard extends StatelessWidget {
                   spacing: 3,
                   children: [
                     StatusPill(
-                      label: port.up ? FormatUtils.formatPortSpeed(port) : '未插线',
+                      label: port.up ? FormatUtils.formatPortSpeed(port) : tr("未插线"),
                       tone: port.up
                           ? (port.isWan ? StatusTone.info : StatusTone.success)
                           : StatusTone.muted,
@@ -1145,35 +1150,35 @@ class _EthernetPortDetailCard extends StatelessWidget {
                       child: Column(
                         children: [
                           KeyValueRow(
-                            label: '内核设备',
+                            label: tr("内核设备"),
                             value: port.name,
                             mono: true,
                             onTap: () =>
-                                copyWithToast(context, '设备名', port.name),
+                                copyWithToast(context, tr("设备名"), port.name),
                           ),
                           const ui.Divider(height: 1),
                           KeyValueRow(
-                            label: '接口介质',
-                            value: isSfp ? 'SFP+ 光口' : 'RJ45 电口',
+                            label: tr("接口介质"),
+                            value: isSfp ? tr("SFP+ 光口") : tr("RJ45 电口"),
                           ),
                           const ui.Divider(height: 1),
                           KeyValueRow(
-                            label: '链路协商',
+                            label: tr("链路协商"),
                             value: port.up
                                 ? (duplex != '--'
                                       ? '$speedFull · $duplex'
                                       : speedFull)
-                                : '未检测到链路载波',
+                                : tr("未检测到链路载波"),
                             mono: port.up,
                           ),
                           if (mac != null) ...[
                             const ui.Divider(height: 1),
                             KeyValueRow(
-                              label: 'MAC 地址',
+                              label: tr("MAC 地址"),
                               value: mac,
                               mono: true,
                               onTap: () =>
-                                  copyWithToast(context, 'MAC 地址', mac),
+                                  copyWithToast(context, tr("MAC 地址"), mac),
                             ),
                           ],
                           if (mtu != null && mtu > 0) ...[
@@ -1185,26 +1190,26 @@ class _EthernetPortDetailCard extends StatelessWidget {
                             ),
                           ],
                           const ui.Divider(height: 1),
-                          KeyValueRow(label: '逻辑归属', value: bindingLabel),
+                          KeyValueRow(label: tr("逻辑归属"), value: bindingLabel),
                           if (stats != null) ...[
                             const ui.Divider(height: 1),
                             KeyValueRow(
-                              label: '数据包',
+                              label: tr("数据包"),
                               value:
-                                  '收 ${FormatUtils.formatCompactCount(stats.rxPackets)} · 发 ${FormatUtils.formatCompactCount(stats.txPackets)}',
+                                  tr("收 {0} · 发 {1}", [FormatUtils.formatCompactCount(stats.rxPackets), FormatUtils.formatCompactCount(stats.txPackets)]),
                               mono: true,
                             ),
                             const ui.Divider(height: 1),
                             KeyValueRow(
-                              label: '错误 / 丢包',
-                              value: '累计 ${stats.totalErrors} 错误 · ${stats.totalDropped} 丢包',
+                              label: tr("错误 / 丢包"),
+                              value: tr("累计 {0} 错误 · {1} 丢包", [stats.totalErrors, stats.totalDropped]),
                               wrapValue: true,
                             ),
                           ],
                           if (directClients.isNotEmpty) ...[
                             const ui.Divider(height: 1),
                             KeyValueRow(
-                              label: '直连终端',
+                              label: tr("直连终端"),
                               value: directClients
                                   .take(3)
                                   .map((c) => c.name)
@@ -1216,7 +1221,7 @@ class _EthernetPortDetailCard extends StatelessWidget {
                     ),
                     if (hasBoundInterface)
                       ui.TonalButton(
-                        label: '查看所属网络接口',
+                        label: tr("查看所属网络接口"),
                         glyph: AppIcons.globe,
                         size: ui.TonalButtonSize.section,
                         onPressed: onOpenInterfaces,
@@ -1322,7 +1327,7 @@ class _UsbPortDetailCard extends StatelessWidget {
                   ),
                 ),
                 StatusPill(
-                  label: port.up ? '已接入' : '空闲',
+                  label: port.up ? tr("已接入") : tr("空闲"),
                   tone: port.up ? StatusTone.info : StatusTone.muted,
                   showDot: port.up,
                   compact: true,
@@ -1384,17 +1389,17 @@ class _AccelerationSection extends StatelessWidget {
     final offloadDesc = switch (offload.mode) {
       'hw' =>
         offload.hwFlows
-            ? '硬件快速转发已接管活跃连接流（HWNAT / Flow Offload）'
-            : '已启用硬件卸载，降低高带宽转发时的 CPU 占用',
-      'sfe' => '已启用 Shortcut-FE 快速路径转发引擎',
-      'sw' => '已启用软件流量卸载（Software Flow Offloading）',
-      _ => '未开启快速转发，所有流量均经由标准内核协议栈',
+            ? tr("硬件快速转发已接管活跃连接流（HWNAT / Flow Offload）")
+            : tr("已启用硬件卸载，降低高带宽转发时的 CPU 占用"),
+      'sfe' => tr("已启用 Shortcut-FE 快速路径转发引擎"),
+      'sw' => tr("已启用软件流量卸载（Software Flow Offloading）"),
+      _ => tr("未开启快速转发，所有流量均经由标准内核协议栈"),
     };
     final congDesc = cong.isBbr
-        ? '基于带宽与 RTT 估计，高延迟或弱网吞吐更佳'
+        ? tr("基于带宽与 RTT 估计，高延迟或弱网吞吐更佳")
         : (cong.label == 'CUBIC'
-              ? 'Linux 内核默认拥塞控制算法，常规网络表现稳定'
-              : '当前内核 TCP 默认拥塞控制算法');
+              ? tr("Linux 内核默认拥塞控制算法，常规网络表现稳定")
+              : tr("当前内核 TCP 默认拥塞控制算法"));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1404,12 +1409,12 @@ class _AccelerationSection extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              '硬件加速与转发',
+              tr("硬件加速与转发"),
               style: ui.AppTextStyle.headline.of(context),
             ),
             ui.TextButton(
               onPressed: onOpenFirewall,
-              child: const Text('防火墙设置'),
+              child: Text(tr("防火墙设置")),
             ),
           ],
         ),
@@ -1418,9 +1423,11 @@ class _AccelerationSection extends StatelessWidget {
           child: Column(
             children: [
               _AccelFeatureRow(
-                title: '流量加速',
-                subtitle: offloadDesc,
-                pillLabel: offload.enabled ? offload.label : '未开启',
+                title: tr("流量加速"),
+                subtitle: offload.available ? offloadDesc : tr("未读取到流量分载配置"),
+                pillLabel: offload.enabled
+                    ? offload.label
+                    : offload.statusLabel,
                 tone: offload.enabled
                     ? (offload.mode == 'hw'
                           ? StatusTone.success
@@ -1430,8 +1437,10 @@ class _AccelerationSection extends StatelessWidget {
               ),
               const ui.Divider(height: 1),
               _AccelFeatureRow(
-                title: 'TCP 拥塞控制',
-                subtitle: congDesc,
+                title: tr("TCP 拥塞控制"),
+                subtitle: features.congestion.available
+                    ? congDesc
+                    : tr("未读取到拥塞控制算法"),
                 pillLabel: cong.label,
                 tone: toneFromKey(cong.tone),
                 showDot: cong.isBbr,
@@ -1439,10 +1448,12 @@ class _AccelerationSection extends StatelessWidget {
               const ui.Divider(height: 1),
               _AccelFeatureRow(
                 title: 'FullCone NAT',
-                subtitle: fullcone.enabled
-                    ? '已开启全锥型 NAT，有助于提升联机与 P2P 穿透率'
-                    : '未开启，使用标准对称/受限 NAT 转换',
-                pillLabel: fullcone.enabled ? '已开启' : '未开启',
+                subtitle: !fullcone.available
+                    ? tr("未读取到 FullCone 配置")
+                    : fullcone.enabled
+                    ? tr("已开启全锥型 NAT，有助于提升联机与 P2P 穿透率")
+                    : tr("未开启，使用标准对称/受限 NAT 转换"),
+                pillLabel: fullcone.statusLabel,
                 tone: fullcone.enabled ? StatusTone.success : StatusTone.muted,
                 showDot: fullcone.enabled,
               ),
@@ -1453,7 +1464,7 @@ class _AccelerationSection extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              '提示：开启硬件加速或 SFE 后，部分高速连接会绕过内核 conntrack 统计，单设备流量可能低于实际值。',
+              tr("提示：开启硬件加速或 SFE 后，部分高速连接会绕过内核 conntrack 统计，单设备流量可能低于实际值。"),
               style: ui.AppTextStyle.caption2
                   .of(context)
                   .copyWith(color: cs.onSurfaceVariant),

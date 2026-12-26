@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../ui/language.dart';
 import 'app_logger.dart';
 import 'demo_router_backend.dart';
 import 'format_utils.dart';
@@ -12,6 +13,9 @@ import 'security_utils.dart';
 import 'ubus_mtwifi_ext.dart';
 import 'ubus_openclash_ext.dart';
 import 'ssh_service.dart';
+
+part 'openwrt_fallback.dart';
+part 'uu_booster.dart';
 
 class UbusException implements Exception {
   final String message;
@@ -151,8 +155,7 @@ class UbusClient {
     _tlsPolicy.updatePin(other._tlsPolicy.pinnedSha256);
   }
 
-  static const maofanRequiredMessage =
-      '该路由器未安装 MaoFan 插件，MyWRT 仅支持已安装 MaoFan 的 OpenWrt 路由器';
+  static const maofanRequiredMessage = '未检测到 MaoFan，部分功能不可用';
 
   /// Returns whether [code] indicates a missing uBus object or method
   /// (`ubus` status 3/4 or JSON-RPC `-32000` Object not found / `-32601` Method not found).
@@ -190,7 +193,7 @@ class UbusClient {
     required String baseUrl,
     required String username,
     required String password,
-    bool requireMaoFan = true,
+    bool requireMaoFan = false,
     DemoRouterBackend? demoBackend,
     String pinnedTlsSha256 = '',
     void Function(String sha256)? onPinTlsFingerprint,
@@ -223,7 +226,8 @@ class UbusClient {
       sw.stop();
       return (
         ok: true,
-        message: 'uBus + MaoFan 验证成功$boardSummary (${sw.elapsedMilliseconds}ms)',
+        message:
+            'uBus${requireMaoFan ? ' + MaoFan' : ''} 验证成功$boardSummary (${sw.elapsedMilliseconds}ms)',
         latencyMs: sw.elapsedMilliseconds,
         client: candidate,
       );
@@ -989,140 +993,8 @@ class UbusClient {
     }
   }
 
-  /// Builds a lightweight OpenWrt fallback snapshot from standard built-in uBus
-  /// services (`system.board`, `system.info`, `network.interface.dump`,
-  /// `network.wireless.status`) so routers without MaoFan can still connect
-  /// while showing the persistent MaoFan install prompt banner.
   Future<({SnapshotResponse snapshot, Map<String, dynamic> raw})>
-  fetchOpenWrtFallbackSnapshot() async {
-    Map<String, dynamic> board = const {};
-    Map<String, dynamic> info = const {};
-    Map<String, dynamic> ifaceDump = const {};
-    Map<String, dynamic> wifiStatus = const {};
-
-    await Future.wait<void>([
-      call('system', 'board').then((v) => board = v).catchError((_) => const <String, dynamic>{}),
-      call('system', 'info').then((v) => info = v).catchError((_) => const <String, dynamic>{}),
-      call('network.interface', 'dump').then((v) => ifaceDump = v).catchError((_) => const <String, dynamic>{}),
-      call('network.wireless', 'status').then((v) => wifiStatus = v).catchError((_) => const <String, dynamic>{}),
-    ]);
-
-    final releaseMap = asMap(board['release']);
-    final model = asStr(board['model']) ??
-        asStr(board['board_name']) ??
-        asStr(board['hostname']) ??
-        'OpenWrt Router';
-    final releaseDesc = asStr(releaseMap['description']) ??
-        asStr(releaseMap['version']) ??
-        'OpenWrt';
-    final uptime = asInt(info['uptime']) ?? 0;
-    final memMap = asMap(info['memory']);
-
-    final wans = <Map<String, dynamic>>[];
-    for (final rawIface in asList(ifaceDump['interface'])) {
-      final m = asMap(rawIface);
-      final name = asStr(m['interface']) ?? '';
-      if (name.isEmpty || name == 'loopback' || name == 'lan') continue;
-      if (!name.toLowerCase().contains('wan') &&
-          asStr(m['proto']) != 'pppoe' &&
-          asStr(m['proto']) != 'dhcp') {
-        continue;
-      }
-      final ipv4List = asList(m['ipv4-address']);
-      final firstIp = ipv4List.isNotEmpty
-          ? asStr(asMap(ipv4List.first)['address'])
-          : null;
-      final routes = asList(m['route']);
-      String? gw;
-      for (final r in routes) {
-        final rm = asMap(r);
-        if (asStr(rm['target']) == '0.0.0.0') {
-          gw = asStr(rm['nexthop']);
-          break;
-        }
-      }
-      wans.add({
-        'name': name,
-        'label': name.toUpperCase(),
-        'role': 'wan',
-        'up': asBool(m['up']),
-        'device': asStr(m['l3_device']) ?? asStr(m['device']) ?? name,
-        'proto': asStr(m['proto']) ?? '',
-        'uptime': asInt(m['uptime']) ?? 0,
-        'ip': ?firstIp,
-        'gateway': ?gw,
-        'dns': asList(m['dns-server']).map((e) => e.toString()).toList(),
-      });
-    }
-
-    final primaryWan = wans.isNotEmpty
-        ? wans.firstWhere(
-            (w) => w['up'] == true,
-            orElse: () => wans.first,
-          )
-        : <String, dynamic>{
-            'name': 'wan',
-            'role': 'wan',
-            'up': false,
-          };
-
-    final radios = <Map<String, dynamic>>[];
-    wifiStatus.forEach((radioName, radioVal) {
-      final rm = asMap(radioVal);
-      final cfg = asMap(rm['config']);
-      final bandRaw = (asStr(cfg['band']) ?? '').toLowerCase();
-      final band = bandRaw.contains('6')
-          ? '6 GHz'
-          : (bandRaw.contains('5') ? '5 GHz' : '2.4 GHz');
-      final channel = asInt(cfg['channel']);
-      final htmode = asStr(cfg['htmode']);
-      for (final rawIf in asList(rm['interfaces'])) {
-        final im = asMap(rawIf);
-        final icfg = asMap(im['config']);
-        final ssid = asStr(icfg['ssid']) ?? '';
-        if (ssid.isEmpty) continue;
-        radios.add({
-          'device': asStr(im['ifname']) ?? radioName,
-          'ssid': ssid,
-          'band': band,
-          'channel': ?channel,
-          'htmode': ?htmode,
-          'encryption': asStr(icfg['encryption']) ?? 'none',
-          'clients': 0,
-        });
-      }
-    });
-
-    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final raw = <String, dynamic>{
-      'time': nowSec,
-      'uptime': uptime,
-      'board': {
-        'model': model,
-        'hostname': asStr(board['hostname']) ?? model,
-        'release': releaseDesc,
-      },
-      'wan': primaryWan,
-      'wans': wans,
-      'memory': memMap.isNotEmpty
-          ? memMap
-          : const {'total': 0, 'free': 0, 'available': 0},
-      'radios': radios,
-      'clients': const <dynamic>[],
-      'offline_clients': const <dynamic>[],
-      'ports': const <dynamic>[],
-      'usb_ports': const <dynamic>[],
-      'connections': const {'count': 0, 'max': 0},
-      'update': const {'enabled': false, 'version': ''},
-    };
-    if (radios.isEmpty) {
-      try {
-        final mtwifiRadios = await fetchMtwifiRadioSummaries();
-        if (mtwifiRadios.isNotEmpty) raw['radios'] = mtwifiRadios;
-      } catch (_) {}
-    }
-    return (snapshot: SnapshotResponse.fromJson(raw), raw: raw);
-  }
+  fetchOpenWrtFallbackSnapshot() => _readOpenWrtSnapshot();
 
   /// Starts MaoFan 1.2.0+ background online upgrade (`maofan.upgrade_start`).
   Future<({bool ok, bool started, bool running, bool unsupported, String message})>
@@ -1864,7 +1736,46 @@ class UbusClient {
   }
 
   Future<void> wakeOnLan(String mac, {String iface = 'br-lan'}) async {
-    await call('luci.wolultra', 'wake', {'iface': iface, 'mac': mac});
+    if (!RegExp(r'^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$').hasMatch(mac)) {
+      throw UbusException(tr('MAC 地址无效'));
+    }
+    try {
+      await call('luci.wolultra', 'wake', {'iface': iface, 'mac': mac});
+      return;
+    } on UbusException catch (error) {
+      if (!isMissingObjectCode(error.code)) rethrow;
+    }
+
+    // Current LuCI exposes luci.wol. Older releases use rpcd file directly.
+    Map<String, dynamic>? tools;
+    try {
+      tools = await call('luci.wol', 'stat', {});
+    } on UbusException catch (error) {
+      if (!isMissingObjectCode(error.code)) rethrow;
+    }
+    for (final name in ['etherwake', 'wakeonlan', 'wol']) {
+      final path = '/usr/bin/$name';
+      if (tools != null) {
+        if (!asBool(tools[name])) continue;
+      } else {
+        try {
+          final stat = await call('file', 'stat', {'path': path});
+          if (stat.isEmpty) continue;
+        } on UbusException catch (error) {
+          if (error.code == 4 || error.code == 6) continue;
+          rethrow;
+        }
+      }
+      final args = [if (name == 'etherwake') ...['-i', iface], mac];
+      final result = tools == null
+          ? await call('file', 'exec', {'command': path, 'params': args})
+          : await call('luci.wol', 'exec', {'name': path, 'args': args});
+      if (asInt(result['code']) != 0) {
+        throw UbusException('$name: ${asStr(result['stderr']) ?? tr("唤醒失败")}');
+      }
+      return;
+    }
+    throw UbusException(tr('请安装 luci-app-wol 和 etherwake，或检查执行权限'));
   }
 
   /// Parses `/proc/net/dev` into a map of netdev name -> [NetworkDeviceStats].
@@ -1899,10 +1810,14 @@ class UbusClient {
   /// Fetches live kernel network device status & RX/TX counters via
   /// `network.device status`, falling back to `/proc/net/dev` for byte counters
   /// when `network.device` is unavailable or restricted by rpcd ACL.
-  Future<Map<String, NetworkDeviceStatus>> fetchDeviceStatuses() async {
+  Future<Map<String, NetworkDeviceStatus>> fetchDeviceStatuses({
+    bool optional = false,
+  }) async {
     final out = <String, NetworkDeviceStatus>{};
     try {
-      final res = await call('network.device', 'status');
+      final res = optional
+          ? await _optional('network.device', 'status')
+          : await call('network.device', 'status');
       res.forEach((key, raw) {
         if (key.isEmpty || raw is! Map) return;
         out[key] = NetworkDeviceStatus.fromJson(key, asMap(raw));
@@ -1912,7 +1827,10 @@ class UbusClient {
     final hasAnyStats = out.values.any((d) => d.stats != null);
     if (!hasAnyStats) {
       try {
-        final proc = await call('file', 'read', {'path': '/proc/net/dev'});
+        const params = {'path': '/proc/net/dev'};
+        final proc = optional
+            ? await _optional('file', 'read', params)
+            : await call('file', 'read', params);
         final parsed = parseProcNetDev(asRawStr(proc['data']) ?? '');
         parsed.forEach((name, stats) {
           final existing = out[name];

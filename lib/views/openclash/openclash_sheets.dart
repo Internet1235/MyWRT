@@ -10,6 +10,7 @@ import '../../data/openclash_models.dart';
 import '../../data/ubus_openclash_ext.dart';
 import '../../ui/app_icons.dart';
 import '../../ui/dashboard_chrome.dart';
+import 'package:maofan_router/ui/language.dart';
 
 // ==================== 1. Config Profiles Bottom Sheet ====================
 
@@ -52,9 +53,9 @@ class _ConfigsSheetPageState extends State<_ConfigsSheetPage> {
   Future<void> _delete(OpenClashConfigProfile profile) async {
     final ok = await showConfirmDialog(
       context,
-      title: '删除配置文件',
-      message: '确定要从路由器删除 ${profile.name} 吗？此操作不可撤销。',
-      confirmLabel: '删除',
+      title: tr("删除配置文件"),
+      message: tr("确定要从路由器删除 {0} 吗？此操作不可撤销。", [profile.name]),
+      confirmLabel: tr("删除"),
       destructive: true,
     );
     if (!ok || !mounted) return;
@@ -83,7 +84,7 @@ class _ConfigsSheetPageState extends State<_ConfigsSheetPage> {
       builder: (context, _) {
         final files = ctrl.uci.configFiles;
         return FlClashSheetScaffold(
-          title: '配置文件 (${files.length})',
+          title: tr("配置文件 ({0})", [files.length]),
           loading: ctrl.busyNotifier,
           pillActions: [
             BarRefreshIconButton(
@@ -105,7 +106,7 @@ class _ConfigsSheetPageState extends State<_ConfigsSheetPage> {
                       color: cs.onSurfaceVariant,
                     ),
                     Text(
-                      '未在 /etc/openclash/config 找到配置文件',
+                      tr("未在 /etc/openclash/config 找到配置文件"),
                       style: ui.AppTextStyle.subheadline
                           .of(context)
                           .copyWith(color: cs.onSurfaceVariant),
@@ -115,7 +116,7 @@ class _ConfigsSheetPageState extends State<_ConfigsSheetPage> {
               )
             else
               SheetSectionCard(
-                title: '点击切换配置，右侧可查看或编辑 YAML',
+                title: tr("点击切换配置，右侧可查看或编辑 YAML"),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                 children: [
                   for (var i = 0; i < files.length; i++) ...[
@@ -168,8 +169,8 @@ class _ConfigsSheetPageState extends State<_ConfigsSheetPage> {
                         ),
                       ),
                       if (profile.active)
-                        const StatusPill(
-                          label: '当前',
+                        StatusPill(
+                          label: tr("当前"),
                           tone: StatusTone.success,
                           compact: true,
                         ),
@@ -189,13 +190,13 @@ class _ConfigsSheetPageState extends State<_ConfigsSheetPage> {
             ),
           ),
           ui.IconButton(
-            tooltip: '查看 / 编辑 YAML',
+            tooltip: tr("查看 / 编辑 YAML"),
             onPressed: busy ? null : () => _openViewer(profile),
             icon: const ui.GlyphIcon(AppIcons.edit, size: 18),
           ),
           if (!profile.active)
             ui.IconButton(
-              tooltip: '删除配置',
+              tooltip: tr("删除配置"),
               onPressed: busy ? null : () => _delete(profile),
               icon: ui.GlyphIcon(
                 AppIcons.trash,
@@ -271,12 +272,12 @@ class _ConfigYamlEditorPageState extends State<_ConfigYamlEditorPage> {
         sshService: widget.ctrl.store.sshService,
       );
       if (mounted) {
-        showToast(context, '已保存 ${widget.profile.name}', level: ui.BannerLevel.success);
+        showToast(context, tr("已保存 {0}", [widget.profile.name]), level: ui.BannerLevel.success);
         await widget.ctrl.refreshUciConfig();
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -291,7 +292,7 @@ class _ConfigYamlEditorPageState extends State<_ConfigYamlEditorPage> {
       showBack: true,
       pillActions: [
         ui.IconButton(
-          tooltip: '保存 YAML',
+          tooltip: tr("保存 YAML"),
           onPressed: _loading || _saving ? null : _save,
           icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
         ),
@@ -306,7 +307,7 @@ class _ConfigYamlEditorPageState extends State<_ConfigYamlEditorPage> {
           DashboardCard(
             radius: 20,
             child: Text(
-              '读取配置失败：$_error',
+              tr("读取配置失败：{0}", [_error]),
               style: ui.AppTextStyle.footnote
                   .of(context)
                   .copyWith(color: cs.destructive),
@@ -321,7 +322,7 @@ class _ConfigYamlEditorPageState extends State<_ConfigYamlEditorPage> {
               fontFamily: 'monospace',
               height: 1.4,
             ),
-            decoration: const ui.InputDecoration(hintText: 'YAML 配置内容'),
+            decoration: ui.InputDecoration(hintText: tr("YAML 配置内容")),
           ),
       ],
     );
@@ -368,7 +369,7 @@ class _SubscriptionsSheetPageState extends State<_SubscriptionsSheetPage> {
 
   Future<void> _updateAll() async {
     setState(() => _updating = true);
-    final res = await widget.ctrl.runOpenClashScript('openclash.sh', '更新订阅配置');
+    final res = await widget.ctrl.runOpenClashScript('openclash.sh', tr("更新订阅配置"));
     if (mounted) {
       setState(() => _updating = false);
       showActionToast(context, res);
@@ -383,9 +384,9 @@ class _SubscriptionsSheetPageState extends State<_SubscriptionsSheetPage> {
   Future<void> _delete(OpenClashSubscription sub) async {
     final ok = await showConfirmDialog(
       context,
-      title: '删除订阅',
-      message: '确定要删除订阅 "${sub.name}" 吗？',
-      confirmLabel: '删除',
+      title: tr("删除订阅"),
+      message: tr("确定要删除订阅 \"{0}\" 吗？", [sub.name]),
+      confirmLabel: tr("删除"),
       destructive: true,
     );
     if (!ok || !mounted) return;
@@ -402,16 +403,16 @@ class _SubscriptionsSheetPageState extends State<_SubscriptionsSheetPage> {
       builder: (context, _) {
         final subs = ctrl.uci.subscriptions;
         return FlClashSheetScaffold(
-          title: '订阅管理 (${subs.length})',
+          title: tr("订阅管理 ({0})", [subs.length]),
           loading: ctrl.busyNotifier,
           pillActions: [
             ui.IconButton(
-              tooltip: '新增订阅',
+              tooltip: tr("新增订阅"),
               onPressed: () => _openEditor(),
               icon: const ui.GlyphIcon(AppIcons.plus, size: 19),
             ),
             ui.IconButton(
-              tooltip: '立即更新订阅',
+              tooltip: tr("立即更新订阅"),
               onPressed: _updating ? null : _updateAll,
               icon: const ui.GlyphIcon(AppIcons.refresh, size: 19),
             ),
@@ -430,14 +431,14 @@ class _SubscriptionsSheetPageState extends State<_SubscriptionsSheetPage> {
                       color: cs.onSurfaceVariant,
                     ),
                     Text(
-                      '暂无配置订阅，点击右上角 + 添加',
+                      tr("暂无配置订阅，点击右上角 + 添加"),
                       style: ui.AppTextStyle.subheadline
                           .of(context)
                           .copyWith(color: cs.onSurfaceVariant),
                     ),
                     ui.FilledButton(
                       onPressed: () => _openEditor(),
-                      child: const Text('新增订阅'),
+                      child: Text(tr("新增订阅")),
                     ),
                   ],
                 ),
@@ -475,8 +476,8 @@ class _SubscriptionsSheetPageState extends State<_SubscriptionsSheetPage> {
                                         ),
                                       ),
                                       if (subs[i].subConvert)
-                                        const StatusPill(
-                                          label: '订阅转换',
+                                        StatusPill(
+                                          label: tr("订阅转换"),
                                           tone: StatusTone.info,
                                           compact: true,
                                         ),
@@ -484,7 +485,7 @@ class _SubscriptionsSheetPageState extends State<_SubscriptionsSheetPage> {
                                   ),
                                   Text(
                                     subs[i].address.isEmpty
-                                        ? '未填写订阅链接'
+                                        ? tr("未填写订阅链接")
                                         : subs[i].address,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -501,7 +502,7 @@ class _SubscriptionsSheetPageState extends State<_SubscriptionsSheetPage> {
                             onChanged: (v) => _toggleEnabled(subs[i], v),
                           ),
                           ui.IconButton(
-                            tooltip: '删除订阅',
+                            tooltip: tr("删除订阅"),
                             onPressed: () => _delete(subs[i]),
                             icon: ui.GlyphIcon(
                               AppIcons.trash,
@@ -518,7 +519,7 @@ class _SubscriptionsSheetPageState extends State<_SubscriptionsSheetPage> {
               const SizedBox(height: 12),
               ui.FilledButton(
                 onPressed: _updating ? null : _updateAll,
-                child: Text(_updating ? '正在更新订阅…' : '立即更新全部已启用订阅'),
+                child: Text(_updating ? tr("正在更新订阅…") : tr("立即更新全部已启用订阅")),
               ),
             ],
           ],
@@ -580,7 +581,7 @@ class _SubscriptionEditorPageState extends State<_SubscriptionEditorPage> {
     final name = _name.text.trim();
     final addr = _address.text.trim();
     if (name.isEmpty || addr.isEmpty) {
-      showToast(context, '请填写订阅名称和链接地址', level: ui.BannerLevel.warning);
+      showToast(context, tr("请填写订阅名称和链接地址"), level: ui.BannerLevel.warning);
       return;
     }
     setState(() => _saving = true);
@@ -609,23 +610,23 @@ class _SubscriptionEditorPageState extends State<_SubscriptionEditorPage> {
   @override
   Widget build(BuildContext context) {
     return FlClashSheetScaffold(
-      title: widget.existing == null ? '新增订阅' : '编辑订阅',
+      title: widget.existing == null ? tr("新增订阅") : tr("编辑订阅"),
       showBack: true,
       pillActions: [
         ui.IconButton(
-          tooltip: '保存订阅',
+          tooltip: tr("保存订阅"),
           onPressed: _saving ? null : _save,
           icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
         ),
       ],
       children: [
-        const SheetFieldLabel('配置文件名称'),
+        SheetFieldLabel(tr("配置文件名称")),
         ui.TextField(
           controller: _name,
-          decoration: const ui.InputDecoration(hintText: '例如：MyAirport'),
+          decoration: ui.InputDecoration(hintText: tr("例如：MyAirport")),
         ),
         const SizedBox(height: 12),
-        const SheetFieldLabel('订阅链接地址'),
+        SheetFieldLabel(tr("订阅链接地址")),
         ui.TextField(
           controller: _address,
           maxLines: 3,
@@ -633,7 +634,7 @@ class _SubscriptionEditorPageState extends State<_SubscriptionEditorPage> {
           decoration: const ui.InputDecoration(hintText: 'https://...'),
         ),
         const SizedBox(height: 12),
-        const SheetFieldLabel('自定义 User-Agent（可选）'),
+        SheetFieldLabel(tr("自定义 User-Agent（可选）")),
         ui.TextField(
           controller: _ua,
           decoration: const ui.InputDecoration(hintText: 'clash.meta'),
@@ -643,31 +644,31 @@ class _SubscriptionEditorPageState extends State<_SubscriptionEditorPage> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           children: [
             _SwitchItem(
-              label: '启用此订阅',
+              label: tr("启用此订阅"),
               value: _enabled,
               onChanged: (v) => setState(() => _enabled = v),
             ),
             const ui.Divider(height: 1),
             _SwitchItem(
-              label: '启用在线订阅转换',
+              label: tr("启用在线订阅转换"),
               value: _subConvert,
               onChanged: (v) => setState(() => _subConvert = v),
             ),
             const ui.Divider(height: 1),
             _SwitchItem(
-              label: '启用 UDP 转发',
+              label: tr("启用 UDP 转发"),
               value: _udp,
               onChanged: (v) => setState(() => _udp = v),
             ),
             const ui.Divider(height: 1),
             _SwitchItem(
-              label: '跳过证书校验',
+              label: tr("跳过证书校验"),
               value: _skipCert,
               onChanged: (v) => setState(() => _skipCert = v),
             ),
             const ui.Divider(height: 1),
             _SwitchItem(
-              label: '节点添加 Emoji',
+              label: tr("节点添加 Emoji"),
               value: _emoji,
               onChanged: (v) => setState(() => _emoji = v),
             ),
@@ -675,7 +676,7 @@ class _SubscriptionEditorPageState extends State<_SubscriptionEditorPage> {
         ),
         if (_subConvert) ...[
           const SizedBox(height: 12),
-          const SheetFieldLabel('转换后端地址'),
+          SheetFieldLabel(tr("转换后端地址")),
           ui.TextField(
             controller: _convertAddr,
             decoration: const ui.InputDecoration(
@@ -684,21 +685,21 @@ class _SubscriptionEditorPageState extends State<_SubscriptionEditorPage> {
           ),
         ],
         const SizedBox(height: 12),
-        const SheetFieldLabel('保留节点关键词（可选）'),
+        SheetFieldLabel(tr("保留节点关键词（可选）")),
         ui.TextField(
           controller: _keyword,
-          decoration: const ui.InputDecoration(hintText: '香港|日本|新加坡'),
+          decoration: ui.InputDecoration(hintText: tr("香港|日本|新加坡")),
         ),
         const SizedBox(height: 12),
-        const SheetFieldLabel('排除节点关键词（可选）'),
+        SheetFieldLabel(tr("排除节点关键词（可选）")),
         ui.TextField(
           controller: _exKeyword,
-          decoration: const ui.InputDecoration(hintText: '过期|流量|官网'),
+          decoration: ui.InputDecoration(hintText: tr("过期|流量|官网")),
         ),
         const SizedBox(height: 16),
         ui.FilledButton(
           onPressed: _saving ? null : _save,
-          child: Text(_saving ? '保存中…' : '保存订阅'),
+          child: Text(_saving ? tr("保存中…") : tr("保存订阅")),
         ),
       ],
     );
@@ -748,16 +749,16 @@ class _MaintenanceSheetState extends State<_MaintenanceSheet> {
     final connected = ctrl.mihomoConnected;
 
     return FlClashSheetScaffold(
-      title: '内核与规则维护',
+      title: tr("内核与规则维护"),
       loading: ctrl.busyNotifier,
       children: [
         SheetSectionCard(
-          title: 'Mihomo 内核快捷操作',
+          title: tr("Mihomo 内核快捷操作"),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           children: [
             _ActionRow(
               glyph: AppIcons.refresh,
-              label: '热重载当前配置',
+              label: tr("热重载当前配置"),
               subtitle: 'PUT /configs?force=true',
               busy: _runningTask == 'reload',
               enabled: connected && !busy,
@@ -766,8 +767,8 @@ class _MaintenanceSheetState extends State<_MaintenanceSheet> {
             const ui.Divider(height: 1),
             _ActionRow(
               glyph: AppIcons.trash,
-              label: '清空 Fake-IP 缓存',
-              subtitle: '清除域名映射池，解决异常解析',
+              label: tr("清空 Fake-IP 缓存"),
+              subtitle: tr("清除域名映射池，解决异常解析"),
               busy: _runningTask == 'fakeip',
               enabled: connected && !busy,
               onTap: () => _run('fakeip', ctrl.flushFakeIp),
@@ -775,8 +776,8 @@ class _MaintenanceSheetState extends State<_MaintenanceSheet> {
             const ui.Divider(height: 1),
             _ActionRow(
               glyph: AppIcons.bolt,
-              label: '清空内核 DNS 缓存',
-              subtitle: '刷新 Mihomo 内存 DNS 缓存',
+              label: tr("清空内核 DNS 缓存"),
+              subtitle: tr("刷新 Mihomo 内存 DNS 缓存"),
               busy: _runningTask == 'dns',
               enabled: connected && !busy,
               onTap: () => _run('dns', ctrl.flushDnsCache),
@@ -784,7 +785,7 @@ class _MaintenanceSheetState extends State<_MaintenanceSheet> {
             const ui.Divider(height: 1),
             _ActionRow(
               glyph: AppIcons.globe,
-              label: '内核在线更新 GEO 数据库',
+              label: tr("内核在线更新 GEO 数据库"),
               subtitle: 'POST /upgrade/geo (GeoIP / GeoSite)',
               busy: _runningTask == 'geo',
               enabled: connected && !busy,
@@ -793,8 +794,8 @@ class _MaintenanceSheetState extends State<_MaintenanceSheet> {
             const ui.Divider(height: 1),
             _ActionRow(
               glyph: AppIcons.reset,
-              label: '重启 Mihomo 内核',
-              subtitle: '仅重载内核进程，保留 OpenClash 规则',
+              label: tr("重启 Mihomo 内核"),
+              subtitle: tr("仅重载内核进程，保留 OpenClash 规则"),
               busy: _runningTask == 'restartCore',
               enabled: connected && !busy,
               onTap: () => _run('restartCore', ctrl.restartCore),
@@ -803,36 +804,36 @@ class _MaintenanceSheetState extends State<_MaintenanceSheet> {
         ),
         const SizedBox(height: 14),
         SheetSectionCard(
-          title: 'OpenClash 路由器脚本任务',
+          title: tr("OpenClash 路由器脚本任务"),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           children: [
             _ActionRow(
               glyph: AppIcons.link,
-              label: '更新全部订阅配置',
+              label: tr("更新全部订阅配置"),
               subtitle: '/usr/share/openclash/openclash.sh',
               busy: _runningTask == 'sub',
               enabled: !busy,
               onTap: () => _run(
                 'sub',
-                () => ctrl.runOpenClashScript('openclash.sh', '更新订阅配置'),
+                () => ctrl.runOpenClashScript('openclash.sh', tr("更新订阅配置")),
               ),
             ),
             const ui.Divider(height: 1),
             _ActionRow(
               glyph: AppIcons.globe,
-              label: '更新 GeoIP 数据库',
+              label: tr("更新 GeoIP 数据库"),
               subtitle: 'openclash_geoip.sh',
               busy: _runningTask == 'oc_geoip',
               enabled: !busy,
               onTap: () => _run(
                 'oc_geoip',
-                () => ctrl.runOpenClashScript('openclash_geoip.sh', '更新 GeoIP'),
+                () => ctrl.runOpenClashScript('openclash_geoip.sh', tr("更新 GeoIP")),
               ),
             ),
             const ui.Divider(height: 1),
             _ActionRow(
               glyph: AppIcons.rules,
-              label: '更新 GeoSite 数据库',
+              label: tr("更新 GeoSite 数据库"),
               subtitle: 'openclash_geosite.sh',
               busy: _runningTask == 'oc_geosite',
               enabled: !busy,
@@ -840,14 +841,14 @@ class _MaintenanceSheetState extends State<_MaintenanceSheet> {
                 'oc_geosite',
                 () => ctrl.runOpenClashScript(
                   'openclash_geosite.sh',
-                  '更新 GeoSite',
+                  tr("更新 GeoSite"),
                 ),
               ),
             ),
             const ui.Divider(height: 1),
             _ActionRow(
               glyph: AppIcons.shield,
-              label: '更新大陆白名单 (Chnroute)',
+              label: tr("更新大陆白名单 (Chnroute)"),
               subtitle: 'openclash_chnroute.sh',
               busy: _runningTask == 'oc_chn',
               enabled: !busy,
@@ -855,26 +856,26 @@ class _MaintenanceSheetState extends State<_MaintenanceSheet> {
                 'oc_chn',
                 () => ctrl.runOpenClashScript(
                   'openclash_chnroute.sh',
-                  '更新大陆白名单',
+                  tr("更新大陆白名单"),
                 ),
               ),
             ),
             const ui.Divider(height: 1),
             _ActionRow(
               glyph: AppIcons.packageBox,
-              label: '更新第三方规则集',
+              label: tr("更新第三方规则集"),
               subtitle: 'openclash_rule.sh',
               busy: _runningTask == 'oc_rule',
               enabled: !busy,
               onTap: () => _run(
                 'oc_rule',
-                () => ctrl.runOpenClashScript('openclash_rule.sh', '更新规则集'),
+                () => ctrl.runOpenClashScript('openclash_rule.sh', tr("更新规则集")),
               ),
             ),
             const ui.Divider(height: 1),
             _ActionRow(
               glyph: AppIcons.power,
-              label: '重启 OpenClash 服务',
+              label: tr("重启 OpenClash 服务"),
               subtitle: '/etc/init.d/openclash restart',
               busy: _runningTask == 'svc_restart',
               enabled: !busy,
@@ -957,9 +958,9 @@ class _DnsQuerySheetState extends State<_DnsQuerySheet> {
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     return FlClashSheetScaffold(
-      title: 'DNS 解析查询',
+      title: tr("DNS 解析查询"),
       children: [
-        const SheetFieldLabel('查询域名'),
+        SheetFieldLabel(tr("查询域名")),
         Row(
           spacing: 8,
           children: [
@@ -972,7 +973,7 @@ class _DnsQuerySheetState extends State<_DnsQuerySheet> {
             ),
             ui.FilledButton(
               onPressed: _loading ? null : _query,
-              child: Text(_loading ? '查询中' : '查询'),
+              child: Text(_loading ? tr("查询中") : tr("查询")),
             ),
           ],
         ),
@@ -1002,14 +1003,14 @@ class _DnsQuerySheetState extends State<_DnsQuerySheet> {
         else if (_result != null)
           SheetSectionCard(
             title:
-                '返回 ${_result!.answers.length} 条记录 · RCODE ${_result!.status}',
+                tr("返回 {0} 条记录 · RCODE {1}", [_result!.answers.length, _result!.status]),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             children: [
               if (_result!.answers.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   child: Text(
-                    '无解析记录',
+                    tr("无解析记录"),
                     style: ui.AppTextStyle.footnote
                         .of(context)
                         .copyWith(color: cs.onSurfaceVariant),
@@ -1021,7 +1022,7 @@ class _DnsQuerySheetState extends State<_DnsQuerySheet> {
                   ui.PressRegion(
                     onTap: () => copyWithToast(
                       context,
-                      '解析结果',
+                      tr("解析结果"),
                       _result!.answers[i].data,
                     ),
                     child: Padding(
@@ -1116,7 +1117,7 @@ class _SpeedtestConfigSheetState extends State<_SpeedtestConfigSheet> {
     final ms = int.tryParse(_timeout.text.trim()) ?? 5000;
     await widget.ctrl.setDelayTestConfig(_url.text.trim(), ms);
     if (mounted) {
-      showToast(context, '测速配置已保存', level: ui.BannerLevel.success);
+      showToast(context, tr("测速配置已保存"), level: ui.BannerLevel.success);
       Navigator.of(context).pop();
     }
   }
@@ -1124,16 +1125,16 @@ class _SpeedtestConfigSheetState extends State<_SpeedtestConfigSheet> {
   @override
   Widget build(BuildContext context) {
     return FlClashSheetScaffold(
-      title: '节点测速配置',
+      title: tr("节点测速配置"),
       pillActions: [
         ui.IconButton(
-          tooltip: '保存',
+          tooltip: tr("保存"),
           onPressed: _save,
           icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
         ),
       ],
       children: [
-        const SheetFieldLabel('测速 URL'),
+        SheetFieldLabel(tr("测速 URL")),
         ui.TextField(
           controller: _url,
           decoration: const ui.InputDecoration(
@@ -1154,14 +1155,14 @@ class _SpeedtestConfigSheetState extends State<_SpeedtestConfigSheet> {
           ],
         ),
         const SizedBox(height: 14),
-        const SheetFieldLabel('超时时间（毫秒）'),
+        SheetFieldLabel(tr("超时时间（毫秒）")),
         ui.TextField(
           controller: _timeout,
           keyboardType: TextInputType.number,
           decoration: const ui.InputDecoration(hintText: '5000'),
         ),
         const SizedBox(height: 16),
-        ui.FilledButton(onPressed: _save, child: const Text('保存配置')),
+        ui.FilledButton(onPressed: _save, child: Text(tr("保存配置"))),
       ],
     );
   }
@@ -1237,33 +1238,33 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
       listenable: Listenable.merge([ctrl.statusRevision, ctrl.busyNotifier]),
       builder: (context, _) {
         final curPlugin =
-            ctrl.uci.pluginVersion ?? ctrl.store.openClash.pluginVersion ?? '未知';
-        final latestPlugin = ctrl.latestPluginVersion ?? '未获取';
-        final curCore = ctrl.version?.version ?? '未运行/未知';
-        final latestCore = ctrl.latestCoreVersion ?? '未获取';
+            ctrl.uci.pluginVersion ?? ctrl.store.openClash.pluginVersion ?? tr("未知");
+        final latestPlugin = ctrl.latestPluginVersion ?? tr("未获取");
+        final curCore = ctrl.version?.version ?? tr("未运行/未知");
+        final latestCore = ctrl.latestCoreVersion ?? tr("未获取");
         final busy = _runningTask != null || ctrl.checkingUpdate;
 
         Widget versionStatus({required bool known, required bool newer}) {
           if (ctrl.checkingUpdate || !known) {
             return StatusPill(
-              label: ctrl.checkingUpdate ? '检查中' : '待确认',
+              label: ctrl.checkingUpdate ? tr("检查中") : tr("待确认"),
               tone: StatusTone.muted,
               compact: true,
             );
           }
           return StatusPill(
-            label: newer ? '有新版本' : '已是最新',
+            label: newer ? tr("有新版本") : tr("已是最新"),
             tone: newer ? StatusTone.warning : StatusTone.success,
             compact: true,
           );
         }
 
         return FlClashSheetScaffold(
-          title: '检查与更新 OpenClash',
+          title: tr("检查与更新 OpenClash"),
           loading: ctrl.busyNotifier,
           pillActions: [
             ui.IconButton(
-              tooltip: '重新检查更新',
+              tooltip: tr("重新检查更新"),
               onPressed: ctrl.checkingUpdate
                   ? null
                   : () => unawaited(ctrl.checkForUpdates()),
@@ -1285,7 +1286,7 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
               const SizedBox(height: 12),
             ],
             SheetSectionCard(
-              title: 'OpenClash 插件 · ${ctrl.updateChannelLabel}',
+              title: tr("OpenClash 插件 · {0}", [ctrl.updateChannelLabel]),
               padding: const EdgeInsets.all(16),
               children: [
                 Row(
@@ -1298,7 +1299,7 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
                         spacing: 3,
                         children: [
                           Text(
-                            '当前版本：$curPlugin',
+                            tr("当前版本：{0}", [curPlugin]),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: ui.AppTextStyle.subheadline.of(
@@ -1308,8 +1309,8 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
                           ),
                           Text(
                             ctrl.checkingUpdate
-                                ? '正在检查更新…'
-                                : '最新版本：$latestPlugin',
+                                ? tr("正在检查更新…")
+                                : tr("最新版本：{0}", [latestPlugin]),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: ui.AppTextStyle.caption1
@@ -1331,19 +1332,19 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
                       ? null
                       : () => _runUpdate(
                           'openclash_update.sh',
-                          '更新 OpenClash 插件',
+                          tr("更新 OpenClash 插件"),
                         ),
                   child: Text(
                     _runningTask == 'openclash_update.sh'
-                        ? '正在下载并安装插件…'
-                        : '一键更新 OpenClash 插件',
+                        ? tr("正在下载并安装插件…")
+                        : tr("一键更新 OpenClash 插件"),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
             SheetSectionCard(
-              title: 'Mihomo 内核 · ${ctrl.updateChannelLabel}${ctrl.isSmartCore ? ' Smart' : ''}',
+              title: tr("Mihomo 内核 · {0}{1}", [ctrl.updateChannelLabel, ctrl.isSmartCore ? ' Smart' : '']),
               padding: const EdgeInsets.all(16),
               children: [
                 Row(
@@ -1355,7 +1356,7 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
                         spacing: 3,
                         children: [
                           Text(
-                            '当前内核：$curCore',
+                            tr("当前内核：{0}", [curCore]),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: ui.AppTextStyle.subheadline.of(
@@ -1365,8 +1366,8 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
                           ),
                           Text(
                             ctrl.checkingUpdate
-                                ? '正在检查最新内核…'
-                                : '最新版本：$latestCore',
+                                ? tr("正在检查最新内核…")
+                                : tr("最新版本：{0}", [latestCore]),
                             style: ui.AppTextStyle.caption1
                                 .of(context)
                                 .copyWith(color: cs.onSurfaceVariant),
@@ -1383,13 +1384,13 @@ class _OpenClashUpdateSheetState extends State<_OpenClashUpdateSheet> {
                 const SizedBox(height: 12),
                 ui.TonalButton(
                   label: _runningTask == 'openclash_core.sh'
-                      ? '正在更新内核…'
-                      : '一键更新 Mihomo 内核',
+                      ? tr("正在更新内核…")
+                      : tr("一键更新 Mihomo 内核"),
                   glyph: AppIcons.bolt,
                   size: ui.TonalButtonSize.section,
                   onPressed: busy
                       ? null
-                      : () => _runUpdate('openclash_core.sh', '更新 Mihomo 内核'),
+                      : () => _runUpdate('openclash_core.sh', tr("更新 Mihomo 内核")),
                 ),
               ],
             ),
@@ -1424,11 +1425,11 @@ class _ProxyProvidersSheet extends StatelessWidget {
       builder: (context, _) {
         final list = ctrl.proxyProviders;
         return FlClashSheetScaffold(
-          title: '代理集合 (${list.length})',
+          title: tr("代理集合 ({0})", [list.length]),
           loading: ctrl.busyNotifier,
           pillActions: [
             ui.IconButton(
-              tooltip: '全部更新',
+              tooltip: tr("全部更新"),
               onPressed: () async {
                 final res = await ctrl.updateAllProxyProviders();
                 if (context.mounted) showActionToast(context, res);
@@ -1450,7 +1451,7 @@ class _ProxyProvidersSheet extends StatelessWidget {
                       color: cs.onSurfaceVariant,
                     ),
                     Text(
-                      '当前配置未包含外部代理集合 (Proxy Providers)',
+                      tr("当前配置未包含外部代理集合 (Proxy Providers)"),
                       style: ui.AppTextStyle.subheadline
                           .of(context)
                           .copyWith(color: cs.onSurfaceVariant),
@@ -1495,10 +1496,10 @@ class ProxyProviderCard extends StatelessWidget {
       final exp = DateTime.fromMillisecondsSinceEpoch(sub.expire * 1000);
       final days = exp.difference(DateTime.now()).inDays;
       if (days < 0) {
-        expireLabel = '已过期';
+        expireLabel = tr("已过期");
         expireTone = StatusTone.error;
       } else if (days <= 7) {
-        expireLabel = '剩 $days 天';
+        expireLabel = tr("剩 {0} 天", [days]);
         expireTone = StatusTone.warning;
       } else {
         expireLabel = '${exp.year}-${exp.month.toString().padLeft(2, '0')}-${exp.day.toString().padLeft(2, '0')}';
@@ -1533,7 +1534,7 @@ class ProxyProviderCard extends StatelessWidget {
                           ),
                         ),
                         StatusPill(
-                          label: '${provider.proxies.length} 节点',
+                          label: tr("{0} 节点", [provider.proxies.length]),
                           tone: StatusTone.info,
                           compact: true,
                         ),
@@ -1543,7 +1544,7 @@ class ProxyProviderCard extends StatelessWidget {
                       [
                         provider.vehicleType,
                         if (provider.updatedAt != null)
-                          '更新于 ${_formatRelativeTime(provider.updatedAt!)}',
+                          tr("更新于 {0}", [_formatRelativeTime(provider.updatedAt!)]),
                       ].join(' · '),
                       style: ui.AppTextStyle.caption1
                           .of(context)
@@ -1568,7 +1569,7 @@ class ProxyProviderCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  '已用 ${FormatUtils.formatBytes(sub.used)} / ${FormatUtils.formatBytes(sub.total)}',
+                  tr("已用 {0} / {1}", [FormatUtils.formatBytes(sub.used), FormatUtils.formatBytes(sub.total)]),
                   style: ui.AppTextStyle.caption1
                       .of(context)
                       .toTabular
@@ -1590,7 +1591,7 @@ class ProxyProviderCard extends StatelessWidget {
               if (isRemote)
                 Expanded(
                   child: ui.TonalButton(
-                    label: busy ? '更新中…' : '更新订阅',
+                    label: busy ? tr("更新中…") : tr("更新订阅"),
                     glyph: AppIcons.refresh,
                     size: ui.TonalButtonSize.section,
                     onPressed: busy
@@ -1605,7 +1606,7 @@ class ProxyProviderCard extends StatelessWidget {
                 ),
               Expanded(
                 child: ui.TonalButton(
-                  label: busy ? '测速中…' : '健康检查',
+                  label: busy ? tr("测速中…") : tr("健康检查"),
                   glyph: AppIcons.bolt,
                   size: ui.TonalButtonSize.section,
                   onPressed: busy
@@ -1754,7 +1755,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
     dismissKeyboardFocus();
     await widget.ctrl.saveEndpointOverride(_draftEndpoint());
     if (mounted) {
-      showToast(context, '面板连接配置已应用', level: ui.BannerLevel.success);
+      showToast(context, tr("面板连接配置已应用"), level: ui.BannerLevel.success);
     }
   }
 
@@ -1770,7 +1771,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
     });
     await widget.ctrl.saveEndpointOverride(const OpenClashEndpointOverride());
     if (mounted) {
-      showToast(context, '已恢复自动读取路由器配置', level: ui.BannerLevel.success);
+      showToast(context, tr("已恢复自动读取路由器配置"), level: ui.BannerLevel.success);
     }
   }
 
@@ -1823,7 +1824,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('OpenClash 设置'),
+        title: Text(tr("OpenClash 设置")),
         loading: ctrl.busyNotifier,
       ),
       body: ListenableBuilder(
@@ -1838,14 +1839,14 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
             children: [
               // 1. Mihomo Control Panel Connection
               SheetSectionCard(
-                title: '控制面板连接 (Mihomo API)',
+                title: tr("控制面板连接 (Mihomo API)"),
                 padding: const EdgeInsets.all(16),
                 children: [
                   Row(
                     spacing: 8,
                     children: [
-                      const StatusPill(
-                        label: '自动识别',
+                      StatusPill(
+                        label: tr("自动识别"),
                         tone: StatusTone.info,
                         compact: true,
                       ),
@@ -1863,7 +1864,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const SheetFieldLabel('自定义主机地址（留空则自动使用当前路由器 IP）'),
+                  SheetFieldLabel(tr("自定义主机地址（留空则自动使用当前路由器 IP）")),
                   ui.TextField(
                     controller: _panelHost,
                     decoration: ui.InputDecoration(hintText: autoTarget.host),
@@ -1876,7 +1877,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const SheetFieldLabel('控制端口'),
+                            SheetFieldLabel(tr("控制端口")),
                             ui.TextField(
                               controller: _panelPort,
                               keyboardType: TextInputType.number,
@@ -1892,14 +1893,14 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const SheetFieldLabel('面板密钥 (Secret)'),
+                            SheetFieldLabel(tr("面板密钥 (Secret)")),
                             ui.TextField(
                               controller: _panelSecret,
                               obscureText: true,
                               decoration: ui.InputDecoration(
                                 hintText: autoTarget.secret.isEmpty
-                                    ? '留空自动读取 UCI'
-                                    : '已从路由器自动读取',
+                                    ? tr("留空自动读取 UCI")
+                                    : tr("已从路由器自动读取"),
                               ),
                             ),
                           ],
@@ -1909,14 +1910,14 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                   ),
                   const SizedBox(height: 8),
                   _SwitchItem(
-                    label: '使用 HTTPS / WSS 连接',
+                    label: tr("使用 HTTPS / WSS 连接"),
                     value: _panelHttps,
                     onChanged: (v) => setState(() => _panelHttps = v),
                   ),
                   const ui.Divider(height: 1),
                   _SwitchItem(
-                    label: '通过 SSH 端口转发隧道连接',
-                    subtitle: '面板仅监听 127.0.0.1 或被防火墙拦截时开启',
+                    label: tr("通过 SSH 端口转发隧道连接"),
+                    subtitle: tr("面板仅监听 127.0.0.1 或被防火墙拦截时开启"),
                     value: _preferTunnel,
                     onChanged: (v) => setState(() => _preferTunnel = v),
                   ),
@@ -1943,7 +1944,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                     children: [
                       Expanded(
                         child: ui.TonalButton(
-                          label: _testingPanel ? '测试中…' : '测试连接',
+                          label: _testingPanel ? tr("测试中…") : tr("测试连接"),
                           size: ui.TonalButtonSize.section,
                           onPressed: _testingPanel ? null : _testPanel,
                         ),
@@ -1951,7 +1952,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                       Expanded(
                         child: ui.FilledButton(
                           onPressed: _savePanel,
-                          child: const Text('应用面板设置'),
+                          child: Text(tr("应用面板设置")),
                         ),
                       ),
                     ],
@@ -1959,7 +1960,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                   const SizedBox(height: 6),
                   ui.TextButton(
                     onPressed: _resetPanel,
-                    child: const Text('恢复自动读取路由器面板配置'),
+                    child: Text(tr("恢复自动读取路由器面板配置")),
                   ),
                 ],
               ),
@@ -1968,43 +1969,43 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
               if (ctrl.mihomoConnected) ...[
                 const SizedBox(height: 16),
                 SheetSectionCard(
-                  title: '内核实时开关 (立即生效)',
+                  title: tr("内核实时开关 (立即生效)"),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 6,
                   ),
                   children: [
                     _SwitchItem(
-                      label: '允许局域网连接 (allow-lan)',
+                      label: tr("允许局域网连接 (allow-lan)"),
                       value: cfg.allowLan,
                       onChanged: (v) async {
                         final res = await ctrl.patchCoreConfig(
                           {'allow-lan': v},
-                          v ? '已开启局域网代理' : '已关闭局域网代理',
+                          v ? tr("已开启局域网代理") : tr("已关闭局域网代理"),
                         );
                         if (context.mounted) showActionToast(context, res);
                       },
                     ),
                     const ui.Divider(height: 1),
                     _SwitchItem(
-                      label: '内核 IPv6 开关',
+                      label: tr("内核 IPv6 开关"),
                       value: cfg.ipv6,
                       onChanged: (v) async {
                         final res = await ctrl.patchCoreConfig(
                           {'ipv6': v},
-                          v ? '已开启内核 IPv6' : '已关闭内核 IPv6',
+                          v ? tr("已开启内核 IPv6") : tr("已关闭内核 IPv6"),
                         );
                         if (context.mounted) showActionToast(context, res);
                       },
                     ),
                     const ui.Divider(height: 1),
                     _SwitchItem(
-                      label: '域名嗅探 (Sniffing)',
+                      label: tr("域名嗅探 (Sniffing)"),
                       value: cfg.sniffing,
                       onChanged: (v) async {
                         final res = await ctrl.patchCoreConfig(
                           {'sniffing': v},
-                          v ? '已开启域名嗅探' : '已关闭域名嗅探',
+                          v ? tr("已开启域名嗅探") : tr("已关闭域名嗅探"),
                         );
                         if (context.mounted) showActionToast(context, res);
                       },
@@ -2016,10 +2017,10 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
               // 3. OpenClash Plugin UCI Settings
               const SizedBox(height: 16),
               SheetSectionCard(
-                title: 'OpenClash 插件配置 (/etc/config/openclash)',
+                title: tr("OpenClash 插件配置 (/etc/config/openclash)"),
                 padding: const EdgeInsets.all(16),
                 children: [
-                  const SheetFieldLabel('代理运行模式 (en_mode)'),
+                  SheetFieldLabel(tr("代理运行模式 (en_mode)")),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
@@ -2033,67 +2034,67 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  const SheetFieldLabel('默认出站模式'),
+                  SheetFieldLabel(tr("默认出站模式")),
                   ui.SegmentedControl<String>(
                     value: _operationMode,
                     onChanged: (v) => setState(() => _operationMode = v),
-                    segments: const [
-                      ('rule', '规则'),
-                      ('global', '全局'),
-                      ('direct', '直连'),
+                    segments: [
+                      ('rule', tr("规则")),
+                      ('global', tr("全局")),
+                      ('direct', tr("直连")),
                     ],
                   ),
                   const SizedBox(height: 12),
                   _SwitchItem(
-                    label: '启用 Meta (Mihomo) 内核',
+                    label: tr("启用 Meta (Mihomo) 内核"),
                     value: _enableMetaCore,
                     onChanged: (v) => setState(() => _enableMetaCore = v),
                   ),
                   const ui.Divider(height: 1),
                   _SwitchItem(
-                    label: '启用 UDP 流量代理',
+                    label: tr("启用 UDP 流量代理"),
                     value: _enableUdpProxy,
                     onChanged: (v) => setState(() => _enableUdpProxy = v),
                   ),
                   const ui.Divider(height: 1),
                   _SwitchItem(
-                    label: '启用 IPv6 流量代理',
+                    label: tr("启用 IPv6 流量代理"),
                     value: _ipv6Enable,
                     onChanged: (v) => setState(() => _ipv6Enable = v),
                   ),
                   const ui.Divider(height: 1),
                   _SwitchItem(
-                    label: '允许 IPv6 DNS 解析',
+                    label: tr("允许 IPv6 DNS 解析"),
                     value: _ipv6Dns,
                     onChanged: (v) => setState(() => _ipv6Dns = v),
                   ),
                   const ui.Divider(height: 1),
                   _SwitchItem(
-                    label: '禁用 UDP QUIC（推荐）',
+                    label: tr("禁用 UDP QUIC（推荐）"),
                     value: _disableQuic,
                     onChanged: (v) => setState(() => _disableQuic = v),
                   ),
                   const ui.Divider(height: 1),
                   _SwitchItem(
-                    label: '启用 TCP 并发连接',
+                    label: tr("启用 TCP 并发连接"),
                     value: _tcpConcurrent,
                     onChanged: (v) => setState(() => _tcpConcurrent = v),
                   ),
                   const ui.Divider(height: 1),
                   _SwitchItem(
-                    label: '小闪存模式 (Small Flash)',
+                    label: tr("小闪存模式 (Small Flash)"),
                     value: _smallFlash,
                     onChanged: (v) => setState(() => _smallFlash = v),
                   ),
                   const ui.Divider(height: 1),
                   _SwitchItem(
-                    label: '启用自定义上游 DNS',
+                    label: tr("启用自定义上游 DNS"),
                     value: _customDns,
                     onChanged: (v) => setState(() => _customDns = v),
                   ),
                   const ui.Divider(height: 1),
                   _SwitchItem(
-                    label: '仅允许内网访问代理端口',
+                    label: tr("仅允许内网访问代理端口"),
                     value: _intranetAllowed,
                     onChanged: (v) => setState(() => _intranetAllowed = v),
                   ),
@@ -2105,7 +2106,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const SheetFieldLabel('控制端口'),
+                            SheetFieldLabel(tr("控制端口")),
                             ui.TextField(
                               controller: _uciCnPort,
                               keyboardType: TextInputType.number,
@@ -2118,11 +2119,11 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const SheetFieldLabel('控制面板密码'),
+                            SheetFieldLabel(tr("控制面板密码")),
                             ui.TextField(
                               controller: _uciDashSecret,
-                              decoration: const ui.InputDecoration(
-                                hintText: '留空则无密码',
+                              decoration: ui.InputDecoration(
+                                hintText: tr("留空则无密码"),
                               ),
                             ),
                           ],
@@ -2138,7 +2139,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const SheetFieldLabel('Mixed 端口'),
+                            SheetFieldLabel(tr("Mixed 端口")),
                             ui.TextField(
                               controller: _uciMixedPort,
                               keyboardType: TextInputType.number,
@@ -2150,7 +2151,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const SheetFieldLabel('HTTP 端口'),
+                            SheetFieldLabel(tr("HTTP 端口")),
                             ui.TextField(
                               controller: _uciHttpPort,
                               keyboardType: TextInputType.number,
@@ -2162,7 +2163,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const SheetFieldLabel('SOCKS 端口'),
+                            SheetFieldLabel(tr("SOCKS 端口")),
                             ui.TextField(
                               controller: _uciSocksPort,
                               keyboardType: TextInputType.number,
@@ -2178,7 +2179,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                     children: [
                       Expanded(
                         child: ui.TonalButton(
-                          label: _savingUci ? '保存中…' : '仅保存',
+                          label: _savingUci ? tr("保存中…") : tr("仅保存"),
                           size: ui.TonalButtonSize.section,
                           onPressed: _savingUci
                               ? null
@@ -2190,7 +2191,7 @@ class _OpenClashSettingsPageState extends State<OpenClashSettingsPage> {
                           onPressed: _savingUci
                               ? null
                               : () => _saveUci(restart: true),
-                          child: Text(_savingUci ? '应用中…' : '保存并重启'),
+                          child: Text(_savingUci ? tr("应用中…") : tr("保存并重启")),
                         ),
                       ),
                     ],
@@ -2343,10 +2344,10 @@ String _formatDate(DateTime dt) {
 
 String _formatRelativeTime(DateTime dt) {
   final diff = DateTime.now().difference(dt);
-  if (diff.inSeconds < 60) return '刚刚';
-  if (diff.inMinutes < 60) return '${diff.inMinutes} 分钟前';
-  if (diff.inHours < 24) return '${diff.inHours} 小时前';
-  if (diff.inDays < 30) return '${diff.inDays} 天前';
+  if (diff.inSeconds < 60) return tr("刚刚");
+  if (diff.inMinutes < 60) return tr("{0} 分钟前", [diff.inMinutes]);
+  if (diff.inHours < 24) return tr("{0} 小时前", [diff.inHours]);
+  if (diff.inDays < 30) return tr("{0} 天前", [diff.inDays]);
   return '${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
 }
 

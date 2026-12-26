@@ -11,6 +11,7 @@ import '../../ui/dashboard_chrome.dart';
 import '../../ui/perf_utils.dart';
 import 'flclash_components.dart';
 import 'openclash_sheets.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Dedicated pushed page for OpenClash logs (launched from the top-right `[⋮]`
 /// menu), featuring FlClash's bouncy spring search bar with inline `.*` regex
@@ -83,10 +84,10 @@ class _OpenClashLogsPageState extends State<OpenClashLogsPage> {
       backgroundColor: ui.SurfaceLevel.page.colorOf(cs),
       topBackdrop: const TopThemeGradient(),
       bar: FlClashSearchScaffoldBar(
-        title: const Text('运行日志'),
+        title: Text(tr("运行日志")),
         searchOpen: _searchVisible,
         searchController: _searchController,
-        searchHint: _regexMode.value ? '输入正则表达式过滤日志…' : '搜索日志关键词…',
+        searchHint: _regexMode.value ? tr("输入正则表达式过滤日志…") : tr("搜索日志关键词…"),
         onCloseSearch: _toggleSearch,
         listenable: _barListenable,
         loading: ctrl.busyNotifier,
@@ -103,13 +104,13 @@ class _OpenClashLogsPageState extends State<OpenClashLogsPage> {
         ),
         pillActionsBuilder: (_) => [
           ui.IconButton(
-            tooltip: '搜索日志',
+            tooltip: tr("搜索日志"),
             onPressed: _toggleSearch,
             icon: const ui.GlyphIcon(ui.Glyphs.search, size: 20),
           ),
           if (ctrl.logSourceIndex == 0)
             ui.IconButton(
-              tooltip: ctrl.logsPaused ? '恢复日志流' : '暂停日志流',
+              tooltip: ctrl.logsPaused ? tr("恢复日志流") : tr("暂停日志流"),
               onPressed: ctrl.mihomoConnected ? ctrl.toggleLogsPaused : null,
               icon: ui.GlyphIcon(
                 ctrl.logsPaused ? AppIcons.play : AppIcons.pause,
@@ -125,7 +126,7 @@ class _OpenClashLogsPageState extends State<OpenClashLogsPage> {
         menuBuilder: (_) => () => [
           if (ctrl.logSourceIndex == 0)
             ui.PopupMenuItem(
-              label: '日志流级别',
+              label: tr("日志流级别"),
               glyph: AppIcons.filter,
               subItems: [
                 for (final lv in const [
@@ -142,7 +143,7 @@ class _OpenClashLogsPageState extends State<OpenClashLogsPage> {
               ],
             ),
           ui.PopupMenuItem(
-            label: ctrl.logSourceIndex == 0 ? '清空内存日志' : '清空 OpenClash 日志',
+            label: ctrl.logSourceIndex == 0 ? tr("清空内存日志") : tr("清空 OpenClash 日志"),
             glyph: AppIcons.trash,
             section: const ui.PopupMenuSection(),
             danger: true,
@@ -151,7 +152,7 @@ class _OpenClashLogsPageState extends State<OpenClashLogsPage> {
                 ctrl.clearCoreLogs();
                 showToast(
                   this.context,
-                  '已清空当前日志缓冲',
+                  tr("已清空当前日志缓冲"),
                   level: ui.BannerLevel.info,
                 );
               } else {
@@ -271,7 +272,7 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
       try {
         _cachedRegex = RegExp(rawQuery, caseSensitive: false);
       } catch (_) {
-        _cachedRegexError = '正则表达式语法错误';
+        _cachedRegexError = tr("正则表达式语法错误");
       }
     }
   }
@@ -389,9 +390,9 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
                 child: ui.SegmentedControl<int>(
                   value: ctrl.logSourceIndex,
                   onChanged: ctrl.setLogSourceIndex,
-                  segments: const [
-                    (0, '内核实时日志'),
-                    (1, 'OpenClash 日志'),
+                  segments: [
+                    (0, tr("内核实时日志")),
+                    (1, tr("OpenClash 日志")),
                   ],
                 ),
               ),
@@ -415,7 +416,7 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
                             color: cs.onSurfaceVariant,
                           ),
                           Text(
-                            '内核未连接，可切换至“OpenClash 日志”查看启动记录',
+                            tr("内核未连接，可切换至“OpenClash 日志”查看启动记录"),
                             textAlign: TextAlign.center,
                             style: ui.AppTextStyle.footnote
                                 .of(context)
@@ -423,7 +424,7 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
                           ),
                           ui.FilledButton(
                             onPressed: () => ctrl.setLogSourceIndex(1),
-                            child: const Text('查看 OpenClash 日志'),
+                            child: Text(tr("查看 OpenClash 日志")),
                           ),
                         ],
                       ),
@@ -439,7 +440,7 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       children: [
                         StatusPill(
-                          label: ctrl.logsPaused ? '已暂停' : '流式接收',
+                          label: ctrl.logsPaused ? tr("已暂停") : tr("流式接收"),
                           tone: ctrl.logsPaused
                               ? StatusTone.warning
                               : StatusTone.success,
@@ -472,7 +473,7 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
                         ),
                         child: Center(
                           child: Text(
-                            ctrl.logsPaused ? '日志流已暂停' : '等待内核输出新日志…',
+                            ctrl.logsPaused ? tr("日志流已暂停") : tr("等待内核输出新日志…"),
                             style: ui.AppTextStyle.footnote
                                 .of(context)
                                 .copyWith(color: cs.onSurfaceVariant),
@@ -516,13 +517,13 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
                         spacing: 10,
                         children: [
                           Text(
-                            '暂无 OpenClash 运行日志 (/tmp/openclash.log)',
+                            tr("暂无 OpenClash 运行日志 (/tmp/openclash.log)"),
                             style: ui.AppTextStyle.footnote
                                 .of(context)
                                 .copyWith(color: cs.onSurfaceVariant),
                           ),
                           ui.TonalButton(
-                            label: '重新读取',
+                            label: tr("重新读取"),
                             glyph: AppIcons.refresh,
                             size: ui.TonalButtonSize.section,
                             onPressed: () =>
@@ -552,7 +553,7 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
                           horizontal: 12,
                           vertical: 9,
                         ),
-                        onPressed: () => copyWithToast(context, '日志行', line),
+                        onPressed: () => copyWithToast(context, tr("日志行"), line),
                         child: Text(
                           line,
                           style: ui.AppTextStyle.caption1.of(context).copyWith(
@@ -595,7 +596,7 @@ class _CoreLogRow extends StatelessWidget {
     return DashboardCard(
       radius: 16,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      onPressed: () => copyWithToast(context, '内核日志', entry.payload),
+      onPressed: () => copyWithToast(context, tr("内核日志"), entry.payload),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 5,

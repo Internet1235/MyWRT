@@ -5,6 +5,7 @@ import 'package:prism_ui/prism_ui.dart' as ui;
 
 import '../data/format_utils.dart';
 import '../data/models.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// FlClash-authentic dual-series live traffic chart powered directly by
 /// Prism UI's smooth Gaussian-blurred [ui.LineChart].
@@ -148,7 +149,7 @@ class DualBarChart extends StatelessWidget {
         height: height,
         child: Center(
           child: Text(
-            '暂无统计数据',
+            tr("暂无统计数据"),
             style: ui.AppTextStyle.footnote
                 .of(context)
                 .copyWith(color: cs.onSurfaceVariant),

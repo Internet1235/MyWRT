@@ -13,6 +13,7 @@ import '../../ui/dashboard_chrome.dart';
 import '../../ui/perf_utils.dart';
 import 'openclash_icon_library.dart';
 import 'openclash_sheets.dart';
+import 'package:maofan_router/ui/language.dart';
 
 Future<void> _showGroupActions(
   BuildContext context,
@@ -27,14 +28,14 @@ Future<void> _showGroupActions(
       title: group.name,
       children: [
         ui.TonalButton(
-          label: pinned ? '取消置顶' : '置顶代理组',
+          label: pinned ? tr("取消置顶") : tr("置顶代理组"),
           glyph: ui.Glyphs.pin,
           size: ui.TonalButtonSize.section,
           onPressed: () => Navigator.of(sheetContext).pop('pin'),
         ),
         const SizedBox(height: 10),
         ui.TonalButton(
-          label: '更换图标',
+          label: tr("更换图标"),
           glyph: AppIcons.palette,
           size: ui.TonalButtonSize.section,
           onPressed: () => Navigator.of(sheetContext).pop('icon'),
@@ -323,13 +324,13 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                 color: cs.onSurfaceVariant,
               ),
               Text(
-                widget.ctrl.uci.running ? '尚未连接到控制面板' : 'OpenClash 当前未运行',
+                widget.ctrl.uci.running ? tr("尚未连接到控制面板") : tr("OpenClash 当前未运行"),
                 style: ui.AppTextStyle.headline.of(context),
               ),
               Text(
                 widget.ctrl.uci.running
-                    ? '请前往概览页检查面板端口/密钥或使用 SSH 隧道连接'
-                    : '启动 OpenClash 后即可在此切换策略组与节点测速',
+                    ? tr("请前往概览页检查面板端口/密钥或使用 SSH 隧道连接")
+                    : tr("启动 OpenClash 后即可在此切换策略组与节点测速"),
                 textAlign: TextAlign.center,
                 style: ui.AppTextStyle.footnote
                     .of(context)
@@ -337,7 +338,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
               ),
               ui.FilledButton(
                 onPressed: widget.onJumpOverview,
-                child: const Text('前往概览'),
+                child: Text(tr("前往概览")),
               ),
             ],
           ),
@@ -366,7 +367,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                   color: cs.onSurfaceVariant,
                 ),
               Text(
-                widget.ctrl.loadingProxies ? '正在加载策略组…' : '未读取到策略组',
+                widget.ctrl.loadingProxies ? tr("正在加载策略组…") : tr("未读取到策略组"),
                 style: ui.AppTextStyle.subheadline
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
@@ -411,7 +412,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                   Padding(
                     padding: const EdgeInsets.only(left: 16, right: 6),
                     child: ui.TonalButton(
-                      label: '分组 (${groups.length})',
+                      label: tr("分组 ({0})", [groups.length]),
                       glyph: AppIcons.listLines,
                       size: ui.TonalButtonSize.compact,
                       onPressed: () => _openGroupJumpSheet(),
@@ -433,7 +434,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                       return GestureDetector(
                         onLongPress: () => _showGroupActions(context, ctrl, g),
                         child: FlClashFilterPill(
-                          badge: ctrl.isGroupPinned(g.name) ? '置顶' : null,
+                          badge: ctrl.isGroupPinned(g.name) ? tr("置顶") : null,
                           label: g.name,
                           selected: selected,
                           leading: iconUrl != null
@@ -491,8 +492,8 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                               compact: true,
                             ),
                             if (activeGroup.fixed.isNotEmpty)
-                              const StatusPill(
-                                label: '已固定',
+                              StatusPill(
+                                label: tr("已固定"),
                                 tone: StatusTone.warning,
                                 compact: true,
                               ),
@@ -512,7 +513,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                   ),
                   if (activeGroup.fixed.isNotEmpty)
                     ui.TonalButton(
-                      label: '取消固定',
+                      label: tr("取消固定"),
                       size: ui.TonalButtonSize.compact,
                       onPressed: () async {
                         final res = await ctrl.unfixGroup(activeGroup.name);
@@ -541,7 +542,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                 ),
                 child: Center(
                   child: Text(
-                    query.isNotEmpty ? '没有匹配的节点' : '当前策略组暂无可显示节点',
+                    query.isNotEmpty ? tr("没有匹配的节点") : tr("当前策略组暂无可显示节点"),
                     style: ui.AppTextStyle.footnote
                         .of(context)
                         .copyWith(color: cs.onSurfaceVariant),
@@ -635,8 +636,8 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                           Flexible(
                             child: Text(
                               q.isNotEmpty
-                                  ? '匹配 ${visibleEntries.length} / ${groups.length} 个策略组'
-                                  : '策略组 · ${groups.length}',
+                                  ? tr("匹配 {0} / {1} 个策略组", [visibleEntries.length, groups.length])
+                                  : tr("策略组 · {0}", [groups.length]),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: ui.AppTextStyle.footnote
@@ -657,13 +658,13 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                 ),
                 if (q.isEmpty)
                   ui.TonalButton(
-                    label: hasExpanded ? '收起' : '展开',
+                    label: hasExpanded ? tr("收起") : tr("展开"),
                     size: ui.TonalButtonSize.compact,
                     onPressed: hasExpanded ? collapseAll : expandAll,
                   ),
                 if (groups.length > 6)
                   ui.TonalButton(
-                    label: '定位',
+                    label: tr("定位"),
                     size: ui.TonalButtonSize.compact,
                     onPressed: () => _openGroupJumpSheet(),
                   ),
@@ -683,7 +684,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                 ),
                 child: Center(
                   child: Text(
-                    '没有匹配的策略组或节点',
+                    tr("没有匹配的策略组或节点"),
                     style: ui.AppTextStyle.footnote
                         .of(context)
                         .copyWith(color: cs.onSurfaceVariant),
@@ -706,17 +707,17 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                 final testing = ctrl.testingGroups.value.contains(g.name);
                 final isPrimaryGroup = g.name == ctrl.selectedGroupName;
                 final shortType = switch (g.type.toLowerCase()) {
-                  'selector' || 'select' => '手动',
-                  'urltest' => '自动',
-                  'fallback' => '容灾',
-                  'loadbalance' => '均衡',
-                  'smart' => '智能',
-                  'relay' => '链式',
+                  'selector' || 'select' => tr("手动"),
+                  'urltest' => tr("自动"),
+                  'fallback' => tr("容灾"),
+                  'loadbalance' => tr("均衡"),
+                  'smart' => tr("智能"),
+                  'relay' => tr("链式"),
                   _ => g.displayType,
                 };
                 final selectionLabel = chain.length > 1
                     ? chain.skip(1).join(' → ')
-                    : (g.now.isNotEmpty ? g.now : '${g.all.length} 节点');
+                    : (g.now.isNotEmpty ? g.now : tr("{0} 节点", [g.all.length]));
                 final groupIconUrl = ctrl.resolveGroupIcon(g);
 
                 return DashboardCard(
@@ -794,7 +795,7 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                             ),
                             if (g.fixed.isNotEmpty)
                               ui.TonalButton(
-                                label: '解固',
+                                label: tr("解固"),
                                 size: ui.TonalButtonSize.compact,
                                 onPressed: () async {
                                   final res = await ctrl.unfixGroup(g.name);
@@ -918,7 +919,7 @@ class _InlineLeafDelay extends StatelessWidget {
         if (delay == null) return const SizedBox.shrink();
         if (delay <= 0) {
           return Text(
-            '超时',
+            tr("超时"),
             style: ui.AppTextStyle.caption2
                 .of(context, emphasized: true)
                 .copyWith(color: cs.destructive),
@@ -974,11 +975,11 @@ class _GroupJumpSheetState extends State<_GroupJumpSheet> {
               .toList();
 
     return FlClashSheetScaffold(
-      title: '快速切换策略组 (${groups.length})',
+      title: tr("快速切换策略组 ({0})", [groups.length]),
       children: [
         ui.SearchField(
           controller: _filterCtrl,
-          hintText: '搜索策略组名称或当前节点…',
+          hintText: tr("搜索策略组名称或当前节点…"),
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 12),
@@ -987,7 +988,7 @@ class _GroupJumpSheetState extends State<_GroupJumpSheet> {
             padding: const EdgeInsets.symmetric(vertical: 28),
             child: Center(
               child: Text(
-                '没有匹配的策略组',
+                tr("没有匹配的策略组"),
                 style: ui.AppTextStyle.footnote
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
@@ -1305,7 +1306,7 @@ class _ProxyNodeCard extends StatelessWidget {
     }
     if (delay <= 0) {
       return Text(
-        '超时',
+        tr("超时"),
         style: ui.AppTextStyle.caption1
             .of(context, emphasized: true)
             .copyWith(color: cs.destructive),

@@ -8,11 +8,11 @@ import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
 import 'data/app_logger.dart';
-import 'data/models.dart';
 import 'data/router_store.dart';
 import 'ui/app_icons.dart';
 import 'ui/dashboard_chrome.dart';
 import 'ui/localizations.dart';
+import 'ui/language.dart';
 import 'ui/perf_utils.dart';
 import 'views/apps_view.dart';
 import 'views/clients_view.dart';
@@ -38,7 +38,7 @@ void main() {
     prevFlutterError?.call(details);
   };
   PlatformDispatcher.instance.onError = (error, stack) {
-    AppLogger.instance.error('Zone', '未捕获异常', error, stack);
+    AppLogger.instance.error('Zone', tr("未捕获异常"), error, stack);
     return false;
   };
   runApp(const MaofanRouterApp());
@@ -84,12 +84,17 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
   }
 
   @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (_store.languageKey == 'system') setState(() {});
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
-      AppLogger.instance.info('Lifecycle', '应用进入后台，刷新日志持久化');
+      AppLogger.instance.info('Lifecycle', tr("应用进入后台，刷新日志持久化"));
       unawaited(AppLogger.instance.flush());
     } else if (state == AppLifecycleState.resumed) {
-      AppLogger.instance.info('Lifecycle', '应用回到前台');
+      AppLogger.instance.info('Lifecycle', tr("应用回到前台"));
     }
     if (!_store.loggedIn) return;
     if (state == AppLifecycleState.resumed) {
@@ -102,7 +107,7 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
 
   @override
   void didHaveMemoryPressure() {
-    AppLogger.instance.warn('Lifecycle', '收到系统内存紧张通知，清理图片与列表缓存');
+    AppLogger.instance.warn('Lifecycle', tr("收到系统内存紧张通知，清理图片与列表缓存"));
     _store.handleMemoryPressure();
     PaintingBinding.instance.imageCache.clear();
   }
@@ -136,6 +141,8 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
       listenable: _store.appRevision,
       builder: (context, _) {
         _ensureThemes();
+        final locale = resolveLanguage(_store.languageKey, WidgetsBinding.instance.platformDispatcher.locales);
+        appLanguage = locale;
         return ui.PrismApp(
           title: 'MyWRT',
           debugShowCheckedModeBanner: false,
@@ -143,8 +150,8 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
           darkTheme: _darkTheme,
           themeMode: _store.themeMode,
           liquidGlass: _store.liquidGlassQuality,
-          locale: const Locale('zh', 'CN'),
-          supportedLocales: const [Locale('zh', 'CN')],
+          locale: locale,
+          supportedLocales: appLocales,
           localizationsDelegates: const [
             MaofanLocalizationsDelegate(),
             GlobalWidgetsLocalizations.delegate,
@@ -229,6 +236,7 @@ class _RouterShellState extends State<RouterShell> {
       _clientsSearchVisible,
       store.dashboardLayoutRevision,
       store.clientsFilterRevision,
+      store.appRevision,
       store.appsRevision,
       store.profilesRevision,
     ]);
@@ -388,7 +396,7 @@ class _RouterShellState extends State<RouterShell> {
   Widget _buildHomeTitleWidget(BuildContext context) {
     final store = widget.store;
     if (store.dashboardEditing) {
-      return const Text('编辑主页', maxLines: 1, overflow: TextOverflow.ellipsis);
+      return Text(tr("编辑主页"), maxLines: 1, overflow: TextOverflow.ellipsis);
     }
     final cs = context.colorScheme;
     return GestureDetector(
@@ -423,9 +431,9 @@ class _RouterShellState extends State<RouterShell> {
   Widget _buildTitleForTab(BuildContext context, int tab) {
     if (tab == 0) return _buildHomeTitleWidget(context);
     final label = switch (tab) {
-      1 => '终端',
-      2 => '应用',
-      _ => '配置',
+      1 => tr("终端"),
+      2 => tr("应用"),
+      _ => tr("配置"),
     };
     return Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
   }
@@ -434,24 +442,24 @@ class _RouterShellState extends State<RouterShell> {
     final store = widget.store;
     return [
       ui.PopupMenuItem(
-        label: '编辑卡片',
+        label: tr("编辑卡片"),
         glyph: AppIcons.edit,
         onPressed: () => store.setDashboardEditing(true),
       ),
       ui.PopupMenuItem(
-        label: '添加卡片',
+        label: tr("添加卡片"),
         glyph: AppIcons.plus,
         onPressed: () => showAddDashboardCardSheet(context, store),
       ),
       ui.PopupMenuItem(
-        label: '外观模式',
+        label: tr("外观模式"),
         glyph: AppIcons.palette,
         section: const ui.PopupMenuSection(),
         subItems: [
-          for (final entry in const [
-            ('system', '跟随系统'),
-            ('light', '浅色模式'),
-            ('dark', '深色模式'),
+          for (final entry in [
+            ('system', tr("跟随系统")),
+            ('light', tr("浅色模式")),
+            ('dark', tr("深色模式")),
           ])
             ui.PopupMenuItem(
               label: entry.$2,
@@ -461,24 +469,24 @@ class _RouterShellState extends State<RouterShell> {
         ],
       ),
       ui.PopupMenuItem(
-        label: '刷新频率',
+        label: tr("刷新频率"),
         glyph: AppIcons.timer,
         subItems: [
           for (final sec in const [2, 3, 5, 10])
             ui.PopupMenuItem(
-              label: '$sec 秒',
+              label: tr("{0} 秒", [sec]),
               checked: store.refreshSeconds == sec,
               onPressed: () => unawaited(store.setRefreshSeconds(sec)),
             ),
         ],
       ),
       ui.PopupMenuItem(
-        label: '恢复默认布局',
+        label: tr("恢复默认布局"),
         glyph: AppIcons.reset,
         section: const ui.PopupMenuSection(),
         onPressed: () {
           unawaited(store.resetDashboardCards());
-          showToast(context, '已恢复默认卡片布局', level: ui.BannerLevel.success);
+          showToast(context, tr("已恢复默认卡片布局"), level: ui.BannerLevel.success);
         },
       ),
     ];
@@ -493,12 +501,12 @@ class _RouterShellState extends State<RouterShell> {
     final store = widget.store;
     return [
       ui.PopupMenuItem(
-        label: '刷新应用状态',
+        label: tr("刷新应用状态"),
         glyph: AppIcons.refresh,
         onPressed: () => unawaited(store.refreshApps(showIndicator: true)),
       ),
       ui.PopupMenuItem(
-        label: '软件包管理',
+        label: tr("软件包管理"),
         glyph: AppIcons.packageBox,
         section: const ui.PopupMenuSection(),
         onPressed: _openPackageManagerSheet,
@@ -510,7 +518,7 @@ class _RouterShellState extends State<RouterShell> {
     final store = widget.store;
     return [
       ui.PopupMenuItem(
-        label: '刷新全部配置',
+        label: tr("刷新全部配置"),
         glyph: AppIcons.refresh,
         onPressed: () {
           unawaited(store.refreshSnapshot(showIndicator: true));
@@ -519,16 +527,16 @@ class _RouterShellState extends State<RouterShell> {
         },
       ),
       ui.PopupMenuItem(
-        label: '重启路由器',
+        label: tr("重启路由器"),
         glyph: AppIcons.power,
         danger: true,
         section: const ui.PopupMenuSection(),
         onPressed: () async {
           final confirmed = await showConfirmDialog(
             context,
-            title: '确认重启路由器',
-            message: '路由器将断开所有网络连接并重新启动，通常需要 60–90 秒恢复。',
-            confirmLabel: '立即重启',
+            title: tr("确认重启路由器"),
+            message: tr("路由器将断开所有网络连接并重新启动，通常需要 60–90 秒恢复。"),
+            confirmLabel: tr("立即重启"),
             destructive: true,
           );
           if (!confirmed || !context.mounted) return;
@@ -547,20 +555,13 @@ class _RouterShellState extends State<RouterShell> {
     return ui.PrismScaffold(
       backgroundColor: ui.SurfaceLevel.page.colorOf(cs),
       topBackdrop: const TopThemeGradient(),
-      headerListenable: store.appRevision,
-      headerBuilder: (_) => store.maofanMissing
-          ? const MaofanMissingBanner(
-              installCommand: MaofanReleaseInfo.defaultInstallCmd,
-              directCommand: MaofanReleaseInfo.directInstallCmd,
-            )
-          : null,
       bar: FlClashSearchScaffoldBar(
         showBack: false,
         listenable: _barListenable,
         loading: store.busyNotifier,
         searchOpen: _selected == 1 ? _clientsSearchVisible : _idleSearchVisible,
         searchController: _selected == 1 ? _clientsSearchCtrl : _idleSearchCtrl,
-        searchHint: '搜索设备、IP、MAC…',
+        searchHint: tr("搜索设备、IP、MAC…"),
         onCloseSearch: _closeClientsSearch,
         titleBuilder: (barCtx) => AnimatedSwitcher(
           duration: const Duration(milliseconds: 180),
@@ -578,17 +579,17 @@ class _RouterShellState extends State<RouterShell> {
           if (_selected == 0 && store.dashboardEditing) {
             return [
               ui.IconButton(
-                tooltip: '添加卡片',
+                tooltip: tr("添加卡片"),
                 onPressed: () => showAddDashboardCardSheet(barCtx, store),
                 icon: const ui.GlyphIcon(AppIcons.plus, size: 20),
               ),
               ui.IconButton(
-                tooltip: '恢复默认',
+                tooltip: tr("恢复默认"),
                 onPressed: () {
                   unawaited(store.resetDashboardCards());
                   showToast(
                     barCtx,
-                    '已恢复默认卡片布局',
+                    tr("已恢复默认卡片布局"),
                     level: ui.BannerLevel.success,
                   );
                 },
@@ -602,16 +603,16 @@ class _RouterShellState extends State<RouterShell> {
               onPressed: _refreshActiveTab,
             ),
             ui.IconButton(
-              tooltip: '应用设置',
+              tooltip: tr("应用设置"),
               onPressed: _openAppSettings,
               icon: const ui.GlyphIcon(AppIcons.settings, size: 20),
             ),
           ];
         },
         standaloneActions: switch (_selected) {
-          1 => [
+          1 when !store.maofanMissing => [
             GlassCircleButton(
-              tooltip: '搜索终端',
+              tooltip: tr("搜索终端"),
               onPressed: _toggleClientsSearch,
               icon: const ui.GlyphIcon(ui.Glyphs.search, size: 20),
             ),
@@ -622,7 +623,7 @@ class _RouterShellState extends State<RouterShell> {
             ? [
                 ui.ElasticPress(
                   child: ui.IconButton(
-                    tooltip: '软件包管理',
+                    tooltip: tr("软件包管理"),
                     onPressed: _openPackageManagerSheet,
                     icon: const ui.GlyphIcon(AppIcons.plus, size: 19),
                   ),
@@ -633,7 +634,7 @@ class _RouterShellState extends State<RouterShell> {
           if (_selected == 0 && store.dashboardEditing) return null;
           return switch (_selected) {
             0 => () => _homeMenuItems(barCtx),
-            1 => _clientsMenuItems,
+            1 => store.maofanMissing ? null : _clientsMenuItems,
             2 => () => _appsMenuItems(barCtx),
             _ => () => _configMenuItems(barCtx),
           };
@@ -641,7 +642,7 @@ class _RouterShellState extends State<RouterShell> {
         accentActionBuilder: (_) {
           if (_selected == 0 && store.dashboardEditing) {
             return GlassCircleButton(
-              tooltip: '完成编辑',
+              tooltip: tr("完成编辑"),
               isSelected: true,
               onPressed: () => store.setDashboardEditing(false),
               icon: const ui.GlyphIcon(ui.Glyphs.check, size: 20),
@@ -739,22 +740,22 @@ class _RouterShellState extends State<RouterShell> {
               valueListenable: _dockCollapse,
               builder: (_, compact, _) => ui.NavigationDock(
                 compact: compact,
-                destinations: const [
+                destinations: [
                   ui.NavigationDockDestination(
                     glyph: AppIcons.dashboard,
-                    label: '主页',
+                    label: tr("主页"),
                   ),
                   ui.NavigationDockDestination(
                     glyph: AppIcons.devices,
-                    label: '终端',
+                    label: tr("终端"),
                   ),
                   ui.NavigationDockDestination(
                     glyph: AppIcons.apps,
-                    label: '应用',
+                    label: tr("应用"),
                   ),
                   ui.NavigationDockDestination(
                     glyph: AppIcons.config,
-                    label: '配置',
+                    label: tr("配置"),
                   ),
                 ],
                 selectedIndex: _selected,

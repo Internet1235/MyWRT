@@ -10,6 +10,7 @@ import 'app_logger.dart';
 import 'demo_router_backend.dart';
 import 'format_utils.dart';
 import 'models.dart';
+import 'local_traffic.dart';
 import 'passwall_models.dart';
 import 'prefs_store.dart';
 import 'ssh_service.dart';
@@ -17,6 +18,7 @@ import 'ubus_client.dart';
 import 'ubus_homeproxy_ext.dart';
 import 'ubus_openwrt_ext.dart';
 import 'ubus_passwall_ext.dart';
+import 'package:maofan_router/ui/language.dart';
 
 export 'homeproxy_models.dart';
 export 'passwall_models.dart';
@@ -180,6 +182,15 @@ class RouterStore extends ChangeNotifier {
 
   // Appearance (FlClash-inspired Prism UI settings)
   int seedArgb = 0xFF2F6BFF;
+  String languageKey = 'system';
+
+  Future<void> setLanguage(String value) async {
+    if (languageKey == value) return;
+    languageKey = value;
+    await prefs.setString('language', value);
+    _bumpApp();
+  }
+
   String themeModeKey = 'system'; // system | light | dark
   String colorStyleKey = 'vivid'; // vivid | soft | tinted | monochrome
   String glassQualityKey = 'standard'; // standard | ultra | off
@@ -242,6 +253,7 @@ class RouterStore extends ChangeNotifier {
   OpenClashSummary openClash = const OpenClashSummary();
   PassWallSummary passWall = const PassWallSummary();
   HomeProxySummary homeProxy = const HomeProxySummary();
+  UuBooster uuBooster = const UuBooster();
   NetworkShareState networkShare = const NetworkShareState();
   ProxyOutboundIpInfo? proxyOutboundIp;
   bool loadingApps = false;
@@ -265,6 +277,20 @@ class RouterStore extends ChangeNotifier {
   // MaoFan 1.2.0 online update & notices state
   String maofanInstalledVersion = '';
   bool maofanMissing = false;
+  DateTime? _nextMaofanProbe;
+  LocalTraffic? _localTraffic;
+  TrafficStats get trafficStats =>
+      _localTraffic?.stats ?? snapshot?.trafficStats ?? const TrafficStats();
+  bool get hasLiveRate => !maofanMissing || _localTraffic?.rate != null;
+
+  String get _maofanNoticeKey => 'maofanNoticeDismissed_$activeProfileId';
+  bool get showMaofanNotice =>
+      maofanMissing && !prefs.getBool(_maofanNoticeKey);
+  Future<void> dismissMaofanNotice() async {
+    await prefs.setBool(_maofanNoticeKey, true);
+    _bumpApp();
+  }
+
   MaofanReleaseInfo? maofanLatestRelease;
   bool checkingMaofanUpdate = false;
   String? maofanUpdateCheckError;
@@ -593,6 +619,7 @@ class RouterStore extends ChangeNotifier {
         : '';
     refreshSeconds = prefs.getInt('refreshSeconds', fallback: 3).clamp(2, 15);
     seedArgb = prefs.getInt('seedArgb', fallback: 0xFF2F6BFF).toUnsigned(32);
+    languageKey = prefs.getString('language', fallback: 'system');
     themeModeKey = prefs.getString('themeMode', fallback: 'system');
     colorStyleKey = prefs.getString('colorStyle', fallback: 'vivid');
     glassQualityKey = prefs.getString('glassQuality', fallback: 'standard');
@@ -635,7 +662,7 @@ class RouterStore extends ChangeNotifier {
       // Immediately hydrate remembered Home snapshot + Apps cache so launching
       // the app avoids flashing Login while verification runs on an isolated
       // candidate client. Notice `_client` is NOT given credentials until
-      // MaoFan verification succeeds, preventing early unverified RPCs.
+      // login succeeds, preventing early unverified RPCs.
       _hydrateProfileCache(activeProfileId);
       loggedIn = true;
       autoConnecting = true;
@@ -973,32 +1000,12 @@ class RouterStore extends ChangeNotifier {
         username: cleanUser,
         password: password,
       );
-      // Try MaoFan snapshot first; if the router does not have MaoFan installed,
-      // connect cleanly via standard OpenWrt uBus fallback and display the
-      // persistent red MaoFan install prompt banner at the top of the UI.
-      late final ({SnapshotResponse snapshot, Map<String, dynamic> raw}) initSnap;
-      var detectedMaofanMissing = false;
-      try {
-        initSnap = await candidate.fetchSnapshotWithRaw(includeHistory: true);
-      } on UbusException catch (e) {
-        if (UbusClient.isMissingObjectCode(e.code) ||
-            e.message.contains('未找到接口对象 maofan') ||
-            e.message.contains('MaoFan')) {
-          detectedMaofanMissing = true;
-          AppLogger.instance.warn(
-            'RouterStore',
-            '未检测到 MaoFan 插件 (${e.code ?? 4})，进入 OpenWrt 基础模式并常驻安装提示',
-          );
-          initSnap = await candidate.fetchOpenWrtFallbackSnapshot();
-        } else {
-          await candidate.logout();
-          rethrow;
-        }
-      }
+      final initSnap = await _readSnapshot(candidate, includeHistory: true);
+      final detectedMaofanMissing = initSnap.native;
 
       if (_disposed) {
         candidate.dispose();
-        return (ok: false, message: '已取消');
+        return (ok: false, message: tr("已取消"));
       }
 
       _cancelAutoReconnect();
@@ -1045,6 +1052,10 @@ class RouterStore extends ChangeNotifier {
       loggingIn = false;
       autoConnecting = false;
       maofanMissing = detectedMaofanMissing;
+      _localTraffic = null;
+      _prevCpu = null;
+      computedCpuPercent = null;
+      _prevCounters = null;
       lastError = null;
       _historyBootstrapped = false;
       rxSeries.clear();
@@ -1073,18 +1084,16 @@ class RouterStore extends ChangeNotifier {
       unawaited(refreshApps());
       AppLogger.instance.info(
         'RouterStore',
-        '路由器连接成功：$normalizedHost (user=$cleanUser, maofan=${!detectedMaofanMissing})',
+        tr("路由器连接成功：{0} (user={1}, maofan={2})", [normalizedHost, cleanUser, !detectedMaofanMissing]),
       );
       return (
         ok: true,
-        message: detectedMaofanMissing
-            ? '已连接路由器（未检测到 MaoFan 插件）'
-            : '已连接路由器',
+        message: showMaofanNotice ? tr("已连接路由器（未检测到 MaoFan 插件）") : tr("已连接路由器"),
       );
     } on UbusException catch (e) {
       AppLogger.instance.error(
         'RouterStore',
-        '登录失败 ($normalizedHost, code=${e.code})',
+        tr("登录失败 ({0}, code={1})", [normalizedHost, e.code]),
         e,
       );
       candidate.dispose();
@@ -1249,10 +1258,10 @@ class RouterStore extends ChangeNotifier {
   }
 
   Future<RouterProfile> addDemoRouterProfile() async {
-    var name = '测试路由器';
+    var name = tr("测试路由器");
     var seq = 2;
     while (routerProfiles.any((p) => p.name.trim() == name)) {
-      name = '测试路由器 $seq';
+      name = tr("测试路由器 {0}", [seq]);
       seq++;
     }
     final demo = RouterProfile.createDemo(name: name);
@@ -1281,7 +1290,7 @@ class RouterStore extends ChangeNotifier {
   Future<ActionResult> resetDemoRouterState(String profileId) async {
     final profile = _profileById(profileId);
     if (profile == null || !profile.isDemo) {
-      return (ok: false, message: '仅测试路由器支持重置模拟数据');
+      return (ok: false, message: tr("仅测试路由器支持重置模拟数据"));
     }
     demoBackendFor(profile).reset();
     await _clearProfileCache(profileId);
@@ -1297,7 +1306,7 @@ class RouterStore extends ChangeNotifier {
       unawaited(refreshSystem());
       unawaited(refreshApps());
     }
-    return (ok: true, message: '已重置测试路由器模拟数据');
+    return (ok: true, message: tr("已重置测试路由器模拟数据"));
   }
 
   /// Moves the router profile from [oldIndex] to [newIndex] (already adjusted,
@@ -1317,10 +1326,10 @@ class RouterStore extends ChangeNotifier {
 
   Future<ActionResult> deleteRouterProfile(String id) async {
     if (routerProfiles.length <= 1) {
-      return (ok: false, message: '至少需要保留一个路由器配置');
+      return (ok: false, message: tr("至少需要保留一个路由器配置"));
     }
     if (id == activeProfileId) {
-      return (ok: false, message: '请先切换到其他路由器再删除当前项');
+      return (ok: false, message: tr("请先切换到其他路由器再删除当前项"));
     }
     routerProfiles = [
       for (final p in routerProfiles)
@@ -1329,30 +1338,32 @@ class RouterStore extends ChangeNotifier {
     _demoBackends.remove(id);
     await prefs.removeSecret(_profileSecretKey(id));
     await prefs.removeSecret(_terminalKey(id));
+    await prefs.remove('maofanNoticeDismissed_$id');
+    await prefs.remove(LocalTraffic.key(id));
     await _clearProfileCache(id);
     await _persistProfiles();
     _bumpProfiles();
-    return (ok: true, message: '已删除路由器配置');
+    return (ok: true, message: tr("已删除路由器配置"));
   }
 
   Future<RouterConnectionTestResult> testRouterProfile(
     RouterProfile profile,
   ) async {
     if (profile.isDemo) {
-      return const RouterConnectionTestResult(
+      return RouterConnectionTestResult(
         ubusOk: true,
-        ubusMessage: '测试路由器本地模拟 · uBus + MaoFan 正常 (3ms)',
+        ubusMessage: tr("测试路由器本地模拟 · uBus + MaoFan 正常 (3ms)"),
         ubusLatencyMs: 3,
         sshOk: true,
-        sshMessage: '模拟 SSH 终端就绪 (2ms)',
+        sshMessage: tr("模拟 SSH 终端就绪 (2ms)"),
         sshLatencyMs: 2,
       );
     }
     final baseUrl = profile.normalizedBaseUrl;
     if (baseUrl.isEmpty) {
-      return const RouterConnectionTestResult(
+      return RouterConnectionTestResult(
         ubusOk: false,
-        ubusMessage: '请输入有效的路由器 IP 或域名',
+        ubusMessage: tr("请输入有效的路由器 IP 或域名"),
       );
     }
     final ubusRes = await _client.probeLogin(
@@ -1389,7 +1400,7 @@ class RouterStore extends ChangeNotifier {
   }
 
   /// Seamlessly switches to [profile] without mutating the current active
-  /// client until the target router passes login + MaoFan verification.
+  /// client until the target router passes login.
   Future<ActionResult> switchRouterProfile(RouterProfile profile) async {
     final saved = await saveRouterProfile(profile);
     if (loggedIn && !autoConnecting && saved.id == activeProfileId) {
@@ -1401,7 +1412,7 @@ class RouterStore extends ChangeNotifier {
         return (
           ok: true,
           message:
-              '已更新并刷新 ${saved.name.isNotEmpty ? saved.name : saved.displayAddress}',
+              tr("已更新并刷新 {0}", [saved.name.isNotEmpty ? saved.name : saved.displayAddress]),
         );
       }
     }
@@ -1420,13 +1431,13 @@ class RouterStore extends ChangeNotifier {
       if (!probe.ok || probe.client == null) {
         return (
           ok: false,
-          message: '切换失败，保留当前会话：${probe.message}',
+          message: tr("切换失败，保留当前会话：{0}", [probe.message]),
         );
       }
 
       if (_disposed) {
         probe.client!.dispose();
-        return (ok: false, message: '已取消');
+        return (ok: false, message: tr("已取消"));
       }
 
       _cancelAutoReconnect();
@@ -1470,7 +1481,7 @@ class RouterStore extends ChangeNotifier {
       final label = saved.name.trim().isNotEmpty
           ? saved.name.trim()
           : saved.displayAddress;
-      return (ok: true, message: '已切换到 $label');
+      return (ok: true, message: tr("已切换到 {0}", [label]));
     } finally {
       _pushBusy(false);
     }
@@ -1522,6 +1533,7 @@ class RouterStore extends ChangeNotifier {
     openClash = const OpenClashSummary();
     passWall = const PassWallSummary();
     homeProxy = const HomeProxySummary();
+    uuBooster = const UuBooster();
     networkShare = const NetworkShareState();
     proxyOutboundIp = null;
     appsEverLoaded = false;
@@ -1531,6 +1543,9 @@ class RouterStore extends ChangeNotifier {
     realtimeStats = const RealtimeStatsSnapshot();
     maofanInstalledVersion = '';
     maofanMissing = false;
+    computedCpuPercent = null;
+    _localTraffic = null;
+    _nextMaofanProbe = null;
     maofanLatestRelease = null;
     maofanUpdateCheckError = null;
     offloadNoticeDismissed = false;
@@ -1576,7 +1591,10 @@ class RouterStore extends ChangeNotifier {
   void _syncConnectionsTimer() {
     _connTimer?.cancel();
     _connTimer = null;
-    if (loggedIn && _connectionsActive && !connectionsPaused) {
+    if (loggedIn &&
+        !maofanMissing &&
+        _connectionsActive &&
+        !connectionsPaused) {
       _connTimer = Timer.periodic(const Duration(seconds: 3), (_) {
         unawaited(refreshConnections());
       });
@@ -1595,6 +1613,28 @@ class RouterStore extends ChangeNotifier {
     _bumpSnapshot();
   }
 
+  Future<({SnapshotResponse snapshot, Map<String, dynamic> raw, bool native})>
+  _readSnapshot(
+    UbusClient client, {
+    required bool includeHistory,
+    bool nativeOnly = false,
+  }) async {
+    if (!nativeOnly) {
+      try {
+        final result = await client.fetchSnapshotWithRaw(
+          includeHistory: includeHistory,
+        );
+        return (snapshot: result.snapshot, raw: result.raw, native: false);
+      } on UbusException catch (e) {
+        if (!UbusClient.isMissingObjectCode(e.code) && !e.accessDenied) {
+          rethrow;
+        }
+      }
+    }
+    final result = await client.fetchOpenWrtFallbackSnapshot();
+    return (snapshot: result.snapshot, raw: result.raw, native: true);
+  }
+
   Future<void> refreshSnapshot({
     bool includeHistory = false,
     bool showIndicator = false,
@@ -1610,41 +1650,31 @@ class RouterStore extends ChangeNotifier {
       _bumpSnapshot();
     }
     try {
-      final res = await activeClient.fetchSnapshotWithRaw(
-        includeHistory: includeHistory,
+      final res = await _readSnapshot(
+        activeClient,
+        includeHistory: includeHistory || maofanMissing,
+        nativeOnly:
+            maofanMissing &&
+            !showIndicator &&
+            (_nextMaofanProbe?.isAfter(DateTime.now()) ?? false),
       );
       if (_disposed || gen != _sessionGen) return;
-      if (maofanMissing) {
-        maofanMissing = false;
+      final changed = maofanMissing != res.native;
+      maofanMissing = res.native;
+      _ingestSnapshot(res.snapshot);
+      if (changed) {
+        connections = null;
+        _syncConnectionsTimer();
+        _bumpConnections();
         _bumpApp();
       }
-      _ingestSnapshot(res.snapshot);
       if (res.snapshot.update.version.isNotEmpty) {
         maofanInstalledVersion = res.snapshot.update.version;
       }
       lastError = null;
       lastUpdated = DateTime.now();
-      unawaited(_persistSnapshotCache(res.raw, profileId: profId));
-    } on UbusException catch (e) {
-      if (_disposed || gen != _sessionGen) return;
-      if (UbusClient.isMissingObjectCode(e.code) &&
-          (e.message.contains('maofan') || e.message.contains('MaoFan'))) {
-        final wasMissing = maofanMissing;
-        maofanMissing = true;
-        try {
-          final fallback = await activeClient.fetchOpenWrtFallbackSnapshot();
-          if (_disposed || gen != _sessionGen) return;
-          _ingestSnapshot(fallback.snapshot);
-          lastError = null;
-          lastUpdated = DateTime.now();
-        } catch (_) {
-          // Keep current fallback snapshot if any; banner remains visible.
-        }
-        if (!wasMissing) {
-          _bumpApp();
-        }
-      } else {
-        lastError = e.toString();
+      if (!res.native) {
+        unawaited(_persistSnapshotCache(res.raw, profileId: profId));
       }
     } catch (e) {
       if (_disposed || gen != _sessionGen) return;
@@ -1663,14 +1693,35 @@ class RouterStore extends ChangeNotifier {
   }
 
   void _ingestSnapshot(SnapshotResponse next, {bool fromCache = false}) {
+    final native = maofanMissing && !fromCache;
+    if (native != (_localTraffic != null)) {
+      _prevCpu = null;
+      computedCpuPercent = null;
+      _prevCounters = null;
+      _historyBootstrapped = false;
+      rxSeries.clear();
+      txSeries.clear();
+      historyRevision++;
+      _localTraffic = native ? LocalTraffic(prefs, activeProfileId) : null;
+      _nextMaofanProbe = null;
+      if (native) unawaited(prefs.remove(_snapshotCacheKey(activeProfileId)));
+    }
+    if (native) {
+      if (!(_nextMaofanProbe?.isAfter(DateTime.now()) ?? false)) {
+        _nextMaofanProbe = DateTime.now().add(const Duration(seconds: 60));
+      }
+      _localTraffic!.sample(next, refreshSeconds);
+      if (next.cpu == null) computedCpuPercent = null;
+    }
     final deltaCpu = FormatUtils.computeCpuPercent(_prevCpu, next.cpu);
     if (deltaCpu != null) {
       computedCpuPercent = deltaCpu;
     }
     _prevCpu = next.cpu;
 
-    RatePair rate = next.latestRate ?? RatePair.zero;
-    if (!fromCache &&
+    RatePair rate = _localTraffic?.rate ?? next.latestRate ?? RatePair.zero;
+    if (!native &&
+        !fromCache &&
         next.latestRate == null &&
         _prevCounters != null &&
         _prevSnapshotTime != null) {
@@ -1697,7 +1748,7 @@ class RouterStore extends ChangeNotifier {
       }
       _historyBootstrapped = !fromCache;
       historyRevision += tail.length + 1;
-    } else if (!fromCache) {
+    } else if (!fromCache && hasLiveRate) {
       rxSeries.add(rate.rx);
       txSeries.add(rate.tx);
       if (rxSeries.length > _historyCap) {
@@ -1843,7 +1894,13 @@ class RouterStore extends ChangeNotifier {
   }
 
   Future<void> refreshConnections({bool showIndicator = false}) async {
-    if (!loggedIn || autoConnecting || _pollingConnNow || _disposed) return;
+    if (!loggedIn ||
+        autoConnecting ||
+        maofanMissing ||
+        _pollingConnNow ||
+        _disposed) {
+      return;
+    }
     final gen = _sessionGen;
     final activeClient = _client;
     _pollingConnNow = true;
@@ -2071,12 +2128,14 @@ class RouterStore extends ChangeNotifier {
         activeClient.fetchPassWallSummary(svcs, previous: passWall),
         activeClient.fetchHomeProxySummary(svcs, previous: homeProxy),
         activeClient.fetchNetworkShareState(svcs),
+        activeClient.fetchUuBooster(svcs),
       ]);
       if (_disposed || gen != _sessionGen) return;
       openClash = res[0] as OpenClashSummary;
       passWall = res[1] as PassWallSummary;
       homeProxy = res[2] as HomeProxySummary;
       networkShare = res[3] as NetworkShareState;
+      uuBooster = res[4] as UuBooster;
       appsEverLoaded = true;
       unawaited(_persistAppsCache(profileId: profId));
       if (openClash.running &&
@@ -2209,17 +2268,29 @@ class RouterStore extends ChangeNotifier {
   }
 
   static String _serviceActionLabel(String action) => switch (action) {
-    'start' => '启动',
-    'stop' => '停止',
-    'restart' => '重启',
-    'reload' => '重载',
+    'start' => tr("启动"),
+    'stop' => tr("停止"),
+    'restart' => tr("重启"),
+    'reload' => tr("重载"),
     _ => action,
   };
+
+  Future<ActionResult> saveUuBooster(Map<String, dynamic> changes) async {
+    final active = client;
+    try {
+      await active.applyUuBooster(uuBooster, changes);
+      return (ok: true, message: tr("已应用 UU 加速器设置"));
+    } catch (e) {
+      return (ok: false, message: tr("UU 加速器操作失败：{0}", [e]));
+    } finally {
+      if (!_disposed && active == client) await refreshApps();
+    }
+  }
 
   Future<ActionResult> controlNetworkShare(String action) async {
     final backend = networkShare.backend;
     if (backend == NetworkShareBackend.none) {
-      return (ok: false, message: '未检测到网络共享服务');
+      return (ok: false, message: tr("未检测到网络共享服务"));
     }
     try {
       await client.controlService(backend.uciConfig, action);
@@ -2227,10 +2298,10 @@ class RouterStore extends ChangeNotifier {
       await refreshApps();
       return (
         ok: true,
-        message: '${backend.label} 网络共享已${_serviceActionLabel(action)}',
+        message: tr("{0} 网络共享已{1}", [backend.label, _serviceActionLabel(action)]),
       );
     } catch (e) {
-      return (ok: false, message: '网络共享操作失败：$e');
+      return (ok: false, message: tr("网络共享操作失败：{0}", [e]));
     }
   }
 
@@ -2242,7 +2313,7 @@ class RouterStore extends ChangeNotifier {
   }) async {
     final backend = networkShare.backend;
     if (backend == NetworkShareBackend.none) {
-      return (ok: false, message: '未检测到网络共享服务');
+      return (ok: false, message: tr("未检测到网络共享服务"));
     }
     try {
       await client.saveNetworkShareGlobals(
@@ -2254,23 +2325,23 @@ class RouterStore extends ChangeNotifier {
         allowLegacyProtocols: allowLegacyProtocols,
       );
       await refreshApps();
-      return (ok: true, message: '网络共享全局设置已保存');
+      return (ok: true, message: tr("网络共享全局设置已保存"));
     } catch (e) {
-      return (ok: false, message: '保存失败：$e');
+      return (ok: false, message: tr("保存失败：{0}", [e]));
     }
   }
 
   Future<ActionResult> saveNetworkShareItem(NetworkShareItem item) async {
     final backend = networkShare.backend;
     if (backend == NetworkShareBackend.none) {
-      return (ok: false, message: '未检测到网络共享服务');
+      return (ok: false, message: tr("未检测到网络共享服务"));
     }
     try {
       await client.saveNetworkShareItem(backend: backend, item: item);
       await refreshApps();
-      return (ok: true, message: '共享目录 ${item.name} 已保存');
+      return (ok: true, message: tr("共享目录 {0} 已保存", [item.name]));
     } catch (e) {
-      return (ok: false, message: '保存共享目录失败：$e');
+      return (ok: false, message: tr("保存共享目录失败：{0}", [e]));
     }
   }
 
@@ -2280,14 +2351,14 @@ class RouterStore extends ChangeNotifier {
   ) async {
     final backend = networkShare.backend;
     if (backend == NetworkShareBackend.none) {
-      return (ok: false, message: '未检测到网络共享服务');
+      return (ok: false, message: tr("未检测到网络共享服务"));
     }
     try {
       await client.deleteNetworkShareItem(backend: backend, section: section);
       await refreshApps();
-      return (ok: true, message: '已删除共享目录 $name');
+      return (ok: true, message: tr("已删除共享目录 {0}", [name]));
     } catch (e) {
-      return (ok: false, message: '删除共享目录失败：$e');
+      return (ok: false, message: tr("删除共享目录失败：{0}", [e]));
     }
   }
 
@@ -2307,11 +2378,11 @@ class RouterStore extends ChangeNotifier {
         });
       }
       final label = _serviceActionLabel(action);
-      AppLogger.instance.info('OpenClash', '服务操作成功：$action');
-      return (ok: true, message: 'OpenClash 已$label');
+      AppLogger.instance.info('OpenClash', tr("服务操作成功：{0}", [action]));
+      return (ok: true, message: tr("OpenClash 已{0}", [label]));
     } catch (e) {
-      AppLogger.instance.error('OpenClash', '服务操作失败：$action', e);
-      return (ok: false, message: 'OpenClash 操作失败：$e');
+      AppLogger.instance.error('OpenClash', tr("服务操作失败：{0}", [action]), e);
+      return (ok: false, message: tr("OpenClash 操作失败：{0}", [e]));
     }
   }
 
@@ -2326,11 +2397,11 @@ class RouterStore extends ChangeNotifier {
         await refreshApps();
       }
       final label = _serviceActionLabel(action);
-      AppLogger.instance.info('PassWall', '$labelName 服务操作成功：$action');
-      return (ok: true, message: '$labelName 已$label');
+      AppLogger.instance.info('PassWall', tr("{0} 服务操作成功：{1}", [labelName, action]));
+      return (ok: true, message: tr("{0} 已{1}", [labelName, label]));
     } catch (e) {
-      AppLogger.instance.error('PassWall', '$labelName 服务操作失败：$action', e);
-      return (ok: false, message: '$labelName 操作失败：$e');
+      AppLogger.instance.error('PassWall', tr("{0} 服务操作失败：{1}", [labelName, action]), e);
+      return (ok: false, message: tr("{0} 操作失败：{1}", [labelName, e]));
     }
   }
 
@@ -2340,7 +2411,7 @@ class RouterStore extends ChangeNotifier {
       if (action == 'start' &&
           homeProxy.routingMode != 'custom' &&
           (homeProxy.mainNodeId.isEmpty || homeProxy.mainNodeId == 'nil')) {
-        return (ok: false, message: '请先进入 HomeProxy 选择一个主节点后再启动');
+        return (ok: false, message: tr("请先进入 HomeProxy 选择一个主节点后再启动"));
       }
       await _client.controlHomeProxyService(action);
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -2348,11 +2419,11 @@ class RouterStore extends ChangeNotifier {
         await refreshApps();
       }
       final label = _serviceActionLabel(action);
-      AppLogger.instance.info('HomeProxy', '服务操作成功：$action');
-      return (ok: true, message: 'HomeProxy 已$label');
+      AppLogger.instance.info('HomeProxy', tr("服务操作成功：{0}", [action]));
+      return (ok: true, message: tr("HomeProxy 已{0}", [label]));
     } catch (e) {
-      AppLogger.instance.error('HomeProxy', '服务操作失败：$action', e);
-      return (ok: false, message: 'HomeProxy 操作失败：$e');
+      AppLogger.instance.error('HomeProxy', tr("服务操作失败：{0}", [action]), e);
+      return (ok: false, message: tr("HomeProxy 操作失败：{0}", [e]));
     }
   }
 
@@ -2360,12 +2431,13 @@ class RouterStore extends ChangeNotifier {
 
   Future<ActionResult> triggerNatTest() async {
     try {
+      if (maofanMissing) return (ok: false, message: tr("NAT 探测不可用"));
       final res = await client.startNatTest();
       if (res.started) {
         unawaited(refreshSnapshot());
-        return (ok: true, message: '已启动 NAT 探测');
+        return (ok: true, message: tr("已启动 NAT 探测"));
       }
-      return (ok: false, message: res.reason ?? 'NAT 探测正在进行中');
+      return (ok: false, message: res.reason ?? tr("NAT 探测正在进行中"));
     } catch (e) {
       return (ok: false, message: e.toString());
     }
@@ -2378,6 +2450,7 @@ class RouterStore extends ChangeNotifier {
     String access = 'auto',
   }) async {
     try {
+      if (maofanMissing) return (ok: false, message: tr("终端编辑不可用"));
       final res = await client.saveDevice(
         mac: mac,
         name: name,
@@ -2386,15 +2459,18 @@ class RouterStore extends ChangeNotifier {
       );
       if (res.ok) {
         await refreshSnapshot();
-        return (ok: true, message: '已保存设备信息');
+        return (ok: true, message: tr("已保存设备信息"));
       }
-      return (ok: false, message: res.error ?? '保存失败');
+      return (ok: false, message: res.error ?? tr("保存失败"));
     } catch (e) {
       return (ok: false, message: e.toString());
     }
   }
 
-  Future<StaticIpResponse> loadStaticIp(String mac) => client.getStaticIp(mac);
+  Future<StaticIpResponse> loadStaticIp(String mac) async {
+    if (maofanMissing) throw UbusException(tr("静态 IP 绑定不可用"));
+    return client.getStaticIp(mac);
+  }
 
   Future<ActionResult> saveStaticIp({
     required String mac,
@@ -2406,6 +2482,7 @@ class RouterStore extends ChangeNotifier {
     String dns = '',
   }) async {
     try {
+      if (maofanMissing) return (ok: false, message: tr("静态 IP 绑定不可用"));
       final res = await client.saveStaticIp(
         mac: mac,
         action: action,
@@ -2419,10 +2496,10 @@ class RouterStore extends ChangeNotifier {
         await refreshSnapshot();
         return (
           ok: true,
-          message: action == 'delete' ? '已解除静态 IP 绑定' : '静态 IP 已应用',
+          message: action == 'delete' ? tr("已解除静态 IP 绑定") : tr("静态 IP 已应用"),
         );
       }
-      return (ok: false, message: res.error ?? '操作失败');
+      return (ok: false, message: res.error ?? tr("操作失败"));
     } catch (e) {
       return (ok: false, message: e.toString());
     }
@@ -2439,18 +2516,18 @@ class RouterStore extends ChangeNotifier {
           : (snapshot?.radios ?? const []).map((r) => r.device).toList();
       await client.kickWirelessClient(c.mac, targets);
       await refreshSnapshot();
-      return (ok: true, message: '已断开 ${c.name}');
+      return (ok: true, message: tr("已断开 {0}", [c.name]));
     } catch (e) {
-      return (ok: false, message: '断开失败：$e');
+      return (ok: false, message: tr("断开失败：{0}", [e]));
     }
   }
 
   Future<ActionResult> wakeClient(ClientInfo c) async {
     try {
       await client.wakeOnLan(c.mac);
-      return (ok: true, message: '已发送唤醒包至 ${c.name}');
+      return (ok: true, message: tr("已发送唤醒包至 {0}", [c.name]));
     } catch (e) {
-      return (ok: false, message: '唤醒失败：$e');
+      return (ok: false, message: tr("唤醒失败：{0}", [e]));
     }
   }
 
@@ -2459,9 +2536,9 @@ class RouterStore extends ChangeNotifier {
       await client.toggleWifiInterface(item.ifaceSection, !enabled);
       await refreshNetwork();
       await refreshSnapshot();
-      return (ok: true, message: '${item.ssid} 已${enabled ? '开启' : '关闭'}');
+      return (ok: true, message: tr("{0} 已{1}", [item.ssid, enabled ? tr("开启") : tr("关闭")]));
     } catch (e) {
-      return (ok: false, message: '无线切换失败：$e');
+      return (ok: false, message: tr("无线切换失败：{0}", [e]));
     }
   }
 
@@ -2493,9 +2570,9 @@ class RouterStore extends ChangeNotifier {
       );
       await refreshNetwork();
       await refreshSnapshot();
-      return (ok: true, message: '无线配置已保存');
+      return (ok: true, message: tr("无线配置已保存"));
     } catch (e) {
-      return (ok: false, message: '保存失败：$e');
+      return (ok: false, message: tr("保存失败：{0}", [e]));
     }
   }
 
@@ -2506,14 +2583,14 @@ class RouterStore extends ChangeNotifier {
       await refreshNetwork();
       await refreshSnapshot();
       final label = switch (action) {
-        'up' => '启动',
-        'down' => '断开',
-        'renew' => '续租',
-        _ => '重连',
+        'up' => tr("启动"),
+        'down' => tr("断开"),
+        'renew' => tr("续租"),
+        _ => tr("重连"),
       };
-      return (ok: true, message: '接口 $name 已$label');
+      return (ok: true, message: tr("接口 {0} 已{1}", [name, label]));
     } catch (e) {
-      return (ok: false, message: '接口操作失败：$e');
+      return (ok: false, message: tr("接口操作失败：{0}", [e]));
     }
   }
 
@@ -2526,9 +2603,9 @@ class RouterStore extends ChangeNotifier {
       await Future<void>.delayed(const Duration(milliseconds: 600));
       await refreshNetwork();
       await refreshSnapshot();
-      return (ok: true, message: '接口 $name 配置已应用');
+      return (ok: true, message: tr("接口 {0} 配置已应用", [name]));
     } catch (e) {
-      return (ok: false, message: '保存接口失败：$e');
+      return (ok: false, message: tr("保存接口失败：{0}", [e]));
     }
   }
 
@@ -2536,9 +2613,9 @@ class RouterStore extends ChangeNotifier {
     try {
       await client.deleteUpnpRule(rule.num);
       await refreshUpnpOnly();
-      return (ok: true, message: '已删除映射 ${rule.proto}:${rule.extPort}');
+      return (ok: true, message: tr("已删除映射 {0}:{1}", [rule.proto, rule.extPort]));
     } catch (e) {
-      return (ok: false, message: '删除失败：$e');
+      return (ok: false, message: tr("删除失败：{0}", [e]));
     }
   }
 
@@ -2547,9 +2624,9 @@ class RouterStore extends ChangeNotifier {
       await client.saveUpnpConfig(config);
       await Future<void>.delayed(const Duration(milliseconds: 500));
       await refreshUpnpOnly();
-      return (ok: true, message: 'UPnP 配置已应用');
+      return (ok: true, message: tr("UPnP 配置已应用"));
     } catch (e) {
-      return (ok: false, message: 'UPnP 配置保存失败：$e');
+      return (ok: false, message: tr("UPnP 配置保存失败：{0}", [e]));
     }
   }
 
@@ -2569,9 +2646,9 @@ class RouterStore extends ChangeNotifier {
         comment: comment,
       );
       await refreshUpnpOnly();
-      return (ok: true, message: '已添加访问控制规则');
+      return (ok: true, message: tr("已添加访问控制规则"));
     } catch (e) {
-      return (ok: false, message: '添加规则失败：$e');
+      return (ok: false, message: tr("添加规则失败：{0}", [e]));
     }
   }
 
@@ -2579,9 +2656,9 @@ class RouterStore extends ChangeNotifier {
     try {
       await client.deleteUpnpPermRule(section);
       await refreshUpnpOnly();
-      return (ok: true, message: '已删除访问控制规则');
+      return (ok: true, message: tr("已删除访问控制规则"));
     } catch (e) {
-      return (ok: false, message: '删除规则失败：$e');
+      return (ok: false, message: tr("删除规则失败：{0}", [e]));
     }
   }
 
@@ -2590,9 +2667,9 @@ class RouterStore extends ChangeNotifier {
       await client.controlService(name, action);
       await Future<void>.delayed(const Duration(milliseconds: 500));
       await refreshSystem();
-      return (ok: true, message: '服务 $name 已执行 $action');
+      return (ok: true, message: tr("服务 {0} 已执行 {1}", [name, action]));
     } catch (e) {
-      return (ok: false, message: '服务操作失败：$e');
+      return (ok: false, message: tr("服务操作失败：{0}", [e]));
     }
   }
 
@@ -2602,9 +2679,9 @@ class RouterStore extends ChangeNotifier {
     final res = await _client.saveMaofanWifiQuery(mode);
     if (res.ok) {
       unawaited(refreshSnapshot(includeHistory: false));
-      return (ok: true, message: '无线查询方式已保存');
+      return (ok: true, message: tr("无线查询方式已保存"));
     }
-    return (ok: false, message: res.error ?? '无线查询方式保存失败');
+    return (ok: false, message: res.error ?? tr("无线查询方式保存失败"));
   }
 
   Future<ActionResult> saveMaofanSettings({
@@ -2628,10 +2705,10 @@ class RouterStore extends ChangeNotifier {
         await refreshSnapshot();
         return (
           ok: true,
-          message: res.restarted ? '配置已保存并重启采集器' : '配置已保存',
+          message: res.restarted ? tr("配置已保存并重启采集器") : tr("配置已保存"),
         );
       }
-      return (ok: false, message: res.error ?? '保存失败');
+      return (ok: false, message: res.error ?? tr("保存失败"));
     } catch (e) {
       return (ok: false, message: e.toString());
     }
@@ -2646,7 +2723,7 @@ class RouterStore extends ChangeNotifier {
           ok: false,
           unsupported: res.unsupported,
           jsonText: null,
-          message: res.error ?? '导出配置失败',
+          message: res.error ?? tr("导出配置失败"),
         );
       }
       const encoder = JsonEncoder.withIndent('  ');
@@ -2654,14 +2731,14 @@ class RouterStore extends ChangeNotifier {
         ok: true,
         unsupported: false,
         jsonText: encoder.convert(res.payload),
-        message: '已导出 MaoFan 配置备份',
+        message: tr("已导出 MaoFan 配置备份"),
       );
     } catch (e) {
       return (
         ok: false,
         unsupported: false,
         jsonText: null,
-        message: '导出配置失败：$e',
+        message: tr("导出配置失败：{0}", [e]),
       );
     }
   }
@@ -2670,28 +2747,28 @@ class RouterStore extends ChangeNotifier {
     try {
       final res = await _client.importMaofanConfig(payloadJson);
       if (!res.ok) {
-        return (ok: false, message: res.error ?? '恢复配置失败');
+        return (ok: false, message: res.error ?? tr("恢复配置失败"));
       }
       await refreshSnapshot(includeHistory: false);
       final parts = <String>[
-        if (res.updatedSettings) '面板配置',
-        if (res.importedDevices > 0) '${res.importedDevices} 台设备信息',
+        if (res.updatedSettings) tr("面板配置"),
+        if (res.importedDevices > 0) tr("{0} 台设备信息", [res.importedDevices]),
       ];
       return (
         ok: true,
-        message: parts.isEmpty ? '配置已恢复' : '已恢复 ${parts.join('与')}',
+        message: parts.isEmpty ? tr("配置已恢复") : tr("已恢复 {0}", [parts.join(tr("与"))]),
       );
     } catch (e) {
-      return (ok: false, message: '恢复配置失败：$e');
+      return (ok: false, message: tr("恢复配置失败：{0}", [e]));
     }
   }
 
   Future<ActionResult> rebootRouter() async {
     try {
       await client.rebootRouter();
-      return (ok: true, message: '已发送重启指令');
+      return (ok: true, message: tr("已发送重启指令"));
     } catch (e) {
-      return (ok: false, message: '重启失败：$e');
+      return (ok: false, message: tr("重启失败：{0}", [e]));
     }
   }
 
@@ -2958,7 +3035,7 @@ class RouterStore extends ChangeNotifier {
         installedVersion: maofanInstalledVersion,
         release: maofanLatestRelease,
         hasUpdate: false,
-        message: '未连接到路由器',
+        message: tr("未连接到路由器"),
       );
     }
     final gen = _sessionGen;
@@ -2978,7 +3055,7 @@ class RouterStore extends ChangeNotifier {
           installedVersion: installed,
           release: null,
           hasUpdate: false,
-          message: '会话已切换',
+          message: tr("会话已切换"),
         );
       }
       if (installed.isNotEmpty) {
@@ -2997,11 +3074,11 @@ class RouterStore extends ChangeNotifier {
           installedVersion: maofanInstalledVersion,
           release: null,
           hasUpdate: false,
-          message: '会话已切换',
+          message: tr("会话已切换"),
         );
       }
       if (release == null || release.version.isEmpty) {
-        maofanUpdateCheckError = '无法获取最新版本信息，请检查网络连接';
+        maofanUpdateCheckError = tr("无法获取最新版本信息，请检查网络连接");
         return (
           ok: false,
           installedVersion: maofanInstalledVersion,
@@ -3020,11 +3097,11 @@ class RouterStore extends ChangeNotifier {
         release: release,
         hasUpdate: hasUpdate,
         message: hasUpdate
-            ? '发现新版本 v${release.version}'
-            : '当前已是最新版本 v$maofanInstalledVersion',
+            ? tr("发现新版本 v{0}", [release.version])
+            : tr("当前已是最新版本 v{0}", [maofanInstalledVersion]),
       );
     } catch (e) {
-      maofanUpdateCheckError = '检查更新失败：$e';
+      maofanUpdateCheckError = tr("检查更新失败：{0}", [e]);
       return (
         ok: false,
         installedVersion: maofanInstalledVersion,
@@ -3063,7 +3140,7 @@ class RouterStore extends ChangeNotifier {
         ok: false,
         hasUpdate: false,
         release: latestAppRelease,
-        message: '应用已退出',
+        message: tr("应用已退出"),
       );
     }
     if (checkingAppUpdate) {
@@ -3071,7 +3148,7 @@ class RouterStore extends ChangeNotifier {
         ok: false,
         hasUpdate: hasAppUpdate,
         release: latestAppRelease,
-        message: '正在检查更新，请稍候',
+        message: tr("正在检查更新，请稍候"),
       );
     }
     checkingAppUpdate = true;
@@ -3086,11 +3163,11 @@ class RouterStore extends ChangeNotifier {
           ok: false,
           hasUpdate: false,
           release: null,
-          message: '应用已退出',
+          message: tr("应用已退出"),
         );
       }
       if (release == null || release.version.isEmpty) {
-        const msg = '无法获取最新版本信息，请检查网络连通性';
+        final msg = tr("无法获取最新版本信息，请检查网络连通性");
         if (!silent) appUpdateCheckError = msg;
         return (
           ok: false,
@@ -3108,11 +3185,11 @@ class RouterStore extends ChangeNotifier {
         hasUpdate: update,
         release: release,
         message: update
-            ? '发现新版本 v${release.version}'
-            : '当前已是最新版本 (v$appVersionName)',
+            ? tr("发现新版本 v{0}", [release.version])
+            : tr("当前已是最新版本 (v{0})", [appVersionName]),
       );
     } catch (e) {
-      final msg = '检查更新失败：$e';
+      final msg = tr("检查更新失败：{0}", [e]);
       if (!silent) appUpdateCheckError = msg;
       return (
         ok: false,
@@ -3284,12 +3361,12 @@ class RouterStore extends ChangeNotifier {
     if (activeDemoBackend != null) {
       await startMaofanUpgrade(useMirror: useMirror, target: '1.3.0');
       unawaited(refreshSnapshot(includeHistory: false));
-      return (ok: true, message: '测试路由器模拟 SSH 升级已启动');
+      return (ok: true, message: tr("测试路由器模拟 SSH 升级已启动"));
     }
     final profile = activeProfile;
     if (profile == null ||
         (profile.password.isEmpty && !profile.hasPrivateKey)) {
-      return (ok: false, message: '请先在路由器配置中设置密码或 SSH 私钥');
+      return (ok: false, message: tr("请先在路由器配置中设置密码或 SSH 私钥"));
     }
     final cmd = (installCmd != null && installCmd.trim().isNotEmpty)
         ? installCmd.trim()
@@ -3307,8 +3384,8 @@ class RouterStore extends ChangeNotifier {
         return (
           ok: true,
           message: res.stdout.trim().isNotEmpty
-              ? 'SSH 升级执行完成'
-              : 'MaoFan 升级脚本已执行完成',
+              ? tr("SSH 升级执行完成")
+              : tr("MaoFan 升级脚本已执行完成"),
         );
       }
       final err = res.stderr.trim().isNotEmpty
@@ -3316,10 +3393,10 @@ class RouterStore extends ChangeNotifier {
           : res.stdout.trim();
       return (
         ok: false,
-        message: 'SSH 升级失败 (exit ${res.exitCode})：${err.isEmpty ? '请检查网络与权限' : err}',
+        message: tr("SSH 升级失败 (exit {0})：{1}", [res.exitCode, err.isEmpty ? tr("请检查网络与权限") : err]),
       );
     } catch (e) {
-      return (ok: false, message: 'SSH 升级异常：$e');
+      return (ok: false, message: tr("SSH 升级异常：{0}", [e]));
     }
   }
 

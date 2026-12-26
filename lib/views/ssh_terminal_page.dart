@@ -14,6 +14,7 @@ import '../data/router_store.dart';
 import '../data/ssh_service.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Pure Prism-UI interactive SSH terminal powered by `dartssh2` + `xterm/core`
 /// (zero Material 3 dependency, full ANSI 16/256/RGB colors & IME keyboard support).
@@ -166,9 +167,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
         _demoMode = true;
         _demoInputBuf.clear();
         _terminal.write(
-          '\r\n\x1b[36m已进入测试路由器模拟 SSH 终端 (${profile.username}@${demo.hostname})\x1b[0m\r\n'
-          '\x1b[32mBusyBox v1.36.1 (ImmortalWrt 24.10.2 Demo · MaoFan)\x1b[0m\r\n'
-          '输入 \x1b[33mhelp\x1b[0m 查看支持的模拟命令（如 uname -a, uptime, ip a, uci show, ps, logread）。\r\n\r\n',
+          tr("\r\n\u001b[36m已进入测试路由器模拟 SSH 终端 ({0}@{1})\u001b[0m\r\n\u001b[32mBusyBox v1.36.1 (ImmortalWrt 24.10.2 Demo · MaoFan)\u001b[0m\r\n输入 \u001b[33mhelp\u001b[0m 查看支持的模拟命令（如 uname -a, uptime, ip a, uci show, ps, logread）。\r\n\r\n", [profile.username, demo.hostname]),
         );
         _writeDemoPrompt(demo);
         setState(() => _connState = _SshConnState.connected);
@@ -176,7 +175,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
       }
       _demoMode = false;
       _terminal.write(
-        '\r\n\x1b[36m正在连接 ${profile.username}@${profile.sshHost}:${profile.sshPort}...\x1b[0m\r\n',
+        tr("\r\n\u001b[36m正在连接 {0}@{1}:{2}...\u001b[0m\r\n", [profile.username, profile.sshHost, profile.sshPort]),
       );
       final res = await widget.store.sshService.openShell(
         profile,
@@ -206,7 +205,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
           stdoutDecoder.close();
           if (mounted && gen == _connectGen) {
             setState(() => _connState = _SshConnState.disconnected);
-            _terminal.write('\r\n\x1b[33m[SSH 会话已关闭]\x1b[0m\r\n');
+            _terminal.write(tr("\r\n\u001b[33m[SSH 会话已关闭]\u001b[0m\r\n"));
           }
         },
       );
@@ -222,14 +221,14 @@ class _SshTerminalPageState extends State<SshTerminalPage>
         _connState = _SshConnState.disconnected;
         _errorMsg = e.message;
       });
-      _terminal.write('\r\n\x1b[31m连接失败：${e.message}\x1b[0m\r\n');
+      _terminal.write(tr("\r\n\u001b[31m连接失败：{0}\u001b[0m\r\n", [e.message]));
     } catch (e) {
       if (!mounted || gen != _connectGen) return;
       setState(() {
         _connState = _SshConnState.disconnected;
         _errorMsg = e.toString();
       });
-      _terminal.write('\r\n\x1b[31m连接异常：$e\x1b[0m\r\n');
+      _terminal.write(tr("\r\n\u001b[31m连接异常：{0}\u001b[0m\r\n", [e]));
     } finally {
       if (gen == _connectGen) {
         _connecting = false;
@@ -269,7 +268,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
           continue;
         }
         if (cmd == 'exit') {
-          _terminal.write('\x1b[33m[模拟 SSH 会话已关闭]\x1b[0m\r\n');
+          _terminal.write(tr("\u001b[33m[模拟 SSH 会话已关闭]\u001b[0m\r\n"));
           _demoMode = false;
           if (mounted) {
             setState(() => _connState = _SshConnState.disconnected);
@@ -460,7 +459,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
 
   void _sendQuickCommand(String cmd) {
     if (_connState != _SshConnState.connected) {
-      showToast(context, '请先建立 SSH 连接', level: ui.BannerLevel.warning);
+      showToast(context, tr("请先建立 SSH 连接"), level: ui.BannerLevel.warning);
       return;
     }
     _terminal.textInput('$cmd\r');
@@ -477,9 +476,9 @@ class _SshTerminalPageState extends State<SshTerminalPage>
       _SshConnState.disconnected => cs.destructive,
     };
     final statusText = switch (_connState) {
-      _SshConnState.connecting => '连接中',
-      _SshConnState.connected => '已连接',
-      _SshConnState.disconnected => '已断开',
+      _SshConnState.connecting => tr("连接中"),
+      _SshConnState.connected => tr("已连接"),
+      _SshConnState.disconnected => tr("已断开"),
     };
 
     return ui.PrismScaffold(
@@ -508,52 +507,52 @@ class _SshTerminalPageState extends State<SshTerminalPage>
         ),
         pillActions: [
           ui.IconButton(
-            tooltip: '重连 SSH',
+            tooltip: tr("重连 SSH"),
             onPressed: (_connecting || _connState == _SshConnState.connecting)
                 ? null
                 : _connect,
             icon: const ui.GlyphIcon(AppIcons.refresh, size: 19),
           ),
           ui.IconButton(
-            tooltip: '粘贴',
+            tooltip: tr("粘贴"),
             onPressed: _pasteClipboard,
             icon: const ui.GlyphIcon(ui.Glyphs.copy, size: 18),
           ),
         ],
         menuItemsBuilder: () => [
           ui.PopupMenuItem(
-            label: '弹出键盘',
+            label: tr("弹出键盘"),
             glyph: AppIcons.ssh,
             onPressed: _openTextInput,
           ),
           ui.PopupMenuItem(
-            label: '查看系统内核 (uname -a)',
+            label: tr("查看系统内核 (uname -a)"),
             glyph: AppIcons.cpu,
             section: const ui.PopupMenuSection(),
             onPressed: () => _sendQuickCommand('uname -a'),
           ),
           ui.PopupMenuItem(
-            label: '内存占用 (free -m)',
+            label: tr("内存占用 (free -m)"),
             glyph: AppIcons.realtimeChart,
             onPressed: () => _sendQuickCommand('free -m'),
           ),
           ui.PopupMenuItem(
-            label: '网络接口 (ip a)',
+            label: tr("网络接口 (ip a)"),
             glyph: AppIcons.ethernet,
             onPressed: () => _sendQuickCommand('ip a'),
           ),
           ui.PopupMenuItem(
-            label: '进程快照 (top -b -n 1)',
+            label: tr("进程快照 (top -b -n 1)"),
             glyph: AppIcons.connections,
             onPressed: () => _sendQuickCommand('top -b -n 1 | head -n 25'),
           ),
           ui.PopupMenuItem(
-            label: '系统日志 (logread -l 30)',
+            label: tr("系统日志 (logread -l 30)"),
             glyph: AppIcons.system,
             onPressed: () => _sendQuickCommand('logread -l 30'),
           ),
           ui.PopupMenuItem(
-            label: '清屏 (clear)',
+            label: tr("清屏 (clear)"),
             glyph: AppIcons.reset,
             section: const ui.PopupMenuSection(),
             onPressed: () => _sendQuickCommand('clear'),
@@ -585,7 +584,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
                     ),
                   ),
                   ui.TonalChip(
-                    label: '重连',
+                    label: tr("重连"),
                     color: cs.primaryContainer,
                     foregroundColor: cs.onPrimaryContainer,
                     onPressed: _connect,
@@ -776,7 +775,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
                     onTap: () => _terminal.keyInput(TerminalKey.arrowRight),
                   ),
                   _TermKeyChip(
-                    label: '键盘',
+                    label: tr("键盘"),
                     onTap: _openTextInput,
                   ),
                   _TermKeyChip(

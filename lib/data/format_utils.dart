@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// MaoFan v1.1.0 formatting & classification utilities (ported cleanly from core.js).
 abstract final class FormatUtils {
@@ -86,10 +87,10 @@ abstract final class FormatUtils {
     final d = seconds ~/ 86400;
     final h = (seconds % 86400) ~/ 3600;
     final m = (seconds % 3600) ~/ 60;
-    if (d > 0) return '$d 天 $h 时 $m 分';
-    if (h > 0) return '$h 时 $m 分';
-    if (m > 0) return '$m 分钟';
-    return '$seconds 秒';
+    if (d > 0) return tr("{0} 天 {1} 时 {2} 分", [d, h, m]);
+    if (h > 0) return tr("{0} 时 {1} 分", [h, m]);
+    if (m > 0) return tr("{0} 分钟", [m]);
+    return tr("{0} 秒", [seconds]);
   }
 
   static String formatUptimeCompact(int? seconds) {
@@ -97,10 +98,10 @@ abstract final class FormatUtils {
     final d = seconds ~/ 86400;
     final h = (seconds % 86400) ~/ 3600;
     final m = (seconds % 3600) ~/ 60;
-    if (d > 0) return '$d天 $h时';
-    if (h > 0) return '$h时 $m分';
-    if (m > 0) return '$m分';
-    return '$seconds秒';
+    if (d > 0) return tr("{0}天 {1}时", [d, h]);
+    if (h > 0) return tr("{0}时 {1}分", [h, m]);
+    if (m > 0) return tr("{0}分", [m]);
+    return tr("{0}秒", [seconds]);
   }
 
   /// Numeric IPv4 comparator so 10.0.0.2 comes before 10.0.0.10.
@@ -124,12 +125,12 @@ abstract final class FormatUtils {
   }
 
   static String formatLastSeen(int? epochSec, int nowSec) {
-    if (epochSec == null || epochSec <= 0) return '未知时间';
+    if (epochSec == null || epochSec <= 0) return tr("未知时间");
     final diff = nowSec - epochSec;
-    if (diff < 60) return '刚刚离线';
-    if (diff < 3600) return '${diff ~/ 60} 分钟前';
-    if (diff < 86400) return '${diff ~/ 3600} 小时前';
-    return '${diff ~/ 86400} 天前';
+    if (diff < 60) return tr("刚刚离线");
+    if (diff < 3600) return tr("{0} 分钟前", [diff ~/ 60]);
+    if (diff < 86400) return tr("{0} 小时前", [diff ~/ 3600]);
+    return tr("{0} 天前", [diff ~/ 86400]);
   }
 
   static String formatClockTime(int? epochSec) {
@@ -164,48 +165,48 @@ abstract final class FormatUtils {
     bool running = false,
   }) {
     if (running) {
-      return (label: '检测中…', tone: 'info', desc: '正在通过 STUN 检测 NAT 类型');
+      return (label: tr("检测中…"), tone: 'info', desc: tr("正在通过 STUN 检测 NAT 类型"));
     }
     final t = (nat?.type ?? '').toLowerCase();
     return switch (t) {
       'open' || 'open_internet' => (
-        label: '公网直连',
+        label: tr("公网直连"),
         tone: 'success',
-        desc: '无 NAT 转发，公网直通',
+        desc: tr("无 NAT 转发，公网直通"),
       ),
       'full_cone' || 'nat1' => (
-        label: 'NAT1 全锥型',
+        label: tr("NAT1 全锥型"),
         tone: 'success',
-        desc: 'Full Cone，P2P 与联机最佳',
+        desc: tr("Full Cone，P2P 与联机最佳"),
       ),
       'restricted' || 'restricted_cone' || 'nat2' => (
-        label: 'NAT2 受限锥型',
+        label: tr("NAT2 受限锥型"),
         tone: 'info',
         desc: 'Address-Restricted Cone',
       ),
       'port_restricted' || 'port_restricted_cone' || 'nat3' => (
-        label: 'NAT3 端口受限',
+        label: tr("NAT3 端口受限"),
         tone: 'warning',
         desc: 'Port-Restricted Cone',
       ),
       'symmetric' || 'nat4' => (
-        label: 'NAT4 对称型',
+        label: tr("NAT4 对称型"),
         tone: 'error',
-        desc: 'Symmetric NAT，P2P 打洞较难',
+        desc: tr("Symmetric NAT，P2P 打洞较难"),
       ),
       'blocked' || 'udp_blocked' => (
-        label: 'UDP 受阻',
+        label: tr("UDP 受阻"),
         tone: 'error',
-        desc: 'STUN 探测未收到 UDP 响应',
+        desc: tr("STUN 探测未收到 UDP 响应"),
       ),
-      _ => (label: '未检测', tone: 'muted', desc: '点击可执行 STUN 探测'),
+      _ => (label: tr("未检测"), tone: 'muted', desc: tr("点击可执行 STUN 探测")),
     };
   }
 
   static String formatPortSpeed(PortInfo port) {
-    if (!port.up) return '未连接';
+    if (!port.up) return tr("未连接");
     final s = port.speed;
-    if (s == null || s <= 0) return '已连接';
+    if (s == null || s <= 0) return tr("已连接");
     if (port.isUsb) {
       if (s >= 10000) return '10G';
       if (s >= 5000) return '5G';
@@ -218,9 +219,9 @@ abstract final class FormatUtils {
   }
 
   static String formatPortSpeedFull(PortInfo port) {
-    if (!port.up) return port.isUsb ? '空闲' : '未插线';
+    if (!port.up) return port.isUsb ? tr("空闲") : tr("未插线");
     final s = port.speed;
-    if (s == null || s <= 0) return port.isUsb ? '已接入' : '已连通';
+    if (s == null || s <= 0) return port.isUsb ? tr("已接入") : tr("已连通");
     if (s >= 10000) return '${(s / 1000).toStringAsFixed(0)} Gbps';
     if (s >= 2500) return '${(s / 1000).toStringAsFixed(1)} Gbps';
     if (s >= 1000) return '1 Gbps';
@@ -229,8 +230,8 @@ abstract final class FormatUtils {
 
   static String formatDuplex(String? duplex) {
     final d = (duplex ?? '').trim().toLowerCase();
-    if (d == 'full' || d == 'f') return '全双工';
-    if (d == 'half' || d == 'h') return '半双工';
+    if (d == 'full' || d == 'f') return tr("全双工");
+    if (d == 'half' || d == 'h') return tr("半双工");
     return d.isEmpty ? '--' : d;
   }
 
@@ -257,16 +258,16 @@ abstract final class FormatUtils {
         '2.4g' => '2.4 GHz',
         '5g' => '5 GHz',
         '6g' => '6 GHz',
-        'wired' => '有线',
-        _ => '全部',
+        'wired' => tr("有线"),
+        _ => tr("全部"),
       };
 
   static ({String label, String tone}) describeSignal(int? dbm) {
-    if (dbm == null) return (label: '有线', tone: 'info');
-    if (dbm >= -55) return (label: '极佳', tone: 'success');
-    if (dbm >= -67) return (label: '良好', tone: 'success');
-    if (dbm >= -75) return (label: '一般', tone: 'warning');
-    return (label: '较弱', tone: 'error');
+    if (dbm == null) return (label: tr("有线"), tone: 'info');
+    if (dbm >= -55) return (label: tr("极佳"), tone: 'success');
+    if (dbm >= -67) return (label: tr("良好"), tone: 'success');
+    if (dbm >= -75) return (label: tr("一般"), tone: 'warning');
+    return (label: tr("较弱"), tone: 'error');
   }
 
   static double? computeCpuPercent(CpuTicks? prev, CpuTicks? curr) {
@@ -359,15 +360,15 @@ abstract final class FormatUtils {
 
   static String formatClientAccessShort(ClientInfo c) {
     final raw = c.access.trim();
-    if (raw.isEmpty || raw == '有线／待识别') return '有线';
+    if (raw.isEmpty || raw == '有线／待识别') return tr("有线");
     return raw;
   }
 
   static String deviceCategoryLabel(String key) {
     for (final item in deviceIconChoices) {
-      if (item.$1 == key) return item.$2;
+      if (item.$1 == key) return tr(item.$2);
     }
-    return '通用设备';
+    return tr("通用设备");
   }
 
   static String normalizeBaseUrl(String raw) {

@@ -24,6 +24,7 @@ import 'openclash/flclash_components.dart';
 import 'ports_page.dart';
 import 'realtime_stats_page.dart';
 import 'settings_view.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Opens the FlClash-style floating bottom sheet to add hidden/optional cards
 /// onto the Home Dashboard (triggered from top-right `+` or `[⋮] -> 添加卡片`).
@@ -144,9 +145,9 @@ class _DashboardViewState extends State<DashboardView> {
   Future<void> _redialWan(WanItem wan) async {
     final ok = await showConfirmDialog(
       context,
-      title: '重连 ${wan.label}',
-      message: '确认对接口 ${wan.name} 执行重连？',
-      confirmLabel: '重连',
+      title: tr("重连 {0}", [wan.label]),
+      message: tr("确认对接口 {0} 执行重连？", [wan.name]),
+      confirmLabel: tr("重连"),
     );
     if (!ok || !mounted) return;
     setState(() => _redialing = true);
@@ -177,6 +178,50 @@ class _DashboardViewState extends State<DashboardView> {
     required double memPct,
   }) {
     final cs = context.colorScheme;
+    if (store.maofanMissing &&
+        (id == DashboardCardId.clients || id == DashboardCardId.connections)) {
+      final clients = id == DashboardCardId.clients;
+      return DashboardCard(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            Row(
+              spacing: 6,
+              children: [
+                ui.GlyphIcon(
+                  clients ? AppIcons.devices : AppIcons.connections,
+                  size: 17,
+                  color: cs.onSurfaceVariant,
+                ),
+                Flexible(
+                  child: Text(
+                    clients ? tr("在线终端") : tr("实时连接"),
+                    style: ui.AppTextStyle.footnote.of(
+                      context,
+                      emphasized: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              tr("不可用"),
+              style: ui.AppTextStyle.headline
+                  .of(context)
+                  .copyWith(color: cs.onSurfaceVariant),
+            ),
+            Text(
+              tr("需要 MaoFan"),
+              style: ui.AppTextStyle.caption2
+                  .of(context)
+                  .copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
+        ),
+      );
+    }
     return switch (id) {
       DashboardCardId.hero => DashboardCard(
         padding: const EdgeInsets.all(16),
@@ -224,7 +269,7 @@ class _DashboardViewState extends State<DashboardView> {
                   ),
                 ),
                 StatusPill(
-                  label: wanUp ? '在线' : '离线',
+                  label: wanUp ? tr("在线") : tr("离线"),
                   tone: wanUp ? StatusTone.success : StatusTone.error,
                   compact: true,
                 ),
@@ -240,7 +285,7 @@ class _DashboardViewState extends State<DashboardView> {
                 ),
                 Expanded(
                   child: Text(
-                    '运行 ${FormatUtils.formatUptimeCompact(snap.uptime)}',
+                    tr("运行 {0}", [FormatUtils.formatUptimeCompact(snap.uptime)]),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: ui.AppTextStyle.footnote.of(context).toTabular,
@@ -284,7 +329,7 @@ class _DashboardViewState extends State<DashboardView> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      '在线终端',
+                      tr("在线终端"),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: ui.AppTextStyle.footnote
@@ -311,7 +356,7 @@ class _DashboardViewState extends State<DashboardView> {
                         .toTabular,
                   ),
                   Text(
-                    '台',
+                    tr("台"),
                     style: ui.AppTextStyle.caption1
                         .of(context)
                         .copyWith(color: cs.onSurfaceVariant),
@@ -319,7 +364,7 @@ class _DashboardViewState extends State<DashboardView> {
                 ],
               ),
               Text(
-                '无线 $wifiClients · 有线 $wiredClients',
+                tr("无线 {0} · 有线 {1}", [wifiClients, wiredClients]),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: ui.AppTextStyle.caption2
@@ -352,7 +397,7 @@ class _DashboardViewState extends State<DashboardView> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      '实时连接',
+                      tr("实时连接"),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: ui.AppTextStyle.footnote
@@ -419,7 +464,7 @@ class _DashboardViewState extends State<DashboardView> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '无线网络',
+                    tr("无线网络"),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: ui.AppTextStyle.footnote
@@ -457,7 +502,7 @@ class _DashboardViewState extends State<DashboardView> {
                                 .toTabular,
                           ),
                           Text(
-                            '频段',
+                            tr("频段"),
                             style: ui.AppTextStyle.caption1
                                 .of(context)
                                 .copyWith(color: cs.onSurfaceVariant),
@@ -465,7 +510,11 @@ class _DashboardViewState extends State<DashboardView> {
                         ],
                       ),
                       Text(
-                        '已连 $effectiveWifiCount 台',
+                        store.maofanMissing &&
+                                (snap.radios.isEmpty ||
+                                    snap.radios.any((r) => r.clients < 0))
+                            ? tr("连接数不可用")
+                            : tr("已连 {0} 台", [effectiveWifiCount]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: ui.AppTextStyle.caption2
@@ -477,13 +526,18 @@ class _DashboardViewState extends State<DashboardView> {
                   ),
                 ),
                 ui.IconButton(
-                  tooltip: 'Wi-Fi 二维码',
+                  tooltip: tr("Wi-Fi 二维码"),
                   padding: EdgeInsets.zero,
                   onPressed: () => showWifiQrSheet(context, store),
-                  icon: ui.GlyphIcon(
-                    AppIcons.qrCode,
-                    size: 27,
-                    color: cs.primary,
+                  icon: Container(
+                    width: 40,
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: cs.primary.withValues(alpha: 0.12),
+                    ),
+                    child: ui.GlyphIcon(AppIcons.qrCode, size: 26, color: cs.primary),
                   ),
                 ),
               ],
@@ -522,17 +576,21 @@ class _DashboardViewState extends State<DashboardView> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: StatusPill(
-                label: natDesc.label,
-                tone: toneFromKey(natDesc.tone),
-                showDot: true,
+                label: store.maofanMissing ? tr("NAT 不可用") : natDesc.label,
+                tone: store.maofanMissing
+                    ? StatusTone.muted
+                    : toneFromKey(natDesc.tone),
+                showDot: !store.maofanMissing,
               ),
             ),
             ListenableBuilder(
               listenable: store.networkRevision,
               builder: (context, _) => Text(
                 store.upnpRules.isNotEmpty
-                    ? 'UPnP ${store.upnpRules.length} 条映射'
-                    : (natInfo?.mappedIp ?? '点击检测与配置'),
+                    ? tr("UPnP {0} 条映射", [store.upnpRules.length])
+                    : (store.maofanMissing
+                          ? tr("管理 UPnP")
+                          : natInfo?.mappedIp ?? tr("点击检测与配置")),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: ui.AppTextStyle.caption2
@@ -581,20 +639,23 @@ class _DashboardViewState extends State<DashboardView> {
 
           children: [
             CardSectionTitle(
-              title: '网口与加速',
+              title: tr("网口与加速"),
               glyph: AppIcons.ethernet,
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 6,
                 children: [
                   StatusPill(
-                    label:
-                        '${snap.ports.where((p) => p.up).length}/${snap.ports.length} 连通',
-                    tone: StatusTone.success,
+                    label: snap.ports.isEmpty && widget.store.maofanMissing
+                        ? tr("网口不可用")
+                        : tr("{0}/{1} 连通", [snap.ports.where((p) => p.up).length, snap.ports.length]),
+                    tone: snap.ports.isEmpty
+                        ? StatusTone.muted
+                        : StatusTone.success,
                     compact: true,
                   ),
                   _ExpandButton(
-                    label: '加速信息',
+                    label: tr("加速信息"),
                     expanded: _accelerationExpanded,
                     onPressed: () => setState(
                       () => _accelerationExpanded = !_accelerationExpanded,
@@ -651,10 +712,10 @@ class _DashboardViewState extends State<DashboardView> {
                   children: [
                     Expanded(
                       child: _AccelMiniTile(
-                        label: '流量加速',
+                        label: tr("流量加速"),
                         value: snap.features.offload.enabled
                             ? snap.features.offload.label
-                            : '未开启',
+                            : snap.features.offload.statusLabel,
                         tone: snap.features.offload.enabled
                             ? (snap.features.offload.mode == 'hw'
                                   ? StatusTone.success
@@ -664,7 +725,7 @@ class _DashboardViewState extends State<DashboardView> {
                     ),
                     Expanded(
                       child: _AccelMiniTile(
-                        label: '拥塞控制',
+                        label: tr("拥塞控制"),
                         value: cong.label,
                         tone: toneFromKey(cong.tone),
                       ),
@@ -672,7 +733,7 @@ class _DashboardViewState extends State<DashboardView> {
                     Expanded(
                       child: _AccelMiniTile(
                         label: 'FullCone',
-                        value: snap.features.fullcone.enabled ? '已开启' : '未开启',
+                        value: snap.features.fullcone.statusLabel,
                         tone: snap.features.fullcone.enabled
                             ? StatusTone.success
                             : StatusTone.muted,
@@ -738,8 +799,8 @@ class _DashboardViewState extends State<DashboardView> {
                             ),
                             StatusPill(
                               label: !oc.installed
-                                  ? '未安装'
-                                  : (oc.running ? '运行中' : '已停止'),
+                                  ? tr("未安装")
+                                  : (oc.running ? tr("运行中") : tr("已停止")),
                               tone: !oc.installed
                                   ? StatusTone.muted
                                   : (oc.running
@@ -757,13 +818,13 @@ class _DashboardViewState extends State<DashboardView> {
                             children: [
                               if (cleanCore.isNotEmpty)
                                 StatusPill(
-                                  label: '内核 $cleanCore',
+                                  label: tr("内核 {0}", [cleanCore]),
                                   tone: StatusTone.info,
                                   compact: true,
                                 ),
                               if (cleanPlugin.isNotEmpty)
                                 StatusPill(
-                                  label: '插件 $cleanPlugin',
+                                  label: tr("插件 {0}", [cleanPlugin]),
                                   tone: StatusTone.muted,
                                   compact: true,
                                 ),
@@ -777,7 +838,7 @@ class _DashboardViewState extends State<DashboardView> {
                           )
                         else
                           Text(
-                            '当前路由器未检测到 OpenClash 插件',
+                            tr("当前路由器未检测到 OpenClash 插件"),
                             style: ui.AppTextStyle.caption1
                                 .of(context)
                                 .copyWith(color: cs.onSurfaceVariant),
@@ -791,7 +852,7 @@ class _DashboardViewState extends State<DashboardView> {
                     running: oc.running,
                     busy: _busyProxyKeys.contains('openclash'),
                     size: 68,
-                    tooltip: oc.running ? '停止 OpenClash' : '启动 OpenClash',
+                    tooltip: oc.running ? tr("停止 OpenClash") : tr("启动 OpenClash"),
                     onPressed: _busyProxyKeys.contains('openclash')
                         ? null
                         : () => _runProxyAction(
@@ -838,7 +899,7 @@ class _DashboardViewState extends State<DashboardView> {
                     Expanded(
                       child: ui.PressRegion(
                         onTap: (ipInfo?.ip ?? '').isNotEmpty
-                            ? () => copyWithToast(context, '代理 IP', ipInfo!.ip)
+                            ? () => copyWithToast(context, tr("代理 IP"), ipInfo!.ip)
                             : () => unawaited(
                                 store.refreshProxyOutboundIp(force: true),
                               ),
@@ -848,12 +909,12 @@ class _DashboardViewState extends State<DashboardView> {
                           children: [
                             Text(
                               !oc.running
-                                  ? '代理服务未运行'
+                                  ? tr("代理服务未运行")
                                   : (ipInfo != null && ipInfo.ip.isNotEmpty
                                         ? ipInfo.ip
                                         : (store.loadingProxyIp
-                                              ? '正在检测出口代理 IP…'
-                                              : '点击右侧刷新检测出口 IP')),
+                                              ? tr("正在检测出口代理 IP…")
+                                              : tr("点击右侧刷新检测出口 IP"))),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: ui.AppTextStyle.subheadline
@@ -862,7 +923,7 @@ class _DashboardViewState extends State<DashboardView> {
                             ),
                             Text(
                               !oc.running
-                                  ? '点击右侧按钮即可启动核心'
+                                  ? tr("点击右侧按钮即可启动核心")
                                   : (ipInfo != null
                                         ? [
                                             if (ipInfo.locationLabel.isNotEmpty)
@@ -870,7 +931,7 @@ class _DashboardViewState extends State<DashboardView> {
                                             if (ipInfo.org.isNotEmpty)
                                               ipInfo.org,
                                           ].join(' · ')
-                                        : '当前出口网络与归属地'),
+                                        : tr("当前出口网络与归属地")),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: ui.AppTextStyle.caption2
@@ -883,7 +944,7 @@ class _DashboardViewState extends State<DashboardView> {
                     ),
                     if (oc.running)
                       ui.IconButton(
-                        tooltip: '刷新代理 IP',
+                        tooltip: tr("刷新代理 IP"),
                         onPressed: store.loadingProxyIp
                             ? null
                             : () => unawaited(
@@ -909,8 +970,8 @@ class _DashboardViewState extends State<DashboardView> {
                   Expanded(
                     child: ui.TonalButton(
                       label: _busyProxyKeys.contains('openclash')
-                          ? '处理中…'
-                          : '重启内核',
+                          ? tr("处理中…")
+                          : tr("重启内核"),
                       glyph: AppIcons.reset,
                       size: ui.TonalButtonSize.section,
                       onPressed: _busyProxyKeys.contains('openclash')
@@ -924,7 +985,7 @@ class _DashboardViewState extends State<DashboardView> {
                   Expanded(
                     child: ui.FilledButton(
                       onPressed: open,
-                      child: const Text('控制面板'),
+                      child: Text(tr("控制面板")),
                     ),
                   ),
                 ],
@@ -942,16 +1003,16 @@ class _DashboardViewState extends State<DashboardView> {
     return _NodeProxyMiniCard(
       icon: const PassWallBrandIcon(size: 24, radius: 7),
       title: pw.displayName,
-      notInstalledHint: '当前路由器未检测到 PassWall 插件',
+      notInstalledHint: tr("当前路由器未检测到 PassWall 插件"),
       installed: pw.installed,
       running: pw.running,
       busy: _busyProxyKeys.contains('passwall'),
-      primaryPill: '模式 ${pw.modeLabel}',
+      primaryPill: tr("模式 {0}", [pw.modeLabel]),
       secondaryPill: pw.nodeCount > 0
-          ? '节点 ${pw.nodeCount}'
-          : (cleanVer.isNotEmpty ? '插件 $cleanVer' : null),
-      nodeTitle: pw.tcpNodeLabel.isNotEmpty ? pw.tcpNodeLabel : '未选择 TCP 主节点',
-      nodeSubtitle: 'TCP 主节点 · ${pw.modeLabel}',
+          ? tr("节点 {0}", [pw.nodeCount])
+          : (cleanVer.isNotEmpty ? tr("插件 {0}", [cleanVer]) : null),
+      nodeTitle: pw.tcpNodeLabel.isNotEmpty ? pw.tcpNodeLabel : tr("未选择 TCP 主节点"),
+      nodeSubtitle: tr("TCP 主节点 · {0}", [pw.modeLabel]),
       onControl: (a) =>
           _runProxyAction('passwall', () => store.controlPassWall(a)),
       openBuilder: (_, _) => PassWallPage(store: store),
@@ -967,17 +1028,17 @@ class _DashboardViewState extends State<DashboardView> {
     return _NodeProxyMiniCard(
       icon: const HomeProxyBrandIcon(size: 24, radius: 7),
       title: 'HomeProxy',
-      notInstalledHint: '当前路由器未检测到 HomeProxy 插件',
+      notInstalledHint: tr("当前路由器未检测到 HomeProxy 插件"),
       installed: hp.installed,
       running: hp.running,
       busy: _busyProxyKeys.contains('homeproxy'),
       primaryPill: cleanCore.isNotEmpty
           ? 'sing-box $cleanCore'
-          : '模式 ${hp.routingModeLabel}',
+          : tr("模式 {0}", [hp.routingModeLabel]),
       secondaryPill: hp.nodeCount > 0
-          ? '节点 ${hp.nodeCount}'
+          ? tr("节点 {0}", [hp.nodeCount])
           : hp.proxyModeLabel,
-      nodeTitle: hp.mainNodeLabel.isNotEmpty ? hp.mainNodeLabel : '未选择主节点',
+      nodeTitle: hp.mainNodeLabel.isNotEmpty ? hp.mainNodeLabel : tr("未选择主节点"),
       nodeSubtitle: '${hp.routingModeLabel} · ${hp.proxyModeLabel}',
       onControl: (a) =>
           _runProxyAction('homeproxy', () => store.controlHomeProxy(a)),
@@ -1010,7 +1071,7 @@ class _DashboardViewState extends State<DashboardView> {
                   spacing: 12,
                   children: [
                     Text(
-                      store.lastError ?? '暂未获取到数据',
+                      store.lastError ?? tr("暂未获取到数据"),
                       textAlign: TextAlign.center,
                       style: ui.AppTextStyle.subheadline.of(context),
                     ),
@@ -1022,7 +1083,7 @@ class _DashboardViewState extends State<DashboardView> {
                         if (store.lastError != null &&
                             ErrorCodeHint.resolve(store.lastError!) != null)
                           ui.TonalButton(
-                            label: '排查提示',
+                            label: tr("排查提示"),
                             onPressed: () => showErrorCodeDialog(
                               context,
                               message: store.lastError!,
@@ -1033,7 +1094,7 @@ class _DashboardViewState extends State<DashboardView> {
                             includeHistory: true,
                             showIndicator: true,
                           ),
-                          child: const Text('重试'),
+                          child: Text(tr("重试")),
                         ),
                       ],
                     ),
@@ -1107,7 +1168,7 @@ class _DashboardViewState extends State<DashboardView> {
                   size: 32,
                   color: cs.onSurfaceVariant,
                 ),
-                Text('暂无主页卡片', style: ui.AppTextStyle.headline.of(context)),
+                Text(tr("暂无主页卡片"), style: ui.AppTextStyle.headline.of(context)),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   spacing: 10,
@@ -1115,10 +1176,10 @@ class _DashboardViewState extends State<DashboardView> {
                     ui.FilledButton(
                       onPressed: () =>
                           showAddDashboardCardSheet(context, store),
-                      child: const Text('添加卡片'),
+                      child: Text(tr("添加卡片")),
                     ),
                     ui.TonalButton(
-                      label: '恢复默认',
+                      label: tr("恢复默认"),
                       onPressed: () => store.resetDashboardCards(),
                     ),
                   ],
@@ -1183,6 +1244,10 @@ class _DashboardViewState extends State<DashboardView> {
           controller: widget.controller,
           padding: EdgeInsets.fromLTRB(16, topPad + 8, 16, 114),
           children: [
+            if (store.showMaofanNotice) ...[
+              MaofanMissingBanner(store: store),
+              const SizedBox(height: 12),
+            ],
             if (store.autoCheckAppUpdate && store.hasAppUpdate) ...[
               DashboardCard(
                 padding: const EdgeInsets.symmetric(
@@ -1205,7 +1270,7 @@ class _DashboardViewState extends State<DashboardView> {
                     ),
                     Expanded(
                       child: Text(
-                        'MyWRT v${store.latestAppRelease!.version} 可更新',
+                        tr("MyWRT v{0} 可更新", [store.latestAppRelease!.version]),
                         style: ui.AppTextStyle.subheadline
                             .of(context, emphasized: true)
                             .copyWith(color: cs.onPrimaryContainer),
@@ -1252,12 +1317,12 @@ class _DashboardViewState extends State<DashboardView> {
                           ui.TextButton(
                             onPressed: () =>
                                 showErrorCodeDialog(context, message: errText),
-                            child: const Text('说明'),
+                            child: Text(tr("说明")),
                           ),
                         ui.TextButton(
                           onPressed: () =>
                               store.refreshSnapshot(showIndicator: true),
-                          child: const Text('重试'),
+                          child: Text(tr("重试")),
                         ),
                       ],
                     ),
@@ -1271,7 +1336,7 @@ class _DashboardViewState extends State<DashboardView> {
             if (!editing)
               Center(
                 child: ui.TonalButton(
-                  label: '编辑主页',
+                  label: tr("编辑主页"),
                   glyph: AppIcons.edit,
                   size: ui.TonalButtonSize.section,
                   onPressed: () {
@@ -1286,14 +1351,14 @@ class _DashboardViewState extends State<DashboardView> {
                 spacing: 10,
                 children: [
                   ui.TonalButton(
-                    label: '添加卡片',
+                    label: tr("添加卡片"),
                     glyph: AppIcons.plus,
                     size: ui.TonalButtonSize.section,
                     onPressed: () => showAddDashboardCardSheet(context, store),
                   ),
                   ui.FilledButton(
                     onPressed: () => store.setDashboardEditing(false),
-                    child: const Text('完成编辑'),
+                    child: Text(tr("完成编辑")),
                   ),
                 ],
               ),
@@ -1309,22 +1374,28 @@ class _DashboardViewState extends State<DashboardView> {
     SnapshotResponse snap,
   ) {
     final cs = context.colorScheme;
+    final noCounters =
+        store.maofanMissing &&
+        (!snap.wan.up || snap.wans.firstOrNull?.counters == null);
     final downSplit = FormatUtils.splitRate(store.currentRate.rx);
     final upSplit = FormatUtils.splitRate(store.currentRate.tx);
-    final todayTotal = snap.trafficStats.hourly.fold(
+    final todayTotal = store.trafficStats.hourly.fold(
       ByteTotals.zero,
       (a, b) => ByteTotals(rx: a.rx + b.rx, tx: a.tx + b.tx),
     );
-    final weekTotal = snap.trafficStats.daily.fold(
+    final weekTotal = store.trafficStats.daily.fold(
       ByteTotals.zero,
       (a, b) => ByteTotals(rx: a.rx + b.rx, tx: a.tx + b.tx),
     );
 
+    final waitingForRate =
+        _trafficMode == _TrafficMode.live && !store.hasLiveRate;
+    final unavailable = noCounters && weekTotal.total == 0;
     final hourLabels = [
-      for (var h = 0; h < snap.trafficStats.hourly.length; h++)
-        '${h.toString().padLeft(2, '0')}时',
+      for (var h = 0; h < store.trafficStats.hourly.length; h++)
+        tr("{0}时", [h.toString().padLeft(2, '0')]),
     ];
-    final dayLabels = snap.trafficStats.dates
+    final dayLabels = store.trafficStats.dates
         .map((d) => d.length >= 10 ? d.substring(5) : d)
         .toList();
 
@@ -1337,12 +1408,12 @@ class _DashboardViewState extends State<DashboardView> {
             children: [
               Expanded(
                 child: Text(
-                  '网络流量',
+                  tr("网络流量"),
                   style: ui.AppTextStyle.headline.of(context),
                 ),
               ),
               _ExpandButton(
-                label: '流量走势',
+                label: tr("流量走势"),
                 expanded: _chartExpanded,
                 onPressed: () {
                   setState(() => _chartExpanded = !_chartExpanded);
@@ -1356,52 +1427,79 @@ class _DashboardViewState extends State<DashboardView> {
           const SizedBox(height: 4),
           ui.SegmentedControl<_TrafficMode>(
             value: _trafficMode,
-            segments: const [
-              (_TrafficMode.live, '实时'),
-              (_TrafficMode.today, '今日'),
-              (_TrafficMode.week, '7天'),
+            segments: [
+              (_TrafficMode.live, tr("实时")),
+              (_TrafficMode.today, tr("今日")),
+              (_TrafficMode.week, tr("7天")),
             ],
             onChanged: (m) => setState(() => _trafficMode = m),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _SpeedMetric(
-                  label: '下行',
-                  value: switch (_trafficMode) {
-                    _TrafficMode.live => downSplit.value,
-                    _TrafficMode.today => FormatUtils.formatBytes(
-                      todayTotal.rx,
-                    ),
-                    _TrafficMode.week => FormatUtils.formatBytes(weekTotal.rx),
-                  },
-                  unit: _trafficMode == _TrafficMode.live ? downSplit.unit : '',
-                  color: cs.primary,
-                ),
+          if (store.maofanMissing && _trafficMode != _TrafficMode.live)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                tr("仅统计本机连接期间采集的流量"),
+                style: ui.AppTextStyle.caption2
+                    .of(context)
+                    .copyWith(color: cs.onSurfaceVariant),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _SpeedMetric(
-                  label: '上行',
-                  value: switch (_trafficMode) {
-                    _TrafficMode.live => upSplit.value,
-                    _TrafficMode.today => FormatUtils.formatBytes(
-                      todayTotal.tx,
-                    ),
-                    _TrafficMode.week => FormatUtils.formatBytes(weekTotal.tx),
-                  },
-                  unit: _trafficMode == _TrafficMode.live ? upSplit.unit : '',
-                  color: cs.success,
-                ),
+            ),
+          if (waitingForRate || unavailable)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                noCounters ? tr("WAN 流量计数不可用") : tr("正在采集实时速率…"),
+                style: ui.AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: cs.onSurfaceVariant),
               ),
-            ],
-          ),
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: _SpeedMetric(
+                    label: tr("下行"),
+                    value: switch (_trafficMode) {
+                      _TrafficMode.live => downSplit.value,
+                      _TrafficMode.today => FormatUtils.formatBytes(
+                        todayTotal.rx,
+                      ),
+                      _TrafficMode.week => FormatUtils.formatBytes(
+                        weekTotal.rx,
+                      ),
+                    },
+                    unit: _trafficMode == _TrafficMode.live
+                        ? downSplit.unit
+                        : '',
+                    color: cs.primary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _SpeedMetric(
+                    label: tr("上行"),
+                    value: switch (_trafficMode) {
+                      _TrafficMode.live => upSplit.value,
+                      _TrafficMode.today => FormatUtils.formatBytes(
+                        todayTotal.tx,
+                      ),
+                      _TrafficMode.week => FormatUtils.formatBytes(
+                        weekTotal.tx,
+                      ),
+                    },
+                    unit: _trafficMode == _TrafficMode.live ? upSplit.unit : '',
+                    color: cs.success,
+                  ),
+                ),
+              ],
+            ),
           AnimatedSize(
             alignment: Alignment.topCenter,
             duration: const Duration(milliseconds: 200),
             curve: Curves.easeOutCubic,
-            child: !_chartExpanded
+            child: !_chartExpanded || waitingForRate || unavailable
                 ? const SizedBox.shrink()
                 : Padding(
                     padding: const EdgeInsets.only(top: 12),
@@ -1424,17 +1522,17 @@ class _DashboardViewState extends State<DashboardView> {
                         ),
                         _TrafficMode.today => DualBarChart(
                           key: const ValueKey('today'),
-                          buckets: snap.trafficStats.hourly,
+                          buckets: store.trafficStats.hourly,
                           labels: hourLabels,
-                          highlightIndex: snap.trafficStats.currentHour,
+                          highlightIndex: store.trafficStats.currentHour,
                           height: 118,
                         ),
                         _TrafficMode.week => DualBarChart(
                           key: const ValueKey('week'),
-                          buckets: snap.trafficStats.daily,
+                          buckets: store.trafficStats.daily,
                           labels: dayLabels,
-                          highlightIndex: snap.trafficStats.daily.isNotEmpty
-                              ? snap.trafficStats.daily.length - 1
+                          highlightIndex: store.trafficStats.daily.isNotEmpty
+                              ? store.trafficStats.daily.length - 1
                               : null,
                           height: 118,
                         ),
@@ -1473,7 +1571,7 @@ class _DashboardViewState extends State<DashboardView> {
           spacing: 10,
           children: [
             CardSectionTitle(
-              title: '上网与接口',
+              title: tr("上网与接口"),
               subtitle: '${wan?.name ?? snap.wan.name} · $proto',
               glyph: AppIcons.globe,
               trailing: Row(
@@ -1482,7 +1580,7 @@ class _DashboardViewState extends State<DashboardView> {
                 children: [
                   if (wan != null)
                     ui.TonalButton(
-                      label: _redialing ? '重连中' : '重连',
+                      label: _redialing ? tr("重连中") : tr("重连"),
                       size: ui.TonalButtonSize.compact,
                       onPressed: _redialing ? null : () => _redialWan(wan),
                     ),
@@ -1501,7 +1599,7 @@ class _DashboardViewState extends State<DashboardView> {
                 children: [
                   for (final item in snap.wans)
                     ui.Chip(
-                      label: '${item.label}${item.up ? '' : ' (断)'}',
+                      label: '${item.label}${item.up ? '' : tr(" (断)")}',
                       selected: wan?.name == item.name,
                       onPressed: () => store.setSelectedWan(item.name),
                     ),
@@ -1513,12 +1611,12 @@ class _DashboardViewState extends State<DashboardView> {
                 children: [
                   KeyValueRow(
                     label: 'IPv4',
-                    value: ip ?? '未获取',
+                    value: ip ?? tr("未获取"),
                     mono: true,
                     trailing: ip == null
                         ? null
                         : StatusPill(
-                            label: isPub ? '公网' : '内网',
+                            label: isPub ? tr("公网") : tr("内网"),
                             tone: isPub
                                 ? StatusTone.success
                                 : StatusTone.warning,
@@ -1529,7 +1627,7 @@ class _DashboardViewState extends State<DashboardView> {
                   ),
                   const ui.Divider(height: 1),
                   KeyValueRow(
-                    label: '网关',
+                    label: tr("网关"),
                     value: gw ?? '--',
                     mono: true,
                     trailing: lat == null
@@ -1544,7 +1642,7 @@ class _DashboardViewState extends State<DashboardView> {
                           ),
                     onTap: gw == null
                         ? null
-                        : () => copyWithToast(context, '网关', gw),
+                        : () => copyWithToast(context, tr("网关"), gw),
                   ),
                   if (ipv6 != null) ...[
                     const ui.Divider(height: 1),
@@ -1594,7 +1692,7 @@ class _DashboardViewState extends State<DashboardView> {
         spacing: 10,
         children: [
           CardSectionTitle(
-            title: '系统负载',
+            title: tr("系统负载"),
             glyph: AppIcons.cpu,
             trailing: ui.GlyphIcon(
               ui.Glyphs.chevronForward,
@@ -1625,7 +1723,9 @@ class _DashboardViewState extends State<DashboardView> {
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerRight,
                           child: Text(
-                            '${cpuPct.toStringAsFixed(0)}%',
+                            widget.store.maofanMissing && widget.store.computedCpuPercent == null
+                                ? '--'
+                                : '${cpuPct.toStringAsFixed(0)}%',
                             style: ui.AppTextStyle.headline.of(context).toTabular,
                           ),
                         ),
@@ -1647,7 +1747,7 @@ class _DashboardViewState extends State<DashboardView> {
                     spacing: 6,
                     children: [
                       Text(
-                        '内存',
+                        tr("内存"),
                         style: ui.AppTextStyle.caption1
                             .of(context, emphasized: true)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -1657,7 +1757,7 @@ class _DashboardViewState extends State<DashboardView> {
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerRight,
                           child: Text(
-                            '${memPct.toStringAsFixed(0)}%',
+                            snap.memory.total == 0 ? '--' : '${memPct.toStringAsFixed(0)}%',
                             style: ui.AppTextStyle.headline.of(context).toTabular,
                           ),
                         ),
@@ -1681,7 +1781,7 @@ class _DashboardViewState extends State<DashboardView> {
                 spacing: 6,
                 children: [
                   Text(
-                    '温度',
+                    tr("温度"),
                     style: ui.AppTextStyle.caption1
                         .of(context, emphasized: true)
                         .copyWith(color: cs.onSurfaceVariant),
@@ -1713,7 +1813,7 @@ class _DashboardViewState extends State<DashboardView> {
                 spacing: 6,
                 children: [
                   Text(
-                    '闪存',
+                    tr("闪存"),
                     style: ui.AppTextStyle.caption1
                         .of(context, emphasized: true)
                         .copyWith(color: cs.onSurfaceVariant),
@@ -1759,7 +1859,7 @@ class _ExpandButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     return ui.IconButton(
-      tooltip: '${expanded ? '收起' : '展开'}$label',
+      tooltip: '${expanded ? tr("收起") : tr("展开")}$label',
       onPressed: onPressed,
       padding: EdgeInsets.zero,
       icon: Container(
@@ -2157,7 +2257,7 @@ class _EditableDashboardSlotState extends State<_EditableDashboardSlot> {
                   onPressed: widget.onRemove,
                   child: Semantics(
                     button: true,
-                    label: '移除 ${widget.id.label}',
+                    label: tr("移除 {0}", [widget.id.label]),
                     child: SizedBox(
                       width: 28,
                       height: 28,
@@ -2259,14 +2359,14 @@ class _AddDashboardCardSheet extends StatelessWidget {
       builder: (context, _) {
         final available = store.availableDashboardCards;
         return FlClashSheetScaffold(
-          title: '添加卡片',
+          title: tr("添加卡片"),
           pillActions: [
             ui.IconButton(
-              tooltip: '恢复默认',
+              tooltip: tr("恢复默认"),
               onPressed: () {
                 unawaited(HapticFeedback.lightImpact());
                 unawaited(store.resetDashboardCards());
-                showToast(context, '已恢复默认卡片布局', level: ui.BannerLevel.success);
+                showToast(context, tr("已恢复默认卡片布局"), level: ui.BannerLevel.success);
               },
               icon: const ui.GlyphIcon(AppIcons.reset, size: 19),
             ),
@@ -2285,7 +2385,7 @@ class _AddDashboardCardSheet extends StatelessWidget {
                       color: cs.primary,
                     ),
                     Text(
-                      '全部卡片均已添加',
+                      tr("全部卡片均已添加"),
                       style: ui.AppTextStyle.subheadline.of(
                         context,
                         emphasized: true,
@@ -2307,7 +2407,7 @@ class _AddDashboardCardSheet extends StatelessWidget {
                       unawaited(store.addDashboardCard(available[i]));
                       showToast(
                         context,
-                        '已添加 ${available[i].label}',
+                        tr("已添加 {0}", [available[i].label]),
                         level: ui.BannerLevel.success,
                       );
                     },
@@ -2321,7 +2421,7 @@ class _AddDashboardCardSheet extends StatelessWidget {
                             unawaited(store.addDashboardCard(available[i + 1]));
                             showToast(
                               context,
-                              '已添加 ${available[i + 1].label}',
+                              tr("已添加 {0}", [available[i + 1].label]),
                               level: ui.BannerLevel.success,
                             );
                           },
@@ -2416,7 +2516,7 @@ class _AddCardOptionTile extends StatelessWidget {
                 ),
               ),
               Text(
-                id.isHalf ? '半宽卡片' : '全宽卡片',
+                id.isHalf ? tr("半宽卡片") : tr("全宽卡片"),
                 style: ui.AppTextStyle.caption2
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
@@ -2494,8 +2594,8 @@ class _NodeProxyMiniCard extends StatelessWidget {
                             ),
                             StatusPill(
                               label: !installed
-                                  ? '未安装'
-                                  : (running ? '运行中' : '已停止'),
+                                  ? tr("未安装")
+                                  : (running ? tr("运行中") : tr("已停止")),
                               tone: !installed
                                   ? StatusTone.muted
                                   : (running
@@ -2541,7 +2641,7 @@ class _NodeProxyMiniCard extends StatelessWidget {
                     running: running,
                     busy: busy,
                     size: 68,
-                    tooltip: running ? '停止 $title' : '启动 $title',
+                    tooltip: running ? tr("停止 {0}", [title]) : tr("启动 {0}", [title]),
                     onPressed: busy
                         ? null
                         : () => onControl(running ? 'stop' : 'start'),
@@ -2580,7 +2680,7 @@ class _NodeProxyMiniCard extends StatelessWidget {
                         spacing: 2,
                         children: [
                           Text(
-                            running ? nodeTitle : '代理服务未运行',
+                            running ? nodeTitle : tr("代理服务未运行"),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: ui.AppTextStyle.subheadline.of(
@@ -2589,7 +2689,7 @@ class _NodeProxyMiniCard extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            running ? nodeSubtitle : '点击右侧按钮即可启动服务',
+                            running ? nodeSubtitle : tr("点击右侧按钮即可启动服务"),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: ui.AppTextStyle.caption2
@@ -2613,7 +2713,7 @@ class _NodeProxyMiniCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: ui.TonalButton(
-                      label: busy ? '处理中…' : '重启服务',
+                      label: busy ? tr("处理中…") : tr("重启服务"),
                       glyph: AppIcons.reset,
                       size: ui.TonalButtonSize.section,
                       onPressed: busy ? null : () => onControl('restart'),
@@ -2622,7 +2722,7 @@ class _NodeProxyMiniCard extends StatelessWidget {
                   Expanded(
                     child: ui.FilledButton(
                       onPressed: open,
-                      child: const Text('控制面板'),
+                      child: Text(tr("控制面板")),
                     ),
                   ),
                 ],

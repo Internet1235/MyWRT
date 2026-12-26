@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:maofan_router/data/app_logger.dart';
 import 'package:maofan_router/data/format_utils.dart';
 import 'package:maofan_router/data/models.dart';
+import 'package:maofan_router/data/local_traffic.dart';
 import 'package:maofan_router/data/openclash_controller.dart';
 import 'package:maofan_router/data/prefs_store.dart';
 import 'package:maofan_router/data/router_store.dart';
@@ -18,6 +19,7 @@ import 'package:maofan_router/main.dart';
 import 'package:maofan_router/ui/app_icons.dart';
 import 'package:maofan_router/ui/dashboard_chrome.dart';
 import 'package:maofan_router/ui/localizations.dart';
+import 'package:maofan_router/ui/language.dart';
 import 'package:maofan_router/ui/perf_utils.dart';
 import 'package:maofan_router/ui/qr_code.dart';
 import 'package:maofan_router/views/connections_view.dart';
@@ -1249,6 +1251,106 @@ void main() {
     });
   });
 
+  setUp(() {
+    final dispatcher = TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher;
+    dispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(dispatcher.clearLocalesTestValue);
+  });
+  test('Language follows script and region and preserves user strings', () {
+    expect(resolveLanguage('system', const [Locale('zh', 'HK')]), const Locale('zh', 'TW'));
+    expect(resolveLanguage('system', const [Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant')]), const Locale('zh', 'TW'));
+    expect(resolveLanguage('ja', const [Locale('en')]), const Locale('ja'));
+    final previous = appLanguage;
+    addTearDown(() => appLanguage = previous);
+    appLanguage = const Locale('en');
+    expect(tr('已连 {0} 台', [12]), '12 connected');
+    expect(tr('内核 {0}', ['测试{1}']), 'Core 测试{1}');
+  });
+
+  test('WoL uses Ultra first and only falls back on a missing RPC', () async {
+    const mac = '00:11:22:33:44:55';
+    final calls = <String>[];
+    var ultraCode = 0;
+    var useEtherwake = true;
+    final client = UbusClient(postOverride: (_, body) async {
+      final req = jsonDecode(body);
+      final p = req['params'];
+      final rpc = '${p[1]}.${p[2]}';
+      calls.add(rpc);
+      final response = switch (rpc) {
+        'session.login' => [0, {'ubus_rpc_session': 'sid'}],
+        'luci.wolultra.wake' => [ultraCode, {}],
+        'luci.wol.stat' => [0, {'etherwake': useEtherwake, 'wakeonlan': true}],
+        'luci.wol.exec' => [0, {'code': 0}],
+        _ => [4],
+      };
+      if (rpc == 'luci.wol.exec') {
+        expect(p[3]['args'], useEtherwake ? ['-i', 'br-lan', mac] : [mac]);
+        expect(p[3]['name'], useEtherwake ? '/usr/bin/etherwake' : '/usr/bin/wakeonlan');
+      }
+      return jsonEncode({'id':req['id'], 'result':response});
+    });
+    addTearDown(client.dispose);
+    await client.login(baseUrl:'http://router',username:'root',password:'test');
+    await client.wakeOnLan(mac);
+    expect(calls.last,'luci.wolultra.wake');
+    ultraCode = 4;
+    await client.wakeOnLan(mac);
+    expect(calls.last,'luci.wol.exec');
+    useEtherwake = false;
+    await client.wakeOnLan(mac);
+    ultraCode = 2;
+    await expectLater(client.wakeOnLan(mac),throwsA(isA<UbusException>()));
+    expect(calls.last,'luci.wolultra.wake');
+  });
+
+  test('UU reads the anonymous section and commits before restarting', () async {
+    final calls = <String>[];
+    final client = UbusClient(postOverride: (_, body) async {
+      final req = jsonDecode(body);
+      final p = req['params'];
+      final rpc = '${p[1]}.${p[2]}';
+      calls.add(rpc);
+      final result = switch (rpc) {
+        'session.login' => {'ubus_rpc_session': 'sid'},
+        'uci.get' => {'values': {'cfg123': {'.type':'uuplugin','enabled':'0'}}},
+        _ => <String,dynamic>{},
+      };
+      if (rpc == 'uci.set') {
+        expect(p[3]['section'],'cfg123');
+        expect(p[3]['values'],{'enabled':'1'});
+      }
+      if (rpc == 'rc.init') expect(p[3],{'name':'uuplugin','action':'restart'});
+      return jsonEncode({'id':req['id'],'result':[0,result]});
+    });
+    addTearDown(client.dispose);
+    await client.login(baseUrl:'http://router',username:'root',password:'test');
+    final uu = await client.fetchUuBooster(const [
+      RouterService(name:'uuplugin',enabled:false,running:false),
+    ]);
+    expect(uu.installed,isTrue);
+    expect(uu.enabled,isFalse);
+    await client.applyUuBooster(uu, {'enabled':'1'});
+    expect(calls,containsAllInOrder(['uci.get','uci.set','uci.commit','rc.init']));
+  });
+
+  test('Demo UU survives stop, settings changes and restart', () async {
+    final store = RouterStore(prefs: PrefsStore.inMemory());
+    addTearDown(store.dispose);
+    await store.init();
+    await store.enterDemoMode();
+    await store.refreshApps();
+    expect(store.uuBooster.installed, isTrue);
+    expect(store.uuBooster.status['boosted'], contains('PlayStation 5'));
+    expect((await store.saveUuBooster({'enabled': '0'})).ok, isTrue);
+    expect(store.uuBooster.installed, isTrue);
+    expect(store.uuBooster.running, isFalse);
+    expect(store.uuBooster.status['boosted'], isNull);
+    expect((await store.saveUuBooster({'enabled': '1', 'arch': 'oem'})).ok, isTrue);
+    expect(store.uuBooster.status['ready'], isTrue);
+    expect(store.uuBooster.options['arch'], 'oem');
+  });
+
   group('FormatUtils & Icons', () {
     test('formats rates, bytes, uptime, IPv4 and IP sorting', () {
       expect(FormatUtils.formatRate(512), '512 B/s');
@@ -1419,6 +1521,8 @@ void main() {
     });
 
     test('connects in OpenWrt fallback mode with maofanMissing=true while probeLogin still enforces MaoFan', () async {
+      var installed = false;
+      var probes = 0;
       final noMaoFanClient = UbusClient(
         postOverride: (uri, body) async {
           final req = jsonDecode(body) as Map<String, dynamic>;
@@ -1433,11 +1537,82 @@ void main() {
               'result': [0, {'ubus_rpc_session': 'sid-plain-openwrt'}],
             });
           }
+          String ok(Map<String, dynamic> data) => jsonEncode({
+            'jsonrpc': '2.0',
+            'id': id,
+            'result': [0, data],
+          });
           if (obj == 'maofan') {
+            probes++;
+            if (installed) return ok(_sampleSnapshotJson());
             return jsonEncode({
-              'jsonrpc': '2.0',
               'id': id,
-              'result': [4], // Object not found
+              'error': {'code': -32000, 'message': 'Object not found'},
+            });
+          }
+          if (obj == 'network.interface') {
+            return ok({
+              'interface': [
+                {
+                  'interface': 'modem',
+                  'proto': 'dhcp',
+                  'up': true,
+                  'device': 'eth1',
+                },
+                {
+                  'interface': 'pppoe',
+                  'proto': 'pppoe',
+                  'up': true,
+                  'device': 'wan',
+                  'l3_device': 'pppoe-wan',
+                  'route': [
+                    {'target': '0.0.0.0', 'nexthop': '192.0.2.1'},
+                  ],
+                },
+              ],
+            });
+          }
+          if (obj == 'network.device') {
+            return ok({
+              'wan': {'carrier': true, 'up': true, 'speed': '1000F'},
+              'pppoe-wan': {
+                'statistics': {'rx_bytes': 1000, 'tx_bytes': 500},
+              },
+            });
+          }
+          if (obj == 'network.wireless') {
+            return ok({
+              'radio0': {
+                'config': {'band': '5g'},
+                'interfaces': [
+                  {
+                    'ifname': 'mld-phy0',
+                    'config': {'ssid': 'Test'},
+                  },
+                ],
+              },
+            });
+          }
+          if (obj == 'hostapd.mld-phy0') {
+            return ok({
+              'clients': {'aa': {}, 'bb': {}},
+            });
+          }
+          if (obj == 'file' && method == 'exec') {
+            return ok({
+              'stdout': 'cpu  100 20 30 50 10 0 0 0 5 0\ncpu0 100 20\ntemp 51000\nfreq 1600000\ncongestion bbr\ndisk 999 333\nusb 1-1 480 Disk',
+            });
+          }
+          if (obj == 'uci' && (params[3] as Map)['config'] == 'firewall') {
+            return ok({
+              'values': {
+                'cfg': {
+                  '.type': 'defaults',
+                  'flow_offloading': '1',
+                  'flow_offloading_hw': '1',
+                  'fullcone': '1',
+                },
+              },
             });
           }
           if (obj == 'system' && method == 'board') {
@@ -1482,8 +1657,144 @@ void main() {
       expect(store.loggedIn, isTrue);
       expect(store.maofanMissing, isTrue);
       expect(store.snapshot?.board.model, 'Plain OpenWrt Device');
+      final snap = store.snapshot!;
+      expect(snap.cpu?.total, 210);
+      expect(snap.cpu?.idle, 60);
+      expect(snap.cpuCores, 1);
+      expect(snap.cpuFreqMhz, 1600);
+      expect(snap.temperatures.cpu, 51);
+      expect(snap.storage?.availBytes, 333 * 1024);
+      expect(snap.features.offload.mode, 'hw');
+      expect(snap.features.fullcone.enabled, isTrue);
+      expect(snap.ports.single.speed, 1000);
+      expect(snap.usbPorts.single.product, 'Disk');
+      expect(snap.radios.single.clients, 2);
+      expect(snap.counters.rx, 1000);
+      expect(store.showMaofanNotice, isTrue);
+      await store.dismissMaofanNotice();
+      final savedId = store.activeProfileId;
+      store.activeProfileId = 'other';
+      expect(store.showMaofanNotice, isTrue);
+      store.activeProfileId = savedId;
+      expect(store.showMaofanNotice, isFalse);
+      final before = probes;
+      await store.refreshConnections();
+      await store.refreshSnapshot();
+      expect((await store.triggerNatTest()).ok, isFalse);
+      expect(probes, before);
+      installed = true;
+      await store.refreshSnapshot(showIndicator: true);
+      expect(store.maofanMissing, isFalse);
+      expect(store.snapshot?.board.model, 'OpenWrt Reference Router');
       store.dispose();
     });
+
+    test('limited uBus account keeps native access without probing unsafe Wi-Fi methods', () async {
+      var iwinfoRequests = 0;
+      final client = UbusClient(
+        postOverride: (_, body) async {
+          final req = asMap(jsonDecode(body));
+          final args = asList(req['params']);
+          final object = args[1];
+          if (object == 'iwinfo') iwinfoRequests++;
+          final result = switch (object) {
+            'session' => [
+              0,
+              {'ubus_rpc_session': 'restricted'},
+            ],
+            'system' => [
+              0,
+              {'model': 'OpenWrt', 'uptime': 12},
+            ],
+            'network.wireless' => [
+              0,
+              {
+                'radio0': {
+                  'interfaces': [
+                    {
+                      'ifname': 'mld-phy0',
+                      'config': {'ssid': 'MLO'},
+                    },
+                  ],
+                },
+              },
+            ],
+            'maofan' || 'file' || 'uci' => [6],
+            _ => [4],
+          };
+          return jsonEncode({
+            'jsonrpc': '2.0',
+            'id': req['id'],
+            'result': result,
+          });
+        },
+      );
+      final probe = await client.probeLogin(
+        baseUrl: 'http://192.0.2.1',
+        username: 'viewer',
+        password: 'test',
+      );
+      expect(probe.ok, isTrue);
+      probe.client?.dispose();
+      final store = RouterStore(client: client, prefs: PrefsStore.inMemory());
+      addTearDown(store.dispose);
+      await store.init();
+      final login = await store.login(
+        baseUrl: 'http://192.0.2.1',
+        user: 'viewer',
+        password: 'test',
+        remember: false,
+      );
+      expect(login.ok, isTrue);
+      expect(store.maofanMissing, isTrue);
+      expect(store.snapshot?.features.offload.available, isFalse);
+      expect(store.snapshot?.radios.single.clients, -1);
+      expect(iwinfoRequests, 0);
+      expect(store.hasLiveRate, isFalse);
+    });
+
+    test(
+      'native WAN history skips polling gaps, changed devices and resets',
+      () {
+        final prefs = PrefsStore.inMemory();
+        final traffic = LocalTraffic(prefs, 'a');
+        SnapshotResponse sample(
+          int offset,
+          int bytes, [
+          String device = 'wan',
+        ]) {
+          final counters = {'rx': bytes, 'tx': bytes * 2};
+          final wan = {
+            'name': 'wan',
+            'device': device,
+            'up': true,
+            'counters': counters,
+          };
+          return SnapshotResponse.fromJson({
+            'time':
+                DateTime(2026, 12, 24, 10).millisecondsSinceEpoch ~/ 1000 +
+                offset,
+            'wan': wan,
+            'wans': [wan],
+            'counters': counters,
+          });
+        }
+
+        traffic.sample(sample(0, 100), 3);
+        traffic.sample(sample(3, 160), 3);
+        expect(traffic.rate?.rx, 20);
+        traffic.sample(sample(6, 10), 3);
+        traffic.sample(sample(100, 12000), 3);
+        traffic.sample(sample(103, 90000, 'eth1'), 3);
+        expect(traffic.rate, isNull);
+        expect(traffic.stats.daily.last.rx, 60);
+        final restored = LocalTraffic(prefs, 'a')
+          ..sample(sample(120, 90000), 3);
+        expect(restored.stats.hourly[10].tx, 120);
+        final other = LocalTraffic(prefs, 'b')..sample(sample(120, 90000), 3);
+        expect(other.stats.daily.last.rx, 0);
+      },
+    );
 
     test('detects APK backend, parses APK JSON packages, wireless iwinfo caps & Samba4 shares', () async {
       final client = UbusClient(
@@ -1733,6 +2044,21 @@ void main() {
         expect(find.text('刷新周期'), findsNothing);
         expect(find.text('关于'), findsOneWidget);
         expect(tester.takeException(), isNull);
+
+        for (final (label, choice, expected) in const [
+          ('语言', 'English', 'App settings'),
+          ('Language', '日本語', 'アプリ設定'),
+          ('言語', '繁體中文', '應用設定'),
+          ('語言', '跟隨系統', '应用设置'),
+        ]) {
+          await tester.tap(find.text(label));
+          await settle(tester);
+          await tester.tap(find.text(choice).last);
+          await settle(tester);
+          expect(find.text(expected), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+        expect(store.prefs.getString('language'), 'system');
 
         // Open Appearance sub-page
         await tester.tap(find.text('外观'));
@@ -4218,16 +4544,31 @@ void main() {
         await tester.tap(find.byTooltip('完成编辑'));
         await tester.pump(const Duration(milliseconds: 220));
 
-        // Persistent red MaoFan missing banner appears at top when maofanMissing=true
+        store.stopPolling();
+        tester.state<ScrollableState>(homeScrollable).position.jumpTo(0);
+        await tester.pump(const Duration(milliseconds: 350));
         store.maofanMissing = true;
         store.appRevision.value++;
         await tester.pump(const Duration(milliseconds: 120));
         expect(find.byType(MaofanMissingBanner), findsOneWidget);
-        expect(find.text('复制命令'), findsOneWidget);
+        expect(find.text('需要 MaoFan'), findsNWidgets(2));
+        expect(find.text('NAT 不可用'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.byTooltip('不再提醒'));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(store.showMaofanNotice, isFalse);
+        expect(find.byType(MaofanMissingBanner), findsNothing);
+        await tester.tap(
+          find.descendant(of: dock, matching: find.bySemanticsLabel('终端')),
+        );
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 65));
+        }
+        expect(find.text('终端管理不可用'), findsOneWidget);
+        expect(find.byTooltip('搜索终端'), findsNothing);
         store.maofanMissing = false;
         store.appRevision.value++;
         await tester.pump(const Duration(milliseconds: 120));
-        expect(find.byType(MaofanMissingBanner), findsNothing);
 
         // Switch to Clients tab: no inline SearchField; top-right search button opens bouncy search bar
         await tester.tap(

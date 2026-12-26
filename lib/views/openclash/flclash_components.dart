@@ -9,6 +9,7 @@ import 'package:prism_ui/shapes/shapes.dart';
 
 import '../../ui/app_icons.dart';
 import '../../ui/dashboard_chrome.dart';
+import 'package:maofan_router/ui/language.dart';
 
 const _morphDuration = Duration(milliseconds: 450);
 const _decorationGrowth = 0.12;
@@ -206,7 +207,7 @@ class _FlClashStartToggleButtonState extends State<FlClashStartToggleButton>
     );
 
     return ui.Tooltip(
-      message: widget.tooltip ?? (widget.running ? '停止服务' : '启动服务'),
+      message: widget.tooltip ?? (widget.running ? tr("停止服务") : tr("启动服务")),
       child: ui.PressRegion(
         onTap: enabled ? widget.onPressed : null,
         onPressChange: (v) => setState(() => _pressed = v),
@@ -535,7 +536,7 @@ class _BouncySearchAppBarRowState extends State<_BouncySearchAppBarRow>
                           children: [
                             if (widget.showBack)
                               GlassCircleButton(
-                                tooltip: '返回',
+                                tooltip: tr("返回"),
                                 onPressed: () {
                                   dismissKeyboardFocus();
                                   Navigator.of(context).maybePop();
@@ -596,7 +597,7 @@ class _BouncySearchAppBarRowState extends State<_BouncySearchAppBarRow>
                             Transform.scale(
                               scale: (0.72 + 0.28 * t).clamp(0.6, 1.06),
                               child: GlassCircleButton(
-                                tooltip: '关闭搜索',
+                                tooltip: tr("关闭搜索"),
                                 onPressed: widget.onCloseSearch,
                                 icon: const ui.GlyphIcon(
                                   ui.Glyphs.close,

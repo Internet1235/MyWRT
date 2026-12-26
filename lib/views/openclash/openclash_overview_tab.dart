@@ -14,6 +14,7 @@ import '../../ui/dashboard_chrome.dart';
 import '../../ui/perf_utils.dart';
 import 'flclash_components.dart';
 import 'openclash_sheets.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Tab 0: OpenClash Overview & LuCI Homepage Controls (FlClash Hero + Zashboard Overview).
 class OpenClashOverviewTab extends StatefulWidget {
@@ -93,9 +94,9 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
     if (running) {
       final ok = await showConfirmDialog(
         context,
-        title: '停止 OpenClash',
-        message: '确定要停止路由器上的 OpenClash 代理服务吗？',
-        confirmLabel: '停止',
+        title: tr("停止 OpenClash"),
+        message: tr("确定要停止路由器上的 OpenClash 代理服务吗？"),
+        confirmLabel: tr("停止"),
         destructive: true,
       );
       if (!ok || !mounted) return;
@@ -182,7 +183,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                             color: context.colorScheme.primary,
                           ),
                           Text(
-                            '出站模式',
+                            tr("出站模式"),
                             style: ui.AppTextStyle.footnote.of(
                               context,
                               emphasized: true,
@@ -204,10 +205,10 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                       final res = await ctrl.setOutboundMode(v);
                       if (context.mounted) showActionToast(context, res);
                     },
-                    segments: const [
-                      ('rule', '规则'),
-                      ('global', '全局'),
-                      ('direct', '直连'),
+                    segments: [
+                      ('rule', tr("规则")),
+                      ('global', tr("全局")),
+                      ('direct', tr("直连")),
                     ],
                   ),
                 ],
@@ -227,12 +228,12 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
               BentoTwoColumn(
                 left: SheetStatTile(
                   value: '${groups.length}',
-                  label: '策略组',
+                  label: tr("策略组"),
                   onPressed: () => widget.onJumpTab(1),
                 ),
                 right: SheetStatTile(
                   value: '$leafCount',
-                  label: '代理节点',
+                  label: tr("代理节点"),
                   onPressed: () => widget.onJumpTab(1),
                 ),
               ),
@@ -242,12 +243,12 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                 builder: (context, _) => BentoTwoColumn(
                   left: SheetStatTile(
                     value: '${ctrl.activeConnectionCount}',
-                    label: '活动连接',
+                    label: tr("活动连接"),
                     onPressed: () => widget.onJumpTab(2),
                   ),
                   right: SheetStatTile(
                     value: ctrl.rulesLoaded ? '${ctrl.rules.length}' : '—',
-                    label: '分流规则',
+                    label: tr("分流规则"),
                     onPressed: () => widget.onJumpTab(3),
                   ),
                 ),
@@ -263,7 +264,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      '订阅流量概览',
+                      tr("订阅流量概览"),
                       style: ui.AppTextStyle.footnote
                           .of(context, emphasized: true)
                           .copyWith(color: context.colorScheme.onSurfaceVariant),
@@ -271,7 +272,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                     ui.PressRegion(
                       onTap: () => showOpenClashProxyProvidersSheet(context, ctrl),
                       child: Text(
-                        '管理 (${providers.length})',
+                        tr("管理 ({0})", [providers.length]),
                         style: ui.AppTextStyle.caption1
                             .of(context, emphasized: true)
                             .copyWith(color: context.colorScheme.primary),
@@ -299,11 +300,11 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
     final cs = context.colorScheme;
     final parts = <String>[
       if (ctrl.pluginUpdateAvailable && ctrl.latestPluginVersion != null)
-        '插件 ${ctrl.latestPluginVersion}',
+        tr("插件 {0}", [ctrl.latestPluginVersion]),
       if (ctrl.coreUpdateAvailable && ctrl.latestCoreVersion != null)
-        '内核 ${ctrl.latestCoreVersion}',
+        tr("内核 {0}", [ctrl.latestCoreVersion]),
     ];
-    final label = parts.isEmpty ? '发现 OpenClash 新版本' : '可更新！${parts.join(' · ')}';
+    final label = parts.isEmpty ? tr("发现 OpenClash 新版本") : tr("可更新！{0}", [parts.join(' · ')]);
     return DashboardCard(
       radius: 20,
       fill: cs.primaryContainer.withValues(
@@ -375,20 +376,20 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                       children: [
                         const OpenClashBrandIcon(size: 24, radius: 7),
                         StatusPill(
-                          label: running ? '运行中' : '已停止',
+                          label: running ? tr("运行中") : tr("已停止"),
                           tone: running ? StatusTone.success : StatusTone.muted,
                           showDot: true,
                           compact: true,
                         ),
                         if (ctrl.mihomoConnected)
                           StatusPill(
-                            label: ctrl.usingSshTunnel ? 'SSH 隧道' : '面板已连',
+                            label: ctrl.usingSshTunnel ? tr("SSH 隧道") : tr("面板已连"),
                             tone: StatusTone.info,
                             compact: true,
                           )
                         else if (ctrl.connectingMihomo)
-                          const StatusPill(
-                            label: '连接中…',
+                          StatusPill(
+                            label: tr("连接中…"),
                             tone: StatusTone.warning,
                             compact: true,
                           ),
@@ -407,10 +408,10 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                       [
                         ctrl.resolvedEndpointLabel.isNotEmpty
                             ? ctrl.resolvedEndpointLabel
-                            : '控制端口 :${uci.cnPort}',
+                            : tr("控制端口 :{0}", [uci.cnPort]),
                         if (uci.pluginVersion != null &&
                             uci.pluginVersion!.isNotEmpty)
-                          '插件 ${uci.pluginVersion}',
+                          tr("插件 {0}", [uci.pluginVersion]),
                       ].join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -445,7 +446,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                     spacing: 1,
                     children: [
                       Text(
-                        '当前配置文件',
+                        tr("当前配置文件"),
                         style: ui.AppTextStyle.caption2
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -464,7 +465,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                 ),
                 if (uci.configFiles.length > 1)
                   StatusPill(
-                    label: '${uci.configFiles.length} 个配置',
+                    label: tr("{0} 个配置", [uci.configFiles.length]),
                     tone: StatusTone.muted,
                     compact: true,
                   ),
@@ -482,7 +483,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
               children: [
                 Expanded(
                   child: ui.TonalButton(
-                    label: '热重载配置',
+                    label: tr("热重载配置"),
                     glyph: AppIcons.refresh,
                     size: ui.TonalButtonSize.section,
                     onPressed: ctrl.mihomoConnected
@@ -495,7 +496,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                 ),
                 Expanded(
                   child: ui.TonalButton(
-                    label: _serviceBusy ? '重启中…' : '重启服务',
+                    label: _serviceBusy ? tr("重启中…") : tr("重启服务"),
                     glyph: AppIcons.reset,
                     size: ui.TonalButtonSize.section,
                     onPressed: _serviceBusy ? null : _restartService,
@@ -523,8 +524,8 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
           Row(
             spacing: 8,
             children: [
-              const StatusPill(
-                label: '面板未连接',
+              StatusPill(
+                label: tr("面板未连接"),
                 tone: StatusTone.warning,
                 showDot: true,
                 compact: true,
@@ -557,15 +558,15 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                 onPressed: () => unawaited(
                   ctrl.connectMihomo(forceReconnect: true, forceSshTunnel: true),
                 ),
-                child: const Text('SSH 隧道连接'),
+                child: Text(tr("SSH 隧道连接")),
               ),
               ui.TonalButton(
-                label: '面板设置',
+                label: tr("面板设置"),
                 size: ui.TonalButtonSize.section,
                 onPressed: _openSettings,
               ),
               ui.TonalButton(
-                label: '重试',
+                label: tr("重试"),
                 size: ui.TonalButtonSize.section,
                 onPressed: () =>
                     unawaited(ctrl.connectMihomo(forceReconnect: true)),
@@ -602,7 +603,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                     color: cs.primary,
                   ),
                   Text(
-                    '实时流量与内存',
+                    tr("实时流量与内存"),
                     style: ui.AppTextStyle.footnote.of(
                       context,
                       emphasized: true,
@@ -631,7 +632,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                     spacing: 2,
                     children: [
                       Text(
-                        '↑ 上传',
+                        tr("↑ 上传"),
                         style: ui.AppTextStyle.caption2
                             .of(context)
                             .copyWith(color: cs.tertiary),
@@ -670,7 +671,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                     spacing: 2,
                     children: [
                       Text(
-                        '↓ 下载',
+                        tr("↓ 下载"),
                         style: ui.AppTextStyle.caption2
                             .of(context)
                             .copyWith(color: cs.primary),
@@ -717,19 +718,19 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
             children: [
               Expanded(
                 child: _MiniFooterStat(
-                  label: '累计上传',
+                  label: tr("累计上传"),
                   value: FormatUtils.formatBytes(ctrl.uploadTotal),
                 ),
               ),
               Expanded(
                 child: _MiniFooterStat(
-                  label: '累计下载',
+                  label: tr("累计下载"),
                   value: FormatUtils.formatBytes(ctrl.downloadTotal),
                 ),
               ),
               Expanded(
                 child: _MiniFooterStat(
-                  label: '核心内存',
+                  label: tr("核心内存"),
                   value: FormatUtils.formatBytes(ctrl.memory.inuse),
                 ),
               ),
@@ -746,37 +747,37 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
   ) {
     final uci = ctrl.uci;
     return SheetSectionCard(
-      title: 'OpenClash 常用管理',
+      title: tr("OpenClash 常用管理"),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
       children: [
         _OverviewMenuRow(
           glyph: AppIcons.logs,
           color: const Color(0xFF3B82F6),
-          label: '配置文件管理',
-          trailingText: '${uci.configFiles.length} 个',
+          label: tr("配置文件管理"),
+          trailingText: tr("{0} 个", [uci.configFiles.length]),
           onTap: () => showOpenClashConfigsSheet(context, ctrl),
         ),
         const ui.Divider(height: 1),
         _OverviewMenuRow(
           glyph: AppIcons.link,
           color: const Color(0xFF10B981),
-          label: '订阅管理与更新',
-          trailingText: '${uci.subscriptions.length} 条',
+          label: tr("订阅管理与更新"),
+          trailingText: tr("{0} 条", [uci.subscriptions.length]),
           onTap: () => showOpenClashSubscriptionsSheet(context, ctrl),
         ),
         const ui.Divider(height: 1),
         _OverviewMenuRow(
           glyph: AppIcons.bolt,
           color: const Color(0xFFF59E0B),
-          label: '内核与规则维护',
-          trailingText: '缓存 / GEO',
+          label: tr("内核与规则维护"),
+          trailingText: tr("缓存 / GEO"),
           onTap: () => showOpenClashMaintenanceSheet(context, ctrl),
         ),
         const ui.Divider(height: 1),
         _OverviewMenuRow(
           glyph: AppIcons.globe,
           color: const Color(0xFF06B6D4),
-          label: 'DNS 解析诊断',
+          label: tr("DNS 解析诊断"),
           trailingText: 'A / AAAA',
           onTap: () => showOpenClashDnsQuerySheet(context, ctrl),
         ),
@@ -784,15 +785,15 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
         _OverviewMenuRow(
           glyph: AppIcons.packageBox,
           color: const Color(0xFF8B5CF6),
-          label: '代理集合 (Providers)',
-          trailingText: '${ctrl.proxyProviders.length} 个',
+          label: tr("代理集合 (Providers)"),
+          trailingText: tr("{0} 个", [ctrl.proxyProviders.length]),
           onTap: () => showOpenClashProxyProvidersSheet(context, ctrl),
         ),
         const ui.Divider(height: 1),
         _OverviewMenuRow(
           glyph: AppIcons.settings,
           color: const Color(0xFF6366F1),
-          label: 'OpenClash 与面板设置',
+          label: tr("OpenClash 与面板设置"),
           trailingText: uci.enMode,
           onTap: _openSettings,
         ),

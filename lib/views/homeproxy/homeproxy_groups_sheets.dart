@@ -10,6 +10,7 @@ import '../../data/ubus_homeproxy_ext.dart';
 import '../../ui/app_icons.dart';
 import '../../ui/dashboard_chrome.dart';
 import '../openclash/openclash_sheets.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Multi-select URLTest node group editor for HomeProxy's standard modes
 /// (`main_urltest_*` / `main_udp_urltest_*` in `/etc/config/homeproxy`).
@@ -46,7 +47,7 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
   late final TextEditingController _intervalCtrl;
   late final TextEditingController _toleranceCtrl;
   late final TextEditingController _searchCtrl;
-  String _group = '全部';
+  String _group = tr("全部");
   bool _saving = false;
 
   @override
@@ -94,7 +95,7 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
     final s = raw.trim();
     if (s.isEmpty) return null;
     final v = int.tryParse(s);
-    if (v == null || v <= 0) return '$label须为正整数';
+    if (v == null || v <= 0) return tr("{0}须为正整数", [label]);
     return null;
   }
 
@@ -106,15 +107,15 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
             ? widget.config.mainUdpNode == 'urltest'
             : widget.config.mainNode == 'urltest');
     if (activeNow && _selected.isEmpty) {
-      showToast(context, '请至少选择一个参与 URLTest 的节点', level: ui.BannerLevel.warning);
+      showToast(context, tr("请至少选择一个参与 URLTest 的节点"), level: ui.BannerLevel.warning);
       return;
     }
-    final errInt = _validateUint(_intervalCtrl.text, '测速间隔');
+    final errInt = _validateUint(_intervalCtrl.text, tr("测速间隔"));
     if (errInt != null) {
       showToast(context, errInt, level: ui.BannerLevel.warning);
       return;
     }
-    final errTol = _validateUint(_toleranceCtrl.text, '切换容差');
+    final errTol = _validateUint(_toleranceCtrl.text, tr("切换容差"));
     if (errTol != null) {
       showToast(context, errTol, level: ui.BannerLevel.warning);
       return;
@@ -147,14 +148,14 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
       if (mounted) {
         showToast(
           context,
-          'URLTest 节点组已保存（${ordered.length} 个节点）',
+          tr("URLTest 节点组已保存（{0} 个节点）", [ordered.length]),
           level: ui.BannerLevel.success,
         );
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -164,16 +165,16 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
-    final groups = <String>['全部', ...widget.config.nodeGroups];
-    if (!groups.contains(_group)) _group = '全部';
+    final groups = <String>[tr("全部"), ...widget.config.nodeGroups];
+    if (!groups.contains(_group)) _group = tr("全部");
     final visible = _filteredNodes();
     final allVisibleSelected =
         visible.isNotEmpty && visible.every((n) => _selected.contains(n.section));
 
     return FlClashSheetScaffold(
-      title: widget.isUdp ? 'UDP URLTest 节点组' : 'TCP URLTest 节点组',
+      title: widget.isUdp ? tr("UDP URLTest 节点组") : tr("TCP URLTest 节点组"),
       accentAction: GlassCircleButton(
-        tooltip: '保存并应用',
+        tooltip: tr("保存并应用"),
         isSelected: true,
         onPressed: _saving ? null : _save,
         icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
@@ -199,7 +200,7 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
                     left: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const SheetFieldLabel('测速间隔 (秒)'),
+                        SheetFieldLabel(tr("测速间隔 (秒)")),
                         ui.TextField(
                           controller: _intervalCtrl,
                           keyboardType: TextInputType.number,
@@ -210,7 +211,7 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
                     right: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const SheetFieldLabel('切换容差 (ms)'),
+                        SheetFieldLabel(tr("切换容差 (ms)")),
                         ui.TextField(
                           controller: _toleranceCtrl,
                           keyboardType: TextInputType.number,
@@ -222,8 +223,8 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
                   const SizedBox(height: 12),
                   ui.TextField(
                     controller: _searchCtrl,
-                    decoration: const ui.InputDecoration(
-                      hintText: '筛选节点名称、协议或地址…',
+                    decoration: ui.InputDecoration(
+                      hintText: tr("筛选节点名称、协议或地址…"),
                     ),
                   ),
                   if (groups.length > 1) ...[
@@ -250,7 +251,7 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
                     children: [
                       Expanded(
                         child: Text(
-                          '已选 ${_selected.length} / ${widget.config.nodes.length} 个节点',
+                          tr("已选 {0} / {1} 个节点", [_selected.length, widget.config.nodes.length]),
                           style: ui.AppTextStyle.footnote
                               .of(context, emphasized: true)
                               .toTabular
@@ -273,12 +274,12 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
                                   }
                                 });
                               },
-                        child: Text(allVisibleSelected ? '取消当前组' : '全选当前'),
+                        child: Text(allVisibleSelected ? tr("取消当前组") : tr("全选当前")),
                       ),
                       if (_selected.isNotEmpty)
                         ui.TextButton(
                           onPressed: () => setState(() => _selected.clear()),
-                          child: const Text('清空'),
+                          child: Text(tr("清空")),
                         ),
                     ],
                   ),
@@ -290,8 +291,8 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
                       child: Center(
                         child: Text(
                           widget.config.nodes.isEmpty
-                              ? '暂无可选代理节点，请先更新订阅'
-                              : '没有匹配的节点',
+                              ? tr("暂无可选代理节点，请先更新订阅")
+                              : tr("没有匹配的节点"),
                           style: ui.AppTextStyle.footnote
                               .of(context)
                               .copyWith(color: cs.onSurfaceVariant),
@@ -331,10 +332,10 @@ class _HomeProxyUrltestSheetState extends State<HomeProxyUrltestSheet> {
                       onPressed: _saving ? null : _save,
                       child: Text(
                         _saving
-                            ? '应用中…'
+                            ? tr("应用中…")
                             : (widget.activateUrltest
-                                  ? '保存并启用 URLTest'
-                                  : '保存并应用'),
+                                  ? tr("保存并启用 URLTest")
+                                  : tr("保存并应用")),
                       ),
                     ),
                   ),
@@ -384,7 +385,7 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
   late String _selectedNode;
   late Set<String> _urltestNodes;
   late String _outbound;
-  String _group = '全部';
+  String _group = tr("全部");
   bool _saving = false;
 
   @override
@@ -451,7 +452,7 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
     dismissKeyboardFocus();
     final label = _labelCtrl.text.trim();
     if (label.isEmpty) {
-      showToast(context, '请输入出站组名称', level: ui.BannerLevel.warning);
+      showToast(context, tr("请输入出站组名称"), level: ui.BannerLevel.warning);
       return;
     }
     final selfSec = widget.routingNode?.section;
@@ -461,16 +462,16 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
           r.label.trim().toLowerCase() == label.toLowerCase(),
     );
     if (duplicateLabel) {
-      showToast(context, '已存在同名的出站组', level: ui.BannerLevel.warning);
+      showToast(context, tr("已存在同名的出站组"), level: ui.BannerLevel.warning);
       return;
     }
     if (_useUrltest) {
       if (_urltestNodes.isEmpty) {
-        showToast(context, '请至少选择一个 URLTest 测速节点', level: ui.BannerLevel.warning);
+        showToast(context, tr("请至少选择一个 URLTest 测速节点"), level: ui.BannerLevel.warning);
         return;
       }
     } else if (_selectedNode.isEmpty) {
-      showToast(context, '请选择一个绑定的代理节点', level: ui.BannerLevel.warning);
+      showToast(context, tr("请选择一个绑定的代理节点"), level: ui.BannerLevel.warning);
       return;
     }
 
@@ -479,13 +480,13 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
     if (_useUrltest &&
         interval.isNotEmpty &&
         (int.tryParse(interval) ?? 0) <= 0) {
-      showToast(context, '测速间隔须为正整数', level: ui.BannerLevel.warning);
+      showToast(context, tr("测速间隔须为正整数"), level: ui.BannerLevel.warning);
       return;
     }
     if (_useUrltest &&
         tolerance.isNotEmpty &&
         (int.tryParse(tolerance) ?? 0) <= 0) {
-      showToast(context, '切换容差须为正整数', level: ui.BannerLevel.warning);
+      showToast(context, tr("切换容差须为正整数"), level: ui.BannerLevel.warning);
       return;
     }
 
@@ -525,14 +526,14 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
       if (mounted) {
         showToast(
           context,
-          '出站组「$label」已保存',
+          tr("出站组「{0}」已保存", [label]),
           level: ui.BannerLevel.success,
         );
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -544,9 +545,9 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
     if (rn == null) return;
     final ok = await showConfirmDialog(
       context,
-      title: '删除出站组',
-      message: '确定要删除自定义出站组「${rn.displayLabel}」吗？若默认出站指向它，将自动切回直连。',
-      confirmLabel: '删除',
+      title: tr("删除出站组"),
+      message: tr("确定要删除自定义出站组「{0}」吗？若默认出站指向它，将自动切回直连。", [rn.displayLabel]),
+      confirmLabel: tr("删除"),
       destructive: true,
     );
     if (!ok || !mounted) return;
@@ -559,12 +560,12 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
       );
       widget.onDeleted?.call(rn.section);
       if (mounted) {
-        showToast(context, '已删除出站组「${rn.displayLabel}」', level: ui.BannerLevel.success);
+        showToast(context, tr("已删除出站组「{0}」", [rn.displayLabel]), level: ui.BannerLevel.success);
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '删除失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("删除失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -575,8 +576,8 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     final rn = widget.routingNode;
-    final groups = <String>['全部', ...widget.config.nodeGroups];
-    if (!groups.contains(_group)) _group = '全部';
+    final groups = <String>[tr("全部"), ...widget.config.nodeGroups];
+    if (!groups.contains(_group)) _group = tr("全部");
     final visible = _filteredNodes();
     final upstreams = _availableUpstreamOutbounds();
     final allVisibleSelected =
@@ -584,17 +585,17 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
         visible.every((n) => _urltestNodes.contains(n.section));
 
     return FlClashSheetScaffold(
-      title: rn == null ? '新建出站规则组' : '编辑：${rn.displayLabel}',
+      title: rn == null ? tr("新建出站规则组") : tr("编辑：{0}", [rn.displayLabel]),
       pillActions: [
         if (rn != null)
           ui.IconButton(
-            tooltip: '删除出站组',
+            tooltip: tr("删除出站组"),
             onPressed: _saving ? null : _delete,
             icon: ui.GlyphIcon(AppIcons.trash, size: 18, color: cs.destructive),
           ),
       ],
       accentAction: GlassCircleButton(
-        tooltip: '保存并应用',
+        tooltip: tr("保存并应用"),
         isSelected: true,
         onPressed: _saving ? null : _save,
         icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
@@ -615,31 +616,31 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SheetFieldLabel('出站组名称'),
+                  SheetFieldLabel(tr("出站组名称")),
                   ui.TextField(
                     controller: _labelCtrl,
-                    decoration: const ui.InputDecoration(
-                      hintText: '例如：香港自动、流媒体出口、AI 专线',
+                    decoration: ui.InputDecoration(
+                      hintText: tr("例如：香港自动、流媒体出口、AI 专线"),
                     ),
                   ),
                   const SizedBox(height: 12),
                   SheetSectionCard(
                     children: [
                       SettingsToggleRow(
-                        label: '启用此出站组',
-                        subtitle: '启用后可供默认出站与分流规则引用',
+                        label: tr("启用此出站组"),
+                        subtitle: tr("启用后可供默认出站与分流规则引用"),
                         value: _enabled,
                         onChanged: (v) => setState(() => _enabled = v),
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
-                  const SheetFieldLabel('节点绑定方式'),
+                  SheetFieldLabel(tr("节点绑定方式")),
                   ui.SegmentedControl<bool>(
                     value: _useUrltest,
-                    segments: const [
-                      (false, '指定单节点'),
-                      (true, 'URLTest 自动测速'),
+                    segments: [
+                      (false, tr("指定单节点")),
+                      (true, tr("URLTest 自动测速")),
                     ],
                     onChanged: (v) => setState(() => _useUrltest = v),
                   ),
@@ -650,7 +651,7 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
                       left: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const SheetFieldLabel('测速间隔 (秒)'),
+                          SheetFieldLabel(tr("测速间隔 (秒)")),
                           ui.TextField(
                             controller: _intervalCtrl,
                             keyboardType: TextInputType.number,
@@ -661,7 +662,7 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
                       right: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const SheetFieldLabel('切换容差 (ms)'),
+                          SheetFieldLabel(tr("切换容差 (ms)")),
                           ui.TextField(
                             controller: _toleranceCtrl,
                             keyboardType: TextInputType.number,
@@ -672,13 +673,13 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
                     ),
                   ] else if (upstreams.isNotEmpty) ...[
                     const SizedBox(height: 12),
-                    const SheetFieldLabel('链式前置出站（可选）'),
+                    SheetFieldLabel(tr("链式前置出站（可选）")),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
                       children: [
                         ui.Chip(
-                          label: '直连',
+                          label: tr("直连"),
                           selected: _outbound.isEmpty,
                           onPressed: () => setState(() => _outbound = ''),
                         ),
@@ -695,8 +696,8 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
                   const SizedBox(height: 12),
                   ui.TextField(
                     controller: _searchCtrl,
-                    decoration: const ui.InputDecoration(
-                      hintText: '筛选节点名称、协议或地址…',
+                    decoration: ui.InputDecoration(
+                      hintText: tr("筛选节点名称、协议或地址…"),
                     ),
                   ),
                   if (groups.length > 1) ...[
@@ -724,8 +725,8 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
                       Expanded(
                         child: Text(
                           _useUrltest
-                              ? '已选 ${_urltestNodes.length} / ${widget.config.nodes.length} 个测速节点'
-                              : '选择绑定节点',
+                              ? tr("已选 {0} / {1} 个测速节点", [_urltestNodes.length, widget.config.nodes.length])
+                              : tr("选择绑定节点"),
                           style: ui.AppTextStyle.footnote
                               .of(context, emphasized: true)
                               .toTabular
@@ -749,13 +750,13 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
                                     }
                                   });
                                 },
-                          child: Text(allVisibleSelected ? '取消当前组' : '全选当前'),
+                          child: Text(allVisibleSelected ? tr("取消当前组") : tr("全选当前")),
                         ),
                         if (_urltestNodes.isNotEmpty)
                           ui.TextButton(
                             onPressed: () =>
                                 setState(() => _urltestNodes.clear()),
-                            child: const Text('清空'),
+                            child: Text(tr("清空")),
                           ),
                       ],
                     ],
@@ -768,8 +769,8 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
                       child: Center(
                         child: Text(
                           widget.config.nodes.isEmpty
-                              ? '暂无可选代理节点，请先更新订阅'
-                              : '没有匹配的节点',
+                              ? tr("暂无可选代理节点，请先更新订阅")
+                              : tr("没有匹配的节点"),
                           style: ui.AppTextStyle.footnote
                               .of(context)
                               .copyWith(color: cs.onSurfaceVariant),
@@ -813,7 +814,7 @@ class _HomeProxyRoutingNodeSheetState extends State<HomeProxyRoutingNodeSheet> {
                     height: 48,
                     child: ui.FilledButton(
                       onPressed: _saving ? null : _save,
-                      child: Text(_saving ? '应用中…' : '保存并应用'),
+                      child: Text(_saving ? tr("应用中…") : tr("保存并应用")),
                     ),
                   ),
                 ],
@@ -893,7 +894,7 @@ class _SelectableNodeRow extends StatelessWidget {
             ),
             if (latencyMs != null)
               StatusPill(
-                label: latencyMs! >= 0 ? '${latencyMs}ms' : '超时',
+                label: latencyMs! >= 0 ? '${latencyMs}ms' : tr("超时"),
                 tone: latencyMs! < 0
                     ? StatusTone.error
                     : latencyMs! <= 200

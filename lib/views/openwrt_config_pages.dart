@@ -11,6 +11,7 @@ import '../data/router_store.dart';
 import '../data/ubus_openwrt_ext.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
+import 'package:maofan_router/ui/language.dart';
 
 // ============================================================================
 // Shared Visual Hero Summary Card for OpenWrt Management Pages
@@ -216,7 +217,7 @@ class _FirewallPageState extends State<FirewallPage> {
         showToast(context, successMsg, level: ui.BannerLevel.success);
       }
     } catch (e) {
-      if (mounted) showToast(context, '操作失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("操作失败：{0}", [e]), level: ui.BannerLevel.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -225,15 +226,15 @@ class _FirewallPageState extends State<FirewallPage> {
   Future<void> _deleteSection(String section, String title) async {
     final ok = await showConfirmDialog(
       context,
-      title: '删除规则',
-      message: '确定删除「$title」并重载防火墙？',
-      confirmLabel: '删除',
+      title: tr("删除规则"),
+      message: tr("确定删除「{0}」并重载防火墙？", [title]),
+      confirmLabel: tr("删除"),
       destructive: true,
     );
     if (!ok || !mounted) return;
     await _runMutation(
       () => widget.store.client.deleteFirewallSection(section),
-      '已删除并重载防火墙',
+      tr("已删除并重载防火墙"),
     );
   }
 
@@ -243,15 +244,15 @@ class _FirewallPageState extends State<FirewallPage> {
       context: context,
       child: StatefulBuilder(
         builder: (ctx, setLocal) => ui.AlertDialog(
-          title: '区域设置 · ${zone.name}',
+          title: tr("区域设置 · {0}", [zone.name]),
           actions: [
             ui.TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消'),
+              child: Text(tr("取消")),
             ),
             ui.TextButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('保存'),
+              child: Text(tr("保存")),
             ),
           ],
           child: Column(
@@ -260,19 +261,19 @@ class _FirewallPageState extends State<FirewallPage> {
             spacing: 10,
             children: [
               _PolicyPickerRow(
-                label: '入站数据',
+                label: tr("入站数据"),
                 value: draft.input,
                 onChanged: (v) =>
                     setLocal(() => draft = draft.copyWith(input: v)),
               ),
               _PolicyPickerRow(
-                label: '出站数据',
+                label: tr("出站数据"),
                 value: draft.output,
                 onChanged: (v) =>
                     setLocal(() => draft = draft.copyWith(output: v)),
               ),
               _PolicyPickerRow(
-                label: '转发策略',
+                label: tr("转发策略"),
                 value: draft.forward,
                 onChanged: (v) =>
                     setLocal(() => draft = draft.copyWith(forward: v)),
@@ -280,7 +281,7 @@ class _FirewallPageState extends State<FirewallPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Expanded(child: Text('IP 动态伪装 (MASQ)')),
+                  Expanded(child: Text(tr("IP 动态伪装 (MASQ)"))),
                   ui.Switch(
                     value: draft.masq,
                     onChanged: (v) =>
@@ -291,7 +292,7 @@ class _FirewallPageState extends State<FirewallPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('MSS 钳制'),
+                  Text(tr("MSS 钳制")),
                   ui.Switch(
                     value: draft.mtuFix,
                     onChanged: (v) =>
@@ -307,7 +308,7 @@ class _FirewallPageState extends State<FirewallPage> {
     if (ok == true && mounted) {
       await _runMutation(
         () => widget.store.client.saveFirewallZone(draft),
-        '区域规则已更新',
+        tr("区域规则已更新"),
       );
     }
   }
@@ -315,7 +316,7 @@ class _FirewallPageState extends State<FirewallPage> {
   Future<void> _addForwarding() async {
     final zones = _fw.zones.map((z) => z.name).toList();
     if (zones.length < 2) {
-      showToast(context, '至少需要两个防火墙区域', level: ui.BannerLevel.warning);
+      showToast(context, tr("至少需要两个防火墙区域"), level: ui.BannerLevel.warning);
       return;
     }
     var src = zones.first;
@@ -324,15 +325,15 @@ class _FirewallPageState extends State<FirewallPage> {
       context: context,
       child: StatefulBuilder(
         builder: (ctx, setLocal) => ui.AlertDialog(
-          title: '添加区域转发',
+          title: tr("添加区域转发"),
           actions: [
             ui.TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消'),
+              child: Text(tr("取消")),
             ),
             ui.TextButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('添加'),
+              child: Text(tr("添加")),
             ),
           ],
           child: Column(
@@ -340,7 +341,7 @@ class _FirewallPageState extends State<FirewallPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 10,
             children: [
-              const SheetFieldLabel('源区域'),
+              SheetFieldLabel(tr("源区域")),
               Wrap(
                 spacing: 6,
                 children: [
@@ -352,7 +353,7 @@ class _FirewallPageState extends State<FirewallPage> {
                     ),
                 ],
               ),
-              const SheetFieldLabel('目标区域'),
+              SheetFieldLabel(tr("目标区域")),
               Wrap(
                 spacing: 6,
                 children: [
@@ -372,7 +373,7 @@ class _FirewallPageState extends State<FirewallPage> {
     if (ok == true && mounted) {
       await _runMutation(
         () => widget.store.client.addFirewallForwarding(src, dest),
-        '已添加区域转发 $src → $dest',
+        tr("已添加区域转发 {0} → {1}", [src, dest]),
       );
     }
   }
@@ -385,7 +386,7 @@ class _FirewallPageState extends State<FirewallPage> {
     if (result != null && mounted) {
       await _runMutation(
         () => widget.store.client.saveFirewallRedirect(result),
-        '端口转发规则已保存',
+        tr("端口转发规则已保存"),
       );
     }
   }
@@ -399,7 +400,7 @@ class _FirewallPageState extends State<FirewallPage> {
     if (result != null && mounted) {
       await _runMutation(
         () => widget.store.client.saveFirewallRule(result),
-        '通信规则已保存',
+        tr("通信规则已保存"),
       );
     }
   }
@@ -412,7 +413,7 @@ class _FirewallPageState extends State<FirewallPage> {
     if (result != null && mounted) {
       await _runMutation(
         () => widget.store.client.saveFirewallNatRule(result),
-        'NAT 规则已保存',
+        tr("NAT 规则已保存"),
       );
     }
   }
@@ -428,28 +429,28 @@ class _FirewallPageState extends State<FirewallPage> {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('防火墙'),
+        title: Text(tr("防火墙")),
         pillActions: [
           if (_tab == 1)
             ui.IconButton(
-              tooltip: '新增端口转发',
+              tooltip: tr("新增端口转发"),
               onPressed: _busy ? null : () => _editRedirect(),
               icon: const ui.GlyphIcon(AppIcons.plus, size: 19),
             )
           else if (_tab == 2)
             ui.IconButton(
-              tooltip: '新增通信规则',
+              tooltip: tr("新增通信规则"),
               onPressed: _busy ? null : () => _editTrafficRule(),
               icon: const ui.GlyphIcon(AppIcons.plus, size: 19),
             )
           else if (_tab == 3)
             ui.IconButton(
-              tooltip: '新增 NAT 规则',
+              tooltip: tr("新增 NAT 规则"),
               onPressed: _busy ? null : () => _editNatRule(),
               icon: const ui.GlyphIcon(AppIcons.plus, size: 19),
             ),
           ui.IconButton(
-            tooltip: '刷新',
+            tooltip: tr("刷新"),
             onPressed: _busy ? null : _load,
             icon: const ui.GlyphIcon(AppIcons.refresh, size: 19),
           ),
@@ -462,7 +463,7 @@ class _FirewallPageState extends State<FirewallPage> {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  '读取防火墙配置失败：$_error',
+                  tr("读取防火墙配置失败：{0}", [_error]),
                   style: TextStyle(color: cs.destructive),
                 ),
               ),
@@ -475,10 +476,10 @@ class _FirewallPageState extends State<FirewallPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: ui.SegmentedControl<int>(
                       value: _tab,
-                      segments: const [
-                        (0, '常规'),
-                        (1, '端口转发'),
-                        (2, '通信规则'),
+                      segments: [
+                        (0, tr("常规")),
+                        (1, tr("端口转发")),
+                        (2, tr("通信规则")),
                         (3, 'NAT'),
                       ],
                       onChanged: (v) {
@@ -521,10 +522,10 @@ class _FirewallPageState extends State<FirewallPage> {
       spacing: 16,
       children: [
         SheetSectionCard(
-          title: '防护与加速',
+          title: tr("防护与加速"),
           children: [
             SettingsToggleRow(
-              label: 'SYN Flood 防护',
+              label: tr("SYN Flood 防护"),
               value: defaults.synFlood,
               onChanged: (v) => setState(
                 () => _draftDefaults = defaults.copyWith(synFlood: v),
@@ -532,7 +533,7 @@ class _FirewallPageState extends State<FirewallPage> {
             ),
             const ui.Divider(height: 1),
             SettingsToggleRow(
-              label: '丢弃无效数据包',
+              label: tr("丢弃无效数据包"),
               value: defaults.dropInvalid,
               onChanged: (v) => setState(
                 () => _draftDefaults = defaults.copyWith(dropInvalid: v),
@@ -540,9 +541,9 @@ class _FirewallPageState extends State<FirewallPage> {
             ),
             const ui.Divider(height: 1),
             _FirewallChoice<int>(
-              label: '流量分载',
+              label: tr("流量分载"),
               value: offload,
-              segments: const [(0, '关闭'), (1, '软件'), (2, '硬件')],
+              segments: [(0, tr("关闭")), (1, tr("软件")), (2, tr("硬件"))],
               onChanged: (v) => setState(
                 () => _draftDefaults = defaults.copyWith(
                   flowOffloading: v != 0,
@@ -553,24 +554,24 @@ class _FirewallPageState extends State<FirewallPage> {
           ],
         ),
         SheetSectionCard(
-          title: '默认策略',
+          title: tr("默认策略"),
           children: [
             _PolicyPickerRow(
-              label: '入站',
+              label: tr("入站"),
               value: defaults.input,
               onChanged: (v) =>
                   setState(() => _draftDefaults = defaults.copyWith(input: v)),
             ),
             const ui.Divider(height: 1),
             _PolicyPickerRow(
-              label: '出站',
+              label: tr("出站"),
               value: defaults.output,
               onChanged: (v) =>
                   setState(() => _draftDefaults = defaults.copyWith(output: v)),
             ),
             const ui.Divider(height: 1),
             _PolicyPickerRow(
-              label: '转发',
+              label: tr("转发"),
               value: defaults.forward,
               onChanged: (v) => setState(
                 () => _draftDefaults = defaults.copyWith(forward: v),
@@ -584,12 +585,12 @@ class _FirewallPageState extends State<FirewallPage> {
               : () => _runMutation(
                   () =>
                       widget.store.client.saveFirewallDefaults(_draftDefaults),
-                  '基本设置已保存并重载防火墙',
+                  tr("基本设置已保存并重载防火墙"),
                 ),
-          child: Text(_busy ? '保存中…' : '保存并应用'),
+          child: Text(_busy ? tr("保存中…") : tr("保存并应用")),
         ),
         SheetSectionCard(
-          title: '防火墙区域 · ${_fw.zones.length}',
+          title: tr("防火墙区域 · {0}", [_fw.zones.length]),
           children: [
             for (var i = 0; i < _fw.zones.length; i++) ...[
               if (i > 0) const ui.Divider(height: 1),
@@ -630,7 +631,7 @@ class _FirewallPageState extends State<FirewallPage> {
                               ],
                             ),
                             Text(
-                              '入站 ${_policyLabel(_fw.zones[i].input)} · 出站 ${_policyLabel(_fw.zones[i].output)} · 转发 ${_policyLabel(_fw.zones[i].forward)}',
+                              tr("入站 {0} · 出站 {1} · 转发 {2}", [_policyLabel(_fw.zones[i].input), _policyLabel(_fw.zones[i].output), _policyLabel(_fw.zones[i].forward)]),
                               style: ui.AppTextStyle.caption1
                                   .of(context)
                                   .toTabular
@@ -652,7 +653,7 @@ class _FirewallPageState extends State<FirewallPage> {
           ],
         ),
         SheetSectionCard(
-          title: '区域间转发 · ${_fw.forwardings.length}',
+          title: tr("区域间转发 · {0}", [_fw.forwardings.length]),
           children: [
             for (var i = 0; i < _fw.forwardings.length; i++) ...[
               if (i > 0) const ui.Divider(height: 1),
@@ -671,7 +672,7 @@ class _FirewallPageState extends State<FirewallPage> {
                     ),
                   ),
                   ui.IconButton(
-                    tooltip: '删除',
+                    tooltip: tr("删除"),
                     onPressed: _busy
                         ? null
                         : () => _deleteSection(
@@ -690,7 +691,7 @@ class _FirewallPageState extends State<FirewallPage> {
             const SizedBox(height: 6),
             ui.OutlinedButton(
               onPressed: _busy ? null : _addForwarding,
-              child: const Text('添加区域间转发'),
+              child: Text(tr("添加区域间转发")),
             ),
             const SizedBox(height: 6),
           ],
@@ -702,12 +703,12 @@ class _FirewallPageState extends State<FirewallPage> {
   Widget _buildRuleList() {
     final (title, total, enabled) = switch (_tab) {
       1 => (
-        '端口转发',
+        tr("端口转发"),
         _fw.redirects.length,
         _fw.redirects.where((r) => r.enabled).length,
       ),
-      2 => ('通信规则', _fw.rules.length, _fw.rules.where((r) => r.enabled).length),
-      _ => ('NAT 规则', _fw.nats.length, _fw.nats.where((r) => r.enabled).length),
+      2 => (tr("通信规则"), _fw.rules.length, _fw.rules.where((r) => r.enabled).length),
+      _ => (tr("NAT 规则"), _fw.nats.length, _fw.nats.where((r) => r.enabled).length),
     };
     if (total == 0) {
       return DashboardCard(
@@ -720,9 +721,9 @@ class _FirewallPageState extends State<FirewallPage> {
               size: 32,
               color: context.colorScheme.onSurfaceVariant,
             ),
-            Text('暂无$title', style: ui.AppTextStyle.headline.of(context)),
+            Text(tr("暂无{0}", [title]), style: ui.AppTextStyle.headline.of(context)),
             ui.TonalButton(
-              label: '新增$title',
+              label: tr("新增{0}", [title]),
               onPressed: switch (_tab) {
                 1 => () => _editRedirect(),
                 2 => () => _editTrafficRule(),
@@ -734,7 +735,7 @@ class _FirewallPageState extends State<FirewallPage> {
       );
     }
     return SheetSectionCard(
-      title: '$title · 已启用 $enabled / $total',
+      title: tr("{0} · 已启用 {1} / {2}", [title, enabled, total]),
       padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
       children: [
         for (var i = 0; i < total; i++) ...[
@@ -763,7 +764,7 @@ class _FirewallPageState extends State<FirewallPage> {
     if (_tab == 2) {
       final r = _fw.rules[index];
       final source = r.src.isEmpty ? '*' : r.src;
-      final destination = r.dest.isEmpty ? '本机' : r.dest;
+      final destination = r.dest.isEmpty ? tr("本机") : r.dest;
       return _ruleRow(
         section: r.section,
         name: r.name,
@@ -834,11 +835,11 @@ class _FirewallPageState extends State<FirewallPage> {
           value: enabled,
           onChanged: _busy
               ? null
-              : (v) => _runMutation(() => save(v), v ? '已启用规则' : '已停用规则'),
+              : (v) => _runMutation(() => save(v), v ? tr("已启用规则") : tr("已停用规则")),
         ),
         ui.PopupAnchor(
           targetBuilder: (open) => ui.IconButton(
-            tooltip: '规则操作',
+            tooltip: tr("规则操作"),
             onPressed: _busy ? null : open,
             icon: ui.GlyphIcon(
               ui.Glyphs.more,
@@ -849,12 +850,12 @@ class _FirewallPageState extends State<FirewallPage> {
           popupBuilder: (_) => ui.PopupMenu(
             items: [
               ui.PopupMenuItem(
-                label: '编辑',
+                label: tr("编辑"),
                 glyph: AppIcons.edit,
                 onPressed: edit,
               ),
               ui.PopupMenuItem(
-                label: '删除',
+                label: tr("删除"),
                 glyph: AppIcons.trash,
                 danger: true,
                 onPressed: () => _deleteSection(section, title),
@@ -982,7 +983,7 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        showToast(context, '读取定时任务失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("读取定时任务失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -1001,11 +1002,11 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
         );
         await _load();
         if (mounted) {
-          showToast(context, '定时重启计划已保存并生效', level: ui.BannerLevel.success);
+          showToast(context, tr("定时重启计划已保存并生效"), level: ui.BannerLevel.success);
         }
       } catch (e) {
         if (mounted) {
-          showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+          showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
         }
       } finally {
         if (mounted) setState(() => _busy = false);
@@ -1024,13 +1025,13 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
       if (mounted) {
         showToast(
           context,
-          enabled ? '已启用定时重启计划' : '已暂停定时重启计划',
+          enabled ? tr("已启用定时重启计划") : tr("已暂停定时重启计划"),
           level: ui.BannerLevel.success,
         );
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '切换状态失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("切换状态失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1041,19 +1042,19 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
     final confirmed = await ui.showFloatingDialog<bool>(
       context: context,
       child: ui.AlertDialog(
-        title: '删除定时重启计划',
+        title: tr("删除定时重启计划"),
         destructive: true,
         actions: [
           ui.TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(tr("取消")),
           ),
           ui.TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
+            child: Text(tr("删除")),
           ),
         ],
-        child: Text('确定删除「${rule.weekLabel} ${rule.timeText}」吗？'),
+        child: Text(tr("确定删除「{0} {1}」吗？", [rule.weekLabel, rule.timeText])),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -1062,11 +1063,11 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
       await widget.store.client.deleteAutorebootRule(rule.section);
       await _load();
       if (mounted) {
-        showToast(context, '定时重启计划已删除', level: ui.BannerLevel.success);
+        showToast(context, tr("定时重启计划已删除"), level: ui.BannerLevel.success);
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '删除失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("删除失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1080,11 +1081,11 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
       await widget.store.client.saveCrontab(_cronCtrl.text);
       await _load();
       if (mounted) {
-        showToast(context, '计划任务已保存并重载 Cron', level: ui.BannerLevel.success);
+        showToast(context, tr("计划任务已保存并重载 Cron"), level: ui.BannerLevel.success);
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1102,16 +1103,16 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('定时重启'),
+        title: Text(tr("定时重启")),
         pillActions: [
           if (_state.hasAutoreboot)
             ui.IconButton(
-              tooltip: '新增重启计划',
+              tooltip: tr("新增重启计划"),
               onPressed: _busy ? null : () => _editAutorebootRule(),
               icon: const ui.GlyphIcon(AppIcons.plus, size: 19),
             ),
           ui.IconButton(
-            tooltip: '刷新',
+            tooltip: tr("刷新"),
             onPressed: _busy ? null : _load,
             icon: const ui.GlyphIcon(AppIcons.refresh, size: 19),
           ),
@@ -1125,39 +1126,39 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
                 _ConfigPageHeroCard(
                   glyph: AppIcons.scheduleClock,
                   accentColor: const Color(0xFFF59E0B),
-                  title: '定时重启与计划任务',
+                  title: tr("定时重启与计划任务"),
                   subtitle: _state.cronRunning
-                      ? '系统 Cron 守护进程运行正常，将按计划自动执行任务'
-                      : '系统 Cron 服务当前未运行，保存计划时将自动重载',
-                  statusLabel: _state.cronRunning ? 'Cron 运行中' : 'Cron 未运行',
+                      ? tr("系统 Cron 守护进程运行正常，将按计划自动执行任务")
+                      : tr("系统 Cron 服务当前未运行，保存计划时将自动重载"),
+                  statusLabel: _state.cronRunning ? tr("Cron 运行中") : tr("Cron 未运行"),
                   statusTone: _state.cronRunning
                       ? StatusTone.success
                       : StatusTone.warning,
                   stats: [
                     _ConfigHeroStat(
-                      label: '重启计划',
+                      label: tr("重启计划"),
                       value:
-                          '${_state.rules.where((r) => r.enabled).length}/${_state.rules.length} 启用',
+                          tr("{0}/{1} 启用", [_state.rules.where((r) => r.enabled).length, _state.rules.length]),
                       accent: cs.primary,
                     ),
                     _ConfigHeroStat(
-                      label: 'Crontab 任务',
+                      label: tr("Crontab 任务"),
                       value:
-                          '${_state.crontabText.split('\n').where((l) => l.trim().isNotEmpty && !l.trim().startsWith('#')).length} 条',
+                          tr("{0} 条", [_state.crontabText.split('\n').where((l) => l.trim().isNotEmpty && !l.trim().startsWith('#')).length]),
                     ),
                   ],
                 ),
                 const SizedBox(height: 14),
                 if (_state.hasAutoreboot) ...[
                   SheetSectionCard(
-                    title: '定时重启计划 (Autoreboot)',
+                    title: tr("定时重启计划 (Autoreboot)"),
                     children: [
                       if (_state.rules.isEmpty)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           child: ui.OutlinedButton(
                             onPressed: _busy ? null : () => _editAutorebootRule(),
-                            child: const Text('+ 添加定时重启计划'),
+                            child: Text(tr("+ 添加定时重启计划")),
                           ),
                         )
                       else
@@ -1189,8 +1190,8 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
                                         Text(
                                           [
                                             _state.rules[i].enabled
-                                                ? '自动执行重启'
-                                                : '已暂停',
+                                                ? tr("自动执行重启")
+                                                : tr("已暂停"),
                                             if (_state
                                                 .rules[i]
                                                 .dateConstraintText
@@ -1220,7 +1221,7 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
                                       ),
                               ),
                               ui.IconButton(
-                                tooltip: '删除',
+                                tooltip: tr("删除"),
                                 onPressed: _busy
                                     ? null
                                     : () => _deleteAutorebootRule(
@@ -1241,15 +1242,15 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
                 ],
                 SheetSectionCard(
                   title:
-                      '计划任务 (Crontab · ${_state.cronRunning ? '运行中' : '未运行'})',
+                      tr("计划任务 (Crontab · {0})", [_state.cronRunning ? tr("运行中") : tr("未运行")]),
                   children: [
                     const SizedBox(height: 6),
                     ui.TextField(
                       controller: _cronCtrl,
                       minLines: 6,
                       maxLines: 12,
-                      decoration: const ui.InputDecoration(
-                        hintText: '# 例如每天凌晨 4 点重启\n0 4 * * * sleep 5 && touch /etc/banner && reboot',
+                      decoration: ui.InputDecoration(
+                        hintText: tr("# 例如每天凌晨 4 点重启\n0 4 * * * sleep 5 && touch /etc/banner && reboot"),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -1270,13 +1271,13 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
                                               : '${_cronCtrl.text.trim()}\n$line';
                                     }
                                   },
-                            child: const Text('插入凌晨4点重启'),
+                            child: Text(tr("插入凌晨4点重启")),
                           ),
                         ),
                         Expanded(
                           child: ui.FilledButton(
                             onPressed: _busy ? null : _saveCron,
-                            child: Text(_busy ? '保存中...' : '保存并重载'),
+                            child: Text(_busy ? tr("保存中...") : tr("保存并重载")),
                           ),
                         ),
                       ],
@@ -1284,7 +1285,7 @@ class _ScheduledRebootPageState extends State<ScheduledRebootPage> {
                     if (_state.hasAutoreboot) ...[
                       const SizedBox(height: 8),
                       Text(
-                        '提示：带 #autoreboot_ 标记的条目由上方定时重启计划自动同步管理。',
+                        tr("提示：带 #autoreboot_ 标记的条目由上方定时重启计划自动同步管理。"),
                         style: ui.AppTextStyle.caption1
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -1361,7 +1362,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        showToast(context, '读取系统设置失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("读取系统设置失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -1370,9 +1371,9 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
     try {
       await widget.store.client.syncRouterClock();
       await _load();
-      if (mounted) showToast(context, '已同步本机时间', level: ui.BannerLevel.success);
+      if (mounted) showToast(context, tr("已同步本机时间"), level: ui.BannerLevel.success);
     } catch (e) {
-      if (mounted) showToast(context, '同步失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("同步失败：{0}", [e]), level: ui.BannerLevel.error);
     }
   }
 
@@ -1390,12 +1391,12 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
               .take(80)
               .toList();
           return ui.AlertDialog(
-            title: '选择时区',
+            title: tr("选择时区"),
             hasFields: true,
             actions: [
               ui.TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('关闭'),
+                child: Text(tr("关闭")),
               ),
             ],
             child: SizedBox(
@@ -1404,7 +1405,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                 spacing: 8,
                 children: [
                   ui.SearchField(
-                    hintText: '搜索时区（如 Asia/Shanghai）',
+                    hintText: tr("搜索时区（如 Asia/Shanghai）"),
                     onChanged: (v) => setLocal(() => filter = v),
                   ),
                   Expanded(
@@ -1463,11 +1464,11 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
       await widget.store.client.saveSystemSettings(updated);
       unawaited(widget.store.refreshSnapshot());
       if (mounted) {
-        showToast(context, '系统设置已保存并应用', level: ui.BannerLevel.success);
+        showToast(context, tr("系统设置已保存并应用"), level: ui.BannerLevel.success);
         Navigator.of(context).pop();
       }
     } catch (e) {
-      if (mounted) showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1487,9 +1488,9 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('系统'),
+        title: Text(tr("系统")),
         accentAction: GlassCircleButton(
-          tooltip: '保存并应用',
+          tooltip: tr("保存并应用"),
           isSelected: true,
           onPressed: _saving ? null : _save,
           icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
@@ -1505,37 +1506,37 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                   _ConfigPageHeroCard(
                     glyph: AppIcons.system,
                     accentColor: const Color(0xFF10B981),
-                    title: _data.hostname.isEmpty ? 'OpenWrt 系统' : _data.hostname,
-                    subtitle: '当前时区 ${_data.zonename} · 本地时钟 $timeStr',
-                    statusLabel: _data.ntpEnabled ? 'NTP 已同步' : '手动校时',
+                    title: _data.hostname.isEmpty ? tr("OpenWrt 系统") : _data.hostname,
+                    subtitle: tr("当前时区 {0} · 本地时钟 {1}", [_data.zonename, timeStr]),
+                    statusLabel: _data.ntpEnabled ? tr("NTP 已同步") : tr("手动校时"),
                     statusTone: _data.ntpEnabled
                         ? StatusTone.success
                         : StatusTone.muted,
                     trailing: ui.TonalButton(
-                      label: '校时',
+                      label: tr("校时"),
                       glyph: AppIcons.timer,
                       size: ui.TonalButtonSize.compact,
                       onPressed: _syncClock,
                     ),
                     stats: [
                       _ConfigHeroStat(
-                        label: '日志缓冲',
+                        label: tr("日志缓冲"),
                         value: '${_data.logSizeKiB} KiB',
                       ),
                       _ConfigHeroStat(
-                        label: 'NTP 源',
-                        value: '${_data.ntpServers.length} 个',
+                        label: tr("NTP 源"),
+                        value: tr("{0} 个", [_data.ntpServers.length]),
                         accent: cs.primary,
                       ),
                       _ConfigHeroStat(
-                        label: '指示灯',
-                        value: '${_data.leds.length} 组',
+                        label: tr("指示灯"),
+                        value: tr("{0} 组", [_data.leds.length]),
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
                   SheetSectionCard(
-                    title: '常规属性',
+                    title: tr("常规属性"),
                     children: [
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1546,7 +1547,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    '本地时间',
+                                    tr("本地时间"),
                                     style: ui.AppTextStyle.caption1
                                         .of(context)
                                         .copyWith(color: cs.onSurfaceVariant),
@@ -1561,7 +1562,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                               ),
                             ),
                             ui.TonalChip(
-                              label: '与手机同步',
+                              label: tr("与手机同步"),
                               color: cs.primaryContainer,
                               foregroundColor: cs.onPrimaryContainer,
                               onPressed: _syncClock,
@@ -1570,13 +1571,13 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                         ),
                       ),
                       const ui.Divider(height: 8),
-                      const SheetFieldLabel('主机名'),
+                      SheetFieldLabel(tr("主机名")),
                       ui.TextField(controller: _hostCtrl),
                       const SizedBox(height: 10),
-                      const SheetFieldLabel('描述'),
+                      SheetFieldLabel(tr("描述")),
                       ui.TextField(controller: _descCtrl),
                       const SizedBox(height: 10),
-                      const SheetFieldLabel('备注'),
+                      SheetFieldLabel(tr("备注")),
                       ui.TextField(controller: _notesCtrl, minLines: 2, maxLines: 4),
                       const SizedBox(height: 10),
                       ui.PressRegion(
@@ -1585,7 +1586,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           child: Row(
                             children: [
-                              const Expanded(child: Text('时区')),
+                              Expanded(child: Text(tr("时区"))),
                               Text(
                                 _data.zonename,
                                 style: TextStyle(color: cs.primary),
@@ -1604,9 +1605,9 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                   ),
                   const SizedBox(height: 14),
                   SheetSectionCard(
-                    title: '日志设置',
+                    title: tr("日志设置"),
                     children: [
-                      const SheetFieldLabel('系统日志缓冲区大小 (KiB)'),
+                      SheetFieldLabel(tr("系统日志缓冲区大小 (KiB)")),
                       ui.TextField(
                         controller: _logSizeCtrl,
                         keyboardType: TextInputType.number,
@@ -1614,7 +1615,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          const Expanded(child: Text('外发远程日志')),
+                          Expanded(child: Text(tr("外发远程日志"))),
                           ui.Switch(
                             value: _data.logRemote,
                             onChanged: (v) => setState(
@@ -1632,8 +1633,8 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                               flex: 2,
                               child: ui.TextField(
                                 controller: _logIpCtrl,
-                                decoration: const ui.InputDecoration(
-                                  hintText: '远程日志服务器 IP',
+                                decoration: ui.InputDecoration(
+                                  hintText: tr("远程日志服务器 IP"),
                                 ),
                               ),
                             ),
@@ -1653,11 +1654,11 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                   ),
                   const SizedBox(height: 14),
                   SheetSectionCard(
-                    title: '时间同步 (NTP)',
+                    title: tr("时间同步 (NTP)"),
                     children: [
                       Row(
                         children: [
-                          const Expanded(child: Text('启用 NTP 客户端')),
+                          Expanded(child: Text(tr("启用 NTP 客户端"))),
                           ui.Switch(
                             value: _data.ntpEnabled,
                             onChanged: (v) => setState(
@@ -1669,7 +1670,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                       const ui.Divider(height: 8),
                       Row(
                         children: [
-                          const Expanded(child: Text('作为 NTP 服务器提供同步')),
+                          Expanded(child: Text(tr("作为 NTP 服务器提供同步"))),
                           ui.Switch(
                             value: _data.ntpServe,
                             onChanged: (v) => setState(
@@ -1678,7 +1679,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                           ),
                         ],
                       ),
-                      const SheetFieldLabel('NTP 服务器列表（每行一个）'),
+                      SheetFieldLabel(tr("NTP 服务器列表（每行一个）")),
                       ui.TextField(
                         controller: _ntpServersCtrl,
                         minLines: 3,
@@ -1690,7 +1691,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                   if (_data.leds.isNotEmpty) ...[
                     const SizedBox(height: 14),
                     SheetSectionCard(
-                      title: '指示灯状态 (${_data.leds.length})',
+                      title: tr("指示灯状态 ({0})", [_data.leds.length]),
                       children: [
                         for (var i = 0; i < _data.leds.length; i++) ...[
                           if (i > 0) const ui.Divider(height: 1),
@@ -1707,7 +1708,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                     height: 48,
                     child: ui.FilledButton(
                       onPressed: _saving ? null : _save,
-                      child: Text(_saving ? '保存中...' : '保存并应用'),
+                      child: Text(_saving ? tr("保存中...") : tr("保存并应用")),
                     ),
                   ),
                 ],
@@ -1765,7 +1766,7 @@ class _AdminPageState extends State<AdminPage> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        showToast(context, '读取管理权配置失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("读取管理权配置失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -1775,11 +1776,11 @@ class _AdminPageState extends State<AdminPage> {
     final p1 = _pw1Ctrl.text;
     final p2 = _pw2Ctrl.text;
     if (p1.isEmpty) {
-      showToast(context, '请输入新密码', level: ui.BannerLevel.warning);
+      showToast(context, tr("请输入新密码"), level: ui.BannerLevel.warning);
       return;
     }
     if (p1 != p2) {
-      showToast(context, '两次输入的密码不一致', level: ui.BannerLevel.error);
+      showToast(context, tr("两次输入的密码不一致"), level: ui.BannerLevel.error);
       return;
     }
     final targetClient = widget.store.client;
@@ -1805,9 +1806,9 @@ class _AdminPageState extends State<AdminPage> {
       if (!mounted) return;
       _pw1Ctrl.clear();
       _pw2Ctrl.clear();
-      showToast(context, '管理员密码已修改并同步至本地配置', level: ui.BannerLevel.success);
+      showToast(context, tr("管理员密码已修改并同步至本地配置"), level: ui.BannerLevel.success);
     } catch (e) {
-      if (mounted) showToast(context, '修改失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("修改失败：{0}", [e]), level: ui.BannerLevel.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1827,10 +1828,10 @@ class _AdminPageState extends State<AdminPage> {
         await widget.store.client.saveDropbearInstance(result);
         await _load();
         if (mounted) {
-          showToast(context, 'SSH 实例已保存并重启', level: ui.BannerLevel.success);
+          showToast(context, tr("SSH 实例已保存并重启"), level: ui.BannerLevel.success);
         }
       } catch (e) {
-        if (mounted) showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+        if (mounted) showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
       } finally {
         if (mounted) setState(() => _busy = false);
       }
@@ -1846,9 +1847,9 @@ class _AdminPageState extends State<AdminPage> {
       _keysCtrl.text = _keysCtrl.text.trim().isEmpty
           ? content
           : '${_keysCtrl.text.trim()}\n$content';
-      showToast(context, '已追加公钥 ${picked.name}', level: ui.BannerLevel.success);
+      showToast(context, tr("已追加公钥 {0}", [picked.name]), level: ui.BannerLevel.success);
     } catch (e) {
-      if (mounted) showToast(context, '读取公钥失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("读取公钥失败：{0}", [e]), level: ui.BannerLevel.error);
     }
   }
 
@@ -1859,10 +1860,10 @@ class _AdminPageState extends State<AdminPage> {
       await widget.store.client.saveAuthorizedKeys(_keysCtrl.text);
       await _load();
       if (mounted) {
-        showToast(context, 'SSH 公钥列表已保存', level: ui.BannerLevel.success);
+        showToast(context, tr("SSH 公钥列表已保存"), level: ui.BannerLevel.success);
       }
     } catch (e) {
-      if (mounted) showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1879,10 +1880,10 @@ class _AdminPageState extends State<AdminPage> {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('管理权'),
+        title: Text(tr("管理权")),
         pillActions: [
           ui.IconButton(
-            tooltip: '新增 SSH 实例',
+            tooltip: tr("新增 SSH 实例"),
             onPressed: _busy ? null : () => _editDropbear(),
             icon: const ui.GlyphIcon(AppIcons.plus, size: 19),
           ),
@@ -1898,56 +1899,56 @@ class _AdminPageState extends State<AdminPage> {
                   _ConfigPageHeroCard(
                     glyph: AppIcons.keyShield,
                     accentColor: const Color(0xFF8B5CF6),
-                    title: '管理权与 SSH 访问',
-                    subtitle: '管理路由器 Root 密码、Dropbear SSH 端口与免密登录公钥',
+                    title: tr("管理权与 SSH 访问"),
+                    subtitle: tr("管理路由器 Root 密码、Dropbear SSH 端口与免密登录公钥"),
                     statusLabel:
                         _admin.dropbearInstances.any((d) => d.enabled)
-                        ? 'SSH 已开启'
-                        : 'SSH 已停用',
+                        ? tr("SSH 已开启")
+                        : tr("SSH 已停用"),
                     statusTone:
                         _admin.dropbearInstances.any((d) => d.enabled)
                         ? StatusTone.success
                         : StatusTone.muted,
                     stats: [
                       _ConfigHeroStat(
-                        label: 'SSH 实例',
+                        label: tr("SSH 实例"),
                         value:
                             '${_admin.dropbearInstances.where((d) => d.enabled).length}/${_admin.dropbearInstances.length}',
                         accent: cs.primary,
                       ),
                       _ConfigHeroStat(
-                        label: '授权公钥',
+                        label: tr("授权公钥"),
                         value:
-                            '${_admin.authorizedKeysText.split('\n').where((l) => l.trim().isNotEmpty && !l.trim().startsWith('#')).length} 条',
+                            tr("{0} 条", [_admin.authorizedKeysText.split('\n').where((l) => l.trim().isNotEmpty && !l.trim().startsWith('#')).length]),
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
                   SheetSectionCard(
-                    title: '路由器密码 (${widget.store.username})',
+                    title: tr("路由器密码 ({0})", [widget.store.username]),
                     children: [
-                      const SheetFieldLabel('新密码'),
+                      SheetFieldLabel(tr("新密码")),
                       ui.SecretTextFormField(
                         controller: _pw1Ctrl,
-                        decoration: const ui.InputDecoration(hintText: '输入新管理员密码'),
+                        decoration: ui.InputDecoration(hintText: tr("输入新管理员密码")),
                       ),
                       const SizedBox(height: 10),
-                      const SheetFieldLabel('确认新密码'),
+                      SheetFieldLabel(tr("确认新密码")),
                       ui.SecretTextFormField(
                         controller: _pw2Ctrl,
-                        decoration: const ui.InputDecoration(hintText: '再次输入确认'),
+                        decoration: ui.InputDecoration(hintText: tr("再次输入确认")),
                       ),
                       const SizedBox(height: 12),
                       ui.FilledButton(
                         onPressed: _busy ? null : _changePassword,
-                        child: const Text('更改密码'),
+                        child: Text(tr("更改密码")),
                       ),
                       const SizedBox(height: 6),
                     ],
                   ),
                   const SizedBox(height: 14),
                   SheetSectionCard(
-                    title: 'SSH 访问 (Dropbear · ${_admin.dropbearInstances.length})',
+                    title: tr("SSH 访问 (Dropbear · {0})", [_admin.dropbearInstances.length]),
                     children: [
                       for (var i = 0; i < _admin.dropbearInstances.length; i++) ...[
                         if (i > 0) const ui.Divider(height: 1),
@@ -1972,14 +1973,14 @@ class _AdminPageState extends State<AdminPage> {
                                           children: [
                                             Text(
                                               d.interfaceName.isEmpty
-                                                  ? '全部接口 :${d.port}'
+                                                  ? tr("全部接口 :{0}", [d.port])
                                                   : '${d.interfaceName} :${d.port}',
                                               style: ui.AppTextStyle.headline.of(
                                                 context,
                                               ),
                                             ),
                                             StatusPill(
-                                              label: d.enabled ? '已启用' : '已停用',
+                                              label: d.enabled ? tr("已启用") : tr("已停用"),
                                               tone: d.enabled
                                                   ? StatusTone.success
                                                   : StatusTone.muted,
@@ -1988,7 +1989,7 @@ class _AdminPageState extends State<AdminPage> {
                                           ],
                                         ),
                                         Text(
-                                          '密码登录:${d.passwordAuth ? '开' : '关'} · Root密码:${d.rootPasswordAuth ? '开' : '关'}',
+                                          tr("密码登录:{0} · Root密码:{1}", [d.passwordAuth ? tr("开") : tr("关"), d.rootPasswordAuth ? tr("开") : tr("关")]),
                                           style: ui.AppTextStyle.caption1
                                               .of(context)
                                               .copyWith(
@@ -2002,7 +2003,7 @@ class _AdminPageState extends State<AdminPage> {
                               ),
                               if (_admin.dropbearInstances.length > 1)
                                 ui.IconButton(
-                                  tooltip: '删除实例',
+                                  tooltip: tr("删除实例"),
                                   onPressed: _busy
                                       ? null
                                       : () async {
@@ -2028,7 +2029,7 @@ class _AdminPageState extends State<AdminPage> {
                   ),
                   const SizedBox(height: 14),
                   SheetSectionCard(
-                    title: 'SSH 公钥 (/etc/dropbear/authorized_keys)',
+                    title: tr("SSH 公钥 (/etc/dropbear/authorized_keys)"),
                     children: [
                       const SizedBox(height: 6),
                       ui.TextField(
@@ -2046,13 +2047,13 @@ class _AdminPageState extends State<AdminPage> {
                           Expanded(
                             child: ui.OutlinedButton(
                               onPressed: _busy ? null : _importPublicKeyFile,
-                              child: const Text('导入 .pub 公钥'),
+                              child: Text(tr("导入 .pub 公钥")),
                             ),
                           ),
                           Expanded(
                             child: ui.FilledButton(
                               onPressed: _busy ? null : _saveKeys,
-                              child: const Text('保存公钥'),
+                              child: Text(tr("保存公钥")),
                             ),
                           ),
                         ],
@@ -2117,7 +2118,7 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        showToast(context, '读取备份信息失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("读取备份信息失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -2147,13 +2148,13 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
         showToast(
           context,
           saved
-              ? '已保存配置备份 $name (${FormatUtils.formatBytes(bytes.length)})'
-              : '已取消保存',
+              ? tr("已保存配置备份 {0} ({1})", [name, FormatUtils.formatBytes(bytes.length)])
+              : tr("已取消保存"),
           level: saved ? ui.BannerLevel.success : ui.BannerLevel.info,
         );
       }
     } catch (e) {
-      if (mounted) showToast(context, '生成备份失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("生成备份失败：{0}", [e]), level: ui.BannerLevel.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -2181,19 +2182,19 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
 
       final confirmed = await showConfirmDialog(
         context,
-        title: '确认恢复配置备份',
-        message: '备份归档包含 ${entries.length} 个文件，恢复后路由器将自动重启。确定继续？',
-        confirmLabel: '恢复并重启',
+        title: tr("确认恢复配置备份"),
+        message: tr("备份归档包含 {0} 个文件，恢复后路由器将自动重启。确定继续？", [entries.length]),
+        confirmLabel: tr("恢复并重启"),
         destructive: true,
       );
       if (!confirmed || !mounted) return;
       setState(() => _busy = true);
       await widget.store.client.restoreBackupArchive(remotePath);
       if (mounted) {
-        showToast(context, '配置已恢复，路由器正在重启', level: ui.BannerLevel.success);
+        showToast(context, tr("配置已恢复，路由器正在重启"), level: ui.BannerLevel.success);
       }
     } catch (e) {
-      if (mounted) showToast(context, '恢复备份失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("恢复备份失败：{0}", [e]), level: ui.BannerLevel.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -2202,9 +2203,9 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
   Future<void> _performReset() async {
     final confirmed = await showConfirmDialog(
       context,
-      title: '恢复出厂设置',
-      message: '将清空 Overlay 中的全部个人配置与已安装软件并立即重启路由器，此操作不可撤销！',
-      confirmLabel: '确认重置',
+      title: tr("恢复出厂设置"),
+      message: tr("将清空 Overlay 中的全部个人配置与已安装软件并立即重启路由器，此操作不可撤销！"),
+      confirmLabel: tr("确认重置"),
       destructive: true,
     );
     if (!confirmed || !mounted) return;
@@ -2212,10 +2213,10 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
     try {
       await widget.store.client.performFirstbootReset();
       if (mounted) {
-        showToast(context, '已执行恢复出厂并重启路由器', level: ui.BannerLevel.success);
+        showToast(context, tr("已执行恢复出厂并重启路由器"), level: ui.BannerLevel.success);
       }
     } catch (e) {
-      if (mounted) showToast(context, '重置失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("重置失败：{0}", [e]), level: ui.BannerLevel.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -2227,9 +2228,9 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
     try {
       await widget.store.client.saveSysupgradeKeepConf(_keepConfCtrl.text);
       await _load();
-      if (mounted) showToast(context, '保留文件配置已保存', level: ui.BannerLevel.success);
+      if (mounted) showToast(context, tr("保留文件配置已保存"), level: ui.BannerLevel.success);
     } catch (e) {
-      if (mounted) showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -2239,11 +2240,11 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
     ui.showFloatingDialog<void>(
       context: context,
       child: ui.AlertDialog(
-        title: '将被保留的配置文件 (${_backupFiles.length})',
+        title: tr("将被保留的配置文件 ({0})", [_backupFiles.length]),
         actions: [
           ui.TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
+            child: Text(tr("关闭")),
           ),
         ],
         child: SizedBox(
@@ -2301,7 +2302,7 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
         _forceFlashApprovedToken = null;
       });
     } catch (e) {
-      if (mounted) showToast(context, '固件上传或校验失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("固件上传或校验失败：{0}", [e]), level: ui.BannerLevel.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -2318,16 +2319,16 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
         !val.valid &&
         val.forceable;
     if (!val.valid && !forceAllowed) {
-      showToast(context, '镜像校验未通过，若确信兼容请先打开“强制刷写”', level: ui.BannerLevel.warning);
+      showToast(context, tr("镜像校验未通过，若确信兼容请先打开“强制刷写”"), level: ui.BannerLevel.warning);
       return;
     }
     final targetClient = widget.store.client;
     final targetGen = widget.store.sessionGen;
     final ok = await showConfirmDialog(
       context,
-      title: '确认刷写新固件',
-      message: '刷机期间请勿断电！完成后路由器可能需要 2–3 分钟重建系统并重启。',
-      confirmLabel: '开始刷机',
+      title: tr("确认刷写新固件"),
+      message: tr("刷机期间请勿断电！完成后路由器可能需要 2–3 分钟重建系统并重启。"),
+      confirmLabel: tr("开始刷机"),
       destructive: true,
     );
     if (!ok || !mounted || widget.store.sessionGen != targetGen) return;
@@ -2339,10 +2340,10 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
         force: forceAllowed,
       );
       if (mounted) {
-        showToast(context, '已下发刷机指令，路由器正在升级重启', level: ui.BannerLevel.success);
+        showToast(context, tr("已下发刷机指令，路由器正在升级重启"), level: ui.BannerLevel.success);
       }
     } catch (e) {
-      if (mounted) showToast(context, '刷机失败：$e', level: ui.BannerLevel.error);
+      if (mounted) showToast(context, tr("刷机失败：{0}", [e]), level: ui.BannerLevel.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -2359,7 +2360,7 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('备份与更新'),
+        title: Text(tr("备份与更新")),
       ),
       body: _loading
           ? const Center(child: ui.ActivityIndicator.page())
@@ -2371,13 +2372,13 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
                   _ConfigPageHeroCard(
                     glyph: AppIcons.backupCloud,
                     accentColor: const Color(0xFF0EA5E9),
-                    title: '系统备份与固件刷写',
+                    title: tr("系统备份与固件刷写"),
                     subtitle: (widget.store.snapshot?.board.model ?? '').isNotEmpty
                         ? '${widget.store.snapshot!.board.model} · ${widget.store.snapshot!.board.release}'
-                        : '导出/恢复配置归档、恢复出厂或刷入 Sysupgrade 固件镜像',
+                        : tr("导出/恢复配置归档、恢复出厂或刷入 Sysupgrade 固件镜像"),
                     statusLabel: _firmwareCheck == null
-                        ? '就绪'
-                        : (_firmwareCheck!.valid ? '镜像有效' : '待确认'),
+                        ? tr("就绪")
+                        : (_firmwareCheck!.valid ? tr("镜像有效") : tr("待确认")),
                     statusTone: _firmwareCheck == null
                         ? StatusTone.info
                         : (_firmwareCheck!.valid
@@ -2385,36 +2386,36 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
                               : StatusTone.warning),
                     stats: [
                       _ConfigHeroStat(
-                        label: '保留清单',
-                        value: '${_backupFiles.length} 项文件',
+                        label: tr("保留清单"),
+                        value: tr("{0} 项文件", [_backupFiles.length]),
                         accent: cs.primary,
                       ),
                       _ConfigHeroStat(
-                        label: '刷机保留配置',
-                        value: _keepSettings ? '开启' : '关闭',
+                        label: tr("刷机保留配置"),
+                        value: _keepSettings ? tr("开启") : tr("关闭"),
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
                   SheetSectionCard(
-                    title: '配置备份与出厂重置',
+                    title: tr("配置备份与出厂重置"),
                     children: [
                       const SizedBox(height: 6),
                       BentoTwoColumn(
                         left: ui.FilledButton(
                           onPressed: _busy ? null : _downloadBackup,
-                          child: const Text('下载备份'),
+                          child: Text(tr("下载备份")),
                         ),
                         right: ui.OutlinedButton(
                           onPressed: _busy ? null : _uploadAndRestoreBackup,
-                          child: const Text('上传恢复'),
+                          child: Text(tr("上传恢复")),
                         ),
                       ),
                       const SizedBox(height: 10),
                       ui.OutlinedButton(
                         onPressed: _busy ? null : _performReset,
                         child: Text(
-                          '执行出厂重置 (Firstboot)',
+                          tr("执行出厂重置 (Firstboot)"),
                           style: TextStyle(color: cs.destructive),
                         ),
                       ),
@@ -2423,7 +2424,7 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
                   ),
                   const SizedBox(height: 14),
                   SheetSectionCard(
-                    title: '保留文件清单 (/etc/sysupgrade.conf)',
+                    title: tr("保留文件清单 (/etc/sysupgrade.conf)"),
                     children: [
                       const SizedBox(height: 6),
                       ui.TextField(
@@ -2438,11 +2439,11 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
                       BentoTwoColumn(
                         left: ui.OutlinedButton(
                           onPressed: _showBackupListDialog,
-                          child: Text('查看列表 (${_backupFiles.length})'),
+                          child: Text(tr("查看列表 ({0})", [_backupFiles.length])),
                         ),
                         right: ui.FilledButton(
                           onPressed: _busy ? null : _saveKeepConf,
-                          child: const Text('保存清单'),
+                          child: Text(tr("保存清单")),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -2450,12 +2451,12 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
                   ),
                   const SizedBox(height: 14),
                   SheetSectionCard(
-                    title: '刷入新固件 (Sysupgrade)',
+                    title: tr("刷入新固件 (Sysupgrade)"),
                     children: [
                       const SizedBox(height: 6),
                       ui.FilledButton(
                         onPressed: _busy ? null : _uploadAndValidateFirmware,
-                        child: Text(_busy ? '处理中...' : '上传固件并校验'),
+                        child: Text(_busy ? tr("处理中...") : tr("上传固件并校验")),
                       ),
                       if (_firmwareCheck != null) ...[
                         const SizedBox(height: 12),
@@ -2468,7 +2469,7 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
                         const SizedBox(height: 6),
                         if (_firmwareCheck!.sizeBytes > 0)
                           KeyValueRow(
-                            label: '大小',
+                            label: tr("大小"),
                             value: FormatUtils.formatBytes(
                               _firmwareCheck!.sizeBytes,
                             ),
@@ -2482,7 +2483,7 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
                         const ui.Divider(height: 8),
                         Row(
                           children: [
-                            const Expanded(child: Text('保留当前配置')),
+                            Expanded(child: Text(tr("保留当前配置"))),
                             ui.Switch(
                               value: _keepSettings,
                               onChanged: (v) =>
@@ -2495,7 +2496,7 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  '强制刷写 (-F)',
+                                  tr("强制刷写 (-F)"),
                                   style: TextStyle(color: cs.destructive),
                                 ),
                               ),
@@ -2518,7 +2519,7 @@ class _BackupFlashPageState extends State<BackupFlashPage> {
                             foregroundColor: const Color(0xFFFFFFFF),
                           ),
                           onPressed: _busy ? null : _executeFlash,
-                          child: const Text('确认刷写固件'),
+                          child: Text(tr("确认刷写固件")),
                         ),
                       ],
                         const SizedBox(height: 8),
@@ -2579,12 +2580,12 @@ class _RedirectEditorDialogState extends State<_RedirectEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return ui.AlertDialog(
-      title: widget.initial == null ? '新增端口转发' : '编辑端口转发',
+      title: widget.initial == null ? tr("新增端口转发") : tr("编辑端口转发"),
       hasFields: true,
       actions: [
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(tr("取消")),
         ),
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(
@@ -2599,7 +2600,7 @@ class _RedirectEditorDialogState extends State<_RedirectEditorDialog> {
               reflection: _reflection,
             ),
           ),
-          child: const Text('保存'),
+          child: Text(tr("保存")),
         ),
       ],
       child: SingleChildScrollView(
@@ -2610,7 +2611,7 @@ class _RedirectEditorDialogState extends State<_RedirectEditorDialog> {
           children: [
             ui.TextField(
               controller: _nameCtrl,
-              decoration: const ui.InputDecoration(hintText: '名称（如 Web）'),
+              decoration: ui.InputDecoration(hintText: tr("名称（如 Web）")),
             ),
             Wrap(
               spacing: 6,
@@ -2629,25 +2630,25 @@ class _RedirectEditorDialogState extends State<_RedirectEditorDialog> {
                 Expanded(
                   child: ui.TextField(
                     controller: _srcDportCtrl,
-                    decoration: const ui.InputDecoration(hintText: '外部端口'),
+                    decoration: ui.InputDecoration(hintText: tr("外部端口")),
                   ),
                 ),
                 Expanded(
                   child: ui.TextField(
                     controller: _destPortCtrl,
-                    decoration: const ui.InputDecoration(hintText: '内部端口'),
+                    decoration: ui.InputDecoration(hintText: tr("内部端口")),
                   ),
                 ),
               ],
             ),
             ui.TextField(
               controller: _destIpCtrl,
-              decoration: const ui.InputDecoration(hintText: '内部 IP 地址'),
+              decoration: ui.InputDecoration(hintText: tr("内部 IP 地址")),
             ),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('启用 NAT 回环'),
+                Text(tr("启用 NAT 回环")),
                 ui.Switch(
                   value: _reflection,
                   onChanged: (v) => setState(() => _reflection = v),
@@ -2706,12 +2707,12 @@ class _TrafficRuleEditorDialogState extends State<_TrafficRuleEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return ui.AlertDialog(
-      title: widget.initial == null ? '新增通信规则' : '编辑通信规则',
+      title: widget.initial == null ? tr("新增通信规则") : tr("编辑通信规则"),
       hasFields: true,
       actions: [
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(tr("取消")),
         ),
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(
@@ -2725,7 +2726,7 @@ class _TrafficRuleEditorDialogState extends State<_TrafficRuleEditorDialog> {
               target: _target,
             ),
           ),
-          child: const Text('保存'),
+          child: Text(tr("保存")),
         ),
       ],
       child: SingleChildScrollView(
@@ -2736,33 +2737,33 @@ class _TrafficRuleEditorDialogState extends State<_TrafficRuleEditorDialog> {
           children: [
             ui.TextField(
               controller: _nameCtrl,
-              decoration: const ui.InputDecoration(hintText: '规则名称'),
+              decoration: ui.InputDecoration(hintText: tr("规则名称")),
             ),
-            const SheetFieldLabel('源区域'),
+            SheetFieldLabel(tr("源区域")),
             Wrap(
               spacing: 6,
               children: [
                 for (final z in widget.zones)
                   ui.Chip(
-                    label: z.isEmpty ? '任意' : z,
+                    label: z.isEmpty ? tr("任意") : z,
                     selected: _src == z,
                     onPressed: () => setState(() => _src = z),
                   ),
               ],
             ),
-            const SheetFieldLabel('目标区域（留空=设备本机）'),
+            SheetFieldLabel(tr("目标区域（留空=设备本机）")),
             Wrap(
               spacing: 6,
               children: [
                 for (final z in widget.zones)
                   ui.Chip(
-                    label: z.isEmpty ? '路由器本机' : z,
+                    label: z.isEmpty ? tr("路由器本机") : z,
                     selected: _dest == z,
                     onPressed: () => setState(() => _dest = z),
                   ),
               ],
             ),
-            const SheetFieldLabel('协议与端口'),
+            SheetFieldLabel(tr("协议与端口")),
             Wrap(
               spacing: 6,
               children: [
@@ -2780,18 +2781,18 @@ class _TrafficRuleEditorDialogState extends State<_TrafficRuleEditorDialog> {
                 Expanded(
                   child: ui.TextField(
                     controller: _srcPortCtrl,
-                    decoration: const ui.InputDecoration(hintText: '源端口'),
+                    decoration: ui.InputDecoration(hintText: tr("源端口")),
                   ),
                 ),
                 Expanded(
                   child: ui.TextField(
                     controller: _destPortCtrl,
-                    decoration: const ui.InputDecoration(hintText: '目标端口'),
+                    decoration: ui.InputDecoration(hintText: tr("目标端口")),
                   ),
                 ),
               ],
             ),
-            const SheetFieldLabel('动作'),
+            SheetFieldLabel(tr("动作")),
             Wrap(
               spacing: 6,
               children: [
@@ -2855,12 +2856,12 @@ class _NatRuleEditorDialogState extends State<_NatRuleEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return ui.AlertDialog(
-      title: widget.initial == null ? '新增 NAT 规则' : '编辑 NAT 规则',
+      title: widget.initial == null ? tr("新增 NAT 规则") : tr("编辑 NAT 规则"),
       hasFields: true,
       actions: [
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(tr("取消")),
         ),
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(
@@ -2874,7 +2875,7 @@ class _NatRuleEditorDialogState extends State<_NatRuleEditorDialog> {
               snatPort: _snatPortCtrl.text,
             ),
           ),
-          child: const Text('保存'),
+          child: Text(tr("保存")),
         ),
       ],
       child: SingleChildScrollView(
@@ -2885,15 +2886,15 @@ class _NatRuleEditorDialogState extends State<_NatRuleEditorDialog> {
           children: [
             ui.TextField(
               controller: _nameCtrl,
-              decoration: const ui.InputDecoration(hintText: 'NAT 规则名称'),
+              decoration: ui.InputDecoration(hintText: tr("NAT 规则名称")),
             ),
             ui.TextField(
               controller: _srcIpCtrl,
-              decoration: const ui.InputDecoration(hintText: '源地址 CIDR（可选）'),
+              decoration: ui.InputDecoration(hintText: tr("源地址 CIDR（可选）")),
             ),
             ui.TextField(
               controller: _destIpCtrl,
-              decoration: const ui.InputDecoration(hintText: '目标地址 CIDR（可选）'),
+              decoration: ui.InputDecoration(hintText: tr("目标地址 CIDR（可选）")),
             ),
             Wrap(
               spacing: 6,
@@ -2914,13 +2915,13 @@ class _NatRuleEditorDialogState extends State<_NatRuleEditorDialog> {
                     flex: 2,
                     child: ui.TextField(
                       controller: _snatIpCtrl,
-                      decoration: const ui.InputDecoration(hintText: '重写 IP'),
+                      decoration: ui.InputDecoration(hintText: tr("重写 IP")),
                     ),
                   ),
                   Expanded(
                     child: ui.TextField(
                       controller: _snatPortCtrl,
-                      decoration: const ui.InputDecoration(hintText: '端口'),
+                      decoration: ui.InputDecoration(hintText: tr("端口")),
                     ),
                   ),
                 ],
@@ -2988,12 +2989,12 @@ class _AutorebootEditorDialogState extends State<_AutorebootEditorDialog> {
     final hasCustomWeek = !presetWeeks.contains(_rule.week);
 
     return ui.AlertDialog(
-      title: widget.initial == null ? '添加定时重启' : '编辑定时重启',
+      title: widget.initial == null ? tr("添加定时重启") : tr("编辑定时重启"),
       hasFields: true,
       actions: [
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(tr("取消")),
         ),
         ui.TextButton(
           onPressed: () {
@@ -3001,7 +3002,7 @@ class _AutorebootEditorDialogState extends State<_AutorebootEditorDialog> {
             final m = (int.tryParse(_minCtrl.text.trim()) ?? 0).clamp(0, 59);
             Navigator.of(context).pop(_rule.copyWith(hour: h, minute: m));
           },
-          child: const Text('保存'),
+          child: Text(tr("保存")),
         ),
       ],
       child: Column(
@@ -3012,7 +3013,7 @@ class _AutorebootEditorDialogState extends State<_AutorebootEditorDialog> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('启用该任务'),
+              Text(tr("启用该任务")),
               ui.Switch(
                 value: _rule.enabled,
                 onChanged: (v) =>
@@ -3020,7 +3021,7 @@ class _AutorebootEditorDialogState extends State<_AutorebootEditorDialog> {
               ),
             ],
           ),
-          const SheetFieldLabel('星期'),
+          SheetFieldLabel(tr("星期")),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -3048,7 +3049,7 @@ class _AutorebootEditorDialogState extends State<_AutorebootEditorDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 4,
                   children: [
-                    const SheetFieldLabel('小时 (0-23)'),
+                    SheetFieldLabel(tr("小时 (0-23)")),
                     ui.TextField(
                       controller: _hourCtrl,
                       keyboardType: TextInputType.number,
@@ -3062,7 +3063,7 @@ class _AutorebootEditorDialogState extends State<_AutorebootEditorDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 4,
                   children: [
-                    const SheetFieldLabel('分钟 (0-59)'),
+                    SheetFieldLabel(tr("分钟 (0-59)")),
                     ui.TextField(
                       controller: _minCtrl,
                       keyboardType: TextInputType.number,
@@ -3112,12 +3113,12 @@ class _DropbearEditorDialogState extends State<_DropbearEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return ui.AlertDialog(
-      title: widget.initial == null ? '新增 SSH 实例' : '编辑 Dropbear',
+      title: widget.initial == null ? tr("新增 SSH 实例") : tr("编辑 Dropbear"),
       hasFields: true,
       actions: [
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(tr("取消")),
         ),
         ui.TextButton(
           onPressed: () {
@@ -3127,7 +3128,7 @@ class _DropbearEditorDialogState extends State<_DropbearEditorDialog> {
             );
             Navigator.of(context).pop(_inst.copyWith(port: port));
           },
-          child: const Text('保存'),
+          child: Text(tr("保存")),
         ),
       ],
       child: SingleChildScrollView(
@@ -3139,7 +3140,7 @@ class _DropbearEditorDialogState extends State<_DropbearEditorDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('启用 SSH 服务'),
+                Text(tr("启用 SSH 服务")),
                 ui.Switch(
                   value: _inst.enabled,
                   onChanged: (v) =>
@@ -3147,13 +3148,13 @@ class _DropbearEditorDialogState extends State<_DropbearEditorDialog> {
                 ),
               ],
             ),
-            const SheetFieldLabel('监听接口'),
+            SheetFieldLabel(tr("监听接口")),
             Wrap(
               spacing: 6,
               children: [
                 for (final iface in widget.availableInterfaces)
                   ui.Chip(
-                    label: iface.isEmpty ? '未指定（全部）' : iface,
+                    label: iface.isEmpty ? tr("未指定（全部）") : iface,
                     selected: _inst.interfaceName == iface,
                     onPressed: () => setState(
                       () => _inst = _inst.copyWith(interfaceName: iface),
@@ -3161,7 +3162,7 @@ class _DropbearEditorDialogState extends State<_DropbearEditorDialog> {
                   ),
               ],
             ),
-            const SheetFieldLabel('端口'),
+            SheetFieldLabel(tr("端口")),
             ui.TextField(
               controller: _portCtrl,
               keyboardType: TextInputType.number,
@@ -3169,7 +3170,7 @@ class _DropbearEditorDialogState extends State<_DropbearEditorDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('密码验证'),
+                Text(tr("密码验证")),
                 ui.Switch(
                   value: _inst.passwordAuth,
                   onChanged: (v) =>
@@ -3180,7 +3181,7 @@ class _DropbearEditorDialogState extends State<_DropbearEditorDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('允许 root 密码登录'),
+                Text(tr("允许 root 密码登录")),
                 ui.Switch(
                   value: _inst.rootPasswordAuth,
                   onChanged: (v) => setState(
@@ -3192,7 +3193,7 @@ class _DropbearEditorDialogState extends State<_DropbearEditorDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('网关端口转发'),
+                Text(tr("网关端口转发")),
                 ui.Switch(
                   value: _inst.gatewayPorts,
                   onChanged: (v) => setState(

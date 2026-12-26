@@ -1,3 +1,4 @@
+import '../ui/language.dart';
 // Pure-Dart data models and defensive JSON parsers for OpenWrt / MaoFan v1.1.0 ubus RPCs.
 
 Map<String, dynamic> asMap(Object? raw) =>
@@ -366,25 +367,36 @@ class FeatureItem {
   final String label;
   final String? mode;
   final bool hwFlows;
+  final bool available;
+
+  String get statusLabel => !available
+      ? tr('不可用')
+      : enabled
+      ? tr('已开启')
+      : tr('未开启');
 
   const FeatureItem({
     required this.enabled,
     required this.label,
     this.mode,
     this.hwFlows = false,
+    this.available = true,
   });
 
   /// True when hardware flow offload or SFE fast-path is active (which may
   /// bypass kernel conntrack/nlbwmon byte counters; MaoFan v1.2.0+).
   bool get hasBypassAccel => mode == 'hw' || mode == 'sfe' || hwFlows;
 
-  factory FeatureItem.fromJson(Map<String, dynamic> json, String fallbackLabel) =>
-      FeatureItem(
-        enabled: asBool(json['enabled']),
-        label: asStr(json['label']) ?? fallbackLabel,
-        mode: asStr(json['mode']) ?? asStr(json['algo']),
-        hwFlows: asBool(json['hw_flows']),
-      );
+  factory FeatureItem.fromJson(
+    Map<String, dynamic> json,
+    String fallbackLabel,
+  ) => FeatureItem(
+    enabled: asBool(json['enabled']),
+    label: asStr(json['label']) ?? fallbackLabel,
+    mode: asStr(json['mode']) ?? asStr(json['algo']),
+    hwFlows: asBool(json['hw_flows']),
+    available: asBool(json['available'], fallback: true),
+  );
 }
 
 class RouterFeatures {
@@ -2493,8 +2505,9 @@ enum ClientSortMode {
   signal('信号'),
   ip('IP');
 
-  const ClientSortMode(this.label);
-  final String label;
+  const ClientSortMode(this._label);
+  final String _label;
+  String get label => tr(_label);
 }
 
 /// Customizable FlClash-style Home Dashboard cards (add / remove / drag-reorder).
@@ -2512,9 +2525,10 @@ enum DashboardCardId {
   passwall('passwall', 'PassWall', false),
   homeproxy('homeproxy', 'HomeProxy', false);
 
-  const DashboardCardId(this.key, this.label, this.isHalf);
+  const DashboardCardId(this.key, this._label, this.isHalf);
   final String key;
-  final String label;
+  final String _label;
+  String get label => tr(_label);
   final bool isHalf;
 
   static const List<DashboardCardId> defaultOrder = [
@@ -2541,9 +2555,10 @@ enum SshAuthMode {
   password('password', '密码登录'),
   privateKey('private_key', '私钥登录');
 
-  const SshAuthMode(this.key, this.label);
+  const SshAuthMode(this.key, this._label);
   final String key;
-  final String label;
+  final String _label;
+  String get label => tr(_label);
 
   static SshAuthMode fromKey(String? value) {
     for (final mode in values) {

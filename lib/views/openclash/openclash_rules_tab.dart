@@ -9,6 +9,7 @@ import '../../ui/app_icons.dart';
 import '../../ui/dashboard_chrome.dart';
 import '../../ui/perf_utils.dart';
 import 'openclash_sheets.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Tab 3: Zashboard RulesPage (Routing Rules + Rule Providers) in native Prism UI.
 ///
@@ -198,12 +199,12 @@ class _OpenClashRulesTabState extends State<OpenClashRulesTab> {
                       color: cs.onSurfaceVariant,
                     ),
                     Text(
-                      '未连接到控制面板',
+                      tr("未连接到控制面板"),
                       style: ui.AppTextStyle.headline.of(context),
                     ),
                     ui.FilledButton(
                       onPressed: widget.onJumpOverview,
-                      child: const Text('前往概览'),
+                      child: Text(tr("前往概览")),
                     ),
                   ],
                 ),
@@ -245,8 +246,8 @@ class _OpenClashRulesTabState extends State<OpenClashRulesTab> {
                   value: _section,
                   onChanged: (v) => setState(() => _section = v),
                   segments: [
-                    (0, '分流规则 (${ctrl.rules.length})'),
-                    (1, '规则集合 (${ctrl.ruleProviders.length})'),
+                    (0, tr("分流规则 ({0})", [ctrl.rules.length])),
+                    (1, tr("规则集合 ({0})", [ctrl.ruleProviders.length])),
                   ],
                 ),
               ),
@@ -291,7 +292,7 @@ class _OpenClashRulesTabState extends State<OpenClashRulesTab> {
                       ),
                       child: Center(
                         child: Text(
-                          '没有匹配的分流规则',
+                          tr("没有匹配的分流规则"),
                           style: ui.AppTextStyle.footnote
                               .of(context)
                               .copyWith(color: cs.onSurfaceVariant),
@@ -355,7 +356,7 @@ class _OpenClashRulesTabState extends State<OpenClashRulesTab> {
                       ),
                       child: Center(
                         child: Text(
-                          '当前配置未包含规则集合 (Rule Providers)',
+                          tr("当前配置未包含规则集合 (Rule Providers)"),
                           style: ui.AppTextStyle.footnote
                               .of(context)
                               .copyWith(color: cs.onSurfaceVariant),
@@ -427,7 +428,7 @@ class _RuleCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       onPressed: () => copyWithToast(
         context,
-        '规则内容',
+        tr("规则内容"),
         rule.payload.isEmpty
             ? '${rule.type},${rule.proxy}'
             : '${rule.type},${rule.payload},${rule.proxy}',
@@ -448,7 +449,7 @@ class _RuleCard extends StatelessWidget {
               ),
               Expanded(
                 child: Text(
-                  rule.payload.isEmpty ? '(全部兜底匹配)' : rule.payload,
+                  rule.payload.isEmpty ? tr("(全部兜底匹配)") : rule.payload,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: ui.AppTextStyle.subheadline.of(
@@ -482,13 +483,13 @@ class _RuleCard extends StatelessWidget {
                     ),
                     if (rule.size >= 0)
                       StatusPill(
-                        label: '${rule.size} 条目',
+                        label: tr("{0} 条目", [rule.size]),
                         tone: StatusTone.muted,
                         compact: true,
                       )
                     else if (provider != null && provider!.ruleCount > 0)
                       StatusPill(
-                        label: '${provider!.ruleCount} 条目',
+                        label: tr("{0} 条目", [provider!.ruleCount]),
                         tone: StatusTone.muted,
                         compact: true,
                       ),
@@ -500,7 +501,7 @@ class _RuleCard extends StatelessWidget {
                       ),
                     if (rule.hitCount != null && rule.hitCount! > 0)
                       StatusPill(
-                        label: '命中 ${rule.hitCount}',
+                        label: tr("命中 {0}", [rule.hitCount]),
                         tone: StatusTone.warning,
                         compact: true,
                       ),
@@ -509,7 +510,7 @@ class _RuleCard extends StatelessWidget {
               ),
               if (onUpdateRuleSet != null)
                 ui.TonalButton(
-                  label: updating ? '更新中' : '更新',
+                  label: updating ? tr("更新中") : tr("更新"),
                   glyph: updating ? null : AppIcons.refresh,
                   size: ui.TonalButtonSize.compact,
                   onPressed: updating ? null : onUpdateRuleSet,
@@ -538,7 +539,7 @@ class _RuleProviderCard extends StatelessWidget {
     final cs = context.colorScheme;
     final updatedLabel = provider.updatedAt != null
         ? _relativeTime(provider.updatedAt!)
-        : '本地文件';
+        : tr("本地文件");
 
     return DashboardCard(
       radius: 20,
@@ -570,7 +571,7 @@ class _RuleProviderCard extends StatelessWidget {
                       compact: true,
                     ),
                     StatusPill(
-                      label: '${provider.ruleCount} 条',
+                      label: tr("{0} 条", [provider.ruleCount]),
                       tone: StatusTone.muted,
                       compact: true,
                     ),
@@ -592,7 +593,7 @@ class _RuleProviderCard extends StatelessWidget {
           ),
           if (onUpdate != null)
             ui.TonalButton(
-              label: busy ? '更新中' : '更新',
+              label: busy ? tr("更新中") : tr("更新"),
               glyph: busy ? null : AppIcons.refresh,
               size: ui.TonalButtonSize.compact,
               onPressed: busy ? null : onUpdate,
@@ -605,8 +606,8 @@ class _RuleProviderCard extends StatelessWidget {
 
 String _relativeTime(DateTime dt) {
   final diff = DateTime.now().difference(dt);
-  if (diff.inSeconds < 60) return '刚刚更新';
-  if (diff.inMinutes < 60) return '${diff.inMinutes} 分钟前';
-  if (diff.inHours < 24) return '${diff.inHours} 小时前';
-  return '${diff.inDays} 天前';
+  if (diff.inSeconds < 60) return tr("刚刚更新");
+  if (diff.inMinutes < 60) return tr("{0} 分钟前", [diff.inMinutes]);
+  if (diff.inHours < 24) return tr("{0} 小时前", [diff.inHours]);
+  return tr("{0} 天前", [diff.inDays]);
 }

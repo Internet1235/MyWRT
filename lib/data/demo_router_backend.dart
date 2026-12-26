@@ -105,6 +105,18 @@ class DemoRouterBackend {
   String get hostname =>
       asStr(_uci['system']?['cfg01e48a']?['hostname']) ?? 'MyWRT-Demo';
 
+  Map<String, dynamic> get uuStatus {
+    final running = asBool(_services['uuplugin']?['running']);
+    final console = _clients.where((c) => c['hostname'] == 'PS5-Pro').firstOrNull;
+    return {
+      'running': running,
+      'ready': running,
+      'phase': running ? 'ready' : 'stopped',
+      if (running && console != null && asBool(console['online']))
+        'boosted': "${console['name']} · ${console['ip']}",
+    };
+  }
+
   bool get openClashRunning => asBool(_services['openclash']?['running']);
 
   /// Restores all simulated UCI configs, clients, packages, OpenClash state,
@@ -157,6 +169,7 @@ class DemoRouterBackend {
       'homeproxy': {'enabled': true, 'running': true, 'start': 99},
       'maofan-collector': {'enabled': true, 'running': true, 'start': 95},
       'miniupnpd': {'enabled': true, 'running': true, 'start': 94},
+      'uuplugin': {'enabled': true, 'running': true, 'start': 99},
       'samba4': {'enabled': true, 'running': true, 'start': 60},
       'dnsmasq': {'enabled': true, 'running': true, 'start': 19},
       'firewall': {'enabled': true, 'running': true, 'start': 19},
@@ -674,6 +687,29 @@ class DemoRouterBackend {
           'udp': '1',
           'skip_cert_verify': '0',
           'sort': '1',
+        },
+      },
+      'uuplugin': {
+        'cfg01bea0': {
+          '.type': 'uuplugin',
+          '.anonymous': true,
+          'enabled': '1',
+          'model': 'MyWRT Demo',
+          'addfw': '1',
+          'arch': 'auto',
+          'oem_model': 'h3c-nx30pro',
+          'arch_force': '',
+          'openclash_mode': 'cooperative',
+          'ssrplus_mode': 'cooperative',
+          'nikki_mode': 'cooperative',
+          'ua3f_mode': 'cooperative',
+          'passwall_mode': 'off',
+          'homeproxy_mode': 'cooperative',
+          'oc_interval': '5',
+          'oc_min_prefix': '8',
+          'device_mode': 'all',
+          'device_ip': ['10.0.0.120'],
+          'device_mac': ['2c:cc:44:34:56:07'],
         },
       },
       'samba4': {
@@ -1363,6 +1399,11 @@ start_service() { config_foreach setup_cron schedule; }
         'version': '1.11.4-r1',
         'size': 8912896,
         'description': 'The universal proxy platform',
+      },
+      'luci-app-uugamebooster': {
+        'version': '2.6',
+        'size': 65536,
+        'description': 'UU Game Booster',
       },
       'luci-app-samba4': {
         'version': '24.364.71483',
@@ -3806,6 +3847,10 @@ start_service() { config_foreach setup_cron schedule; }
         case 'disable':
           entry['enabled'] = false;
           break;
+      }
+      if (name == 'uuplugin' && action != 'enable' && action != 'disable') {
+        _uci['uuplugin']?['cfg01bea0']?['enabled'] =
+            asBool(entry['running']) ? '1' : '0';
       }
       _appendSyslog('rc: /etc/init.d/$name $action -> running=${entry['running']}');
       return (code: 0, data: const {});

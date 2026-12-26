@@ -8,6 +8,7 @@ import '../data/models.dart';
 import '../data/router_store.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Native OpenWrt Network Share (Samba4 / ksmbd / Samba) management page.
 ///
@@ -125,9 +126,9 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
   Future<void> _deleteShare(NetworkShareItem item) async {
     final ok = await showConfirmDialog(
       context,
-      title: '删除共享目录',
-      message: '确定移除共享目录「${item.name.isEmpty ? item.path : item.name}」吗？\n不会删除磁盘上的实际文件。',
-      confirmLabel: '删除',
+      title: tr("删除共享目录"),
+      message: tr("确定移除共享目录「{0}」吗？\n不会删除磁盘上的实际文件。", [item.name.isEmpty ? item.path : item.name]),
+      confirmLabel: tr("删除"),
       destructive: true,
     );
     if (!ok || !mounted) return;
@@ -153,11 +154,11 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('网络共享'),
+        title: Text(tr("网络共享")),
         loading: store.busyNotifier,
         pillActions: [
           ui.IconButton(
-            tooltip: '添加共享目录',
+            tooltip: tr("添加共享目录"),
             onPressed: _busy ? null : () => _openShareEditor(),
             icon: const ui.GlyphIcon(AppIcons.plus, size: 19),
           ),
@@ -218,7 +219,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                                           WrapCrossAlignment.center,
                                       children: [
                                         Text(
-                                          'SMB 文件共享',
+                                          tr("SMB 文件共享"),
                                           style: ui.AppTextStyle.headline.of(
                                             context,
                                           ),
@@ -229,7 +230,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                                           compact: true,
                                         ),
                                         StatusPill(
-                                          label: ns.running ? '运行中' : '已停止',
+                                          label: ns.running ? tr("运行中") : tr("已停止"),
                                           tone: ns.running
                                               ? StatusTone.success
                                               : StatusTone.muted,
@@ -239,7 +240,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                                       ],
                                     ),
                                     Text(
-                                      '工作组 ${ns.workgroup} · ${ns.shares.length} 个共享目录',
+                                      tr("工作组 {0} · {1} 个共享目录", [ns.workgroup, ns.shares.length]),
                                       style: ui.AppTextStyle.caption1
                                           .of(context)
                                           .copyWith(color: cs.onSurfaceVariant),
@@ -265,7 +266,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                                     spacing: 2,
                                     children: [
                                       Text(
-                                        '局域网访问地址',
+                                        tr("局域网访问地址"),
                                         style: ui.AppTextStyle.caption2
                                             .of(context)
                                             .copyWith(
@@ -284,12 +285,12 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                                   ),
                                 ),
                                 ui.TonalButton(
-                                  label: '复制',
+                                  label: tr("复制"),
                                   glyph: AppIcons.copy,
                                   size: ui.TonalButtonSize.compact,
                                   onPressed: () => copyWithToast(
                                     context,
-                                    'SMB 地址',
+                                    tr("SMB 地址"),
                                     'smb://$hostIp',
                                   ),
                                 ),
@@ -308,14 +309,14 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                                         ),
                                   child: Text(
                                     _busy
-                                        ? '处理中…'
-                                        : (ns.running ? '停止共享服务' : '启动共享服务'),
+                                        ? tr("处理中…")
+                                        : (ns.running ? tr("停止共享服务") : tr("启动共享服务")),
                                   ),
                                 ),
                               ),
                               Expanded(
                                 child: ui.TonalButton(
-                                  label: '重启服务',
+                                  label: tr("重启服务"),
                                   glyph: AppIcons.refresh,
                                   size: ui.TonalButtonSize.section,
                                   onPressed: _busy
@@ -335,12 +336,12 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                       children: [
                         Expanded(
                           child: Text(
-                            '共享目录 (${ns.shares.length})',
+                            tr("共享目录 ({0})", [ns.shares.length]),
                             style: ui.AppTextStyle.headline.of(context),
                           ),
                         ),
                         ui.TonalButton(
-                          label: '添加目录',
+                          label: tr("添加目录"),
                           glyph: AppIcons.plus,
                           size: ui.TonalButtonSize.compact,
                           onPressed: _busy ? null : () => _openShareEditor(),
@@ -363,14 +364,14 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                               color: cs.onSurfaceVariant,
                             ),
                             Text(
-                              '暂未配置共享目录',
+                              tr("暂未配置共享目录"),
                               style: ui.AppTextStyle.subheadline.of(
                                 context,
                                 emphasized: true,
                               ),
                             ),
                             Text(
-                              '点击“添加目录”即可将挂载的 U 盘或硬盘路径共享给局域网设备',
+                              tr("点击“添加目录”即可将挂载的 U 盘或硬盘路径共享给局域网设备"),
                               textAlign: TextAlign.center,
                               style: ui.AppTextStyle.caption1
                                   .of(context)
@@ -378,7 +379,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                             ),
                             ui.FilledButton(
                               onPressed: _busy ? null : () => _openShareEditor(),
-                              child: const Text('+ 添加共享目录'),
+                              child: Text(tr("+ 添加共享目录")),
                             ),
                           ],
                         ),
@@ -437,28 +438,28 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                                               ),
                                             ),
                                             StatusPill(
-                                              label: s.readOnly ? '只读' : '可读写',
+                                              label: s.readOnly ? tr("只读") : tr("可读写"),
                                               tone: s.readOnly
                                                   ? StatusTone.warning
                                                   : StatusTone.success,
                                               compact: true,
                                             ),
                                             if (s.guestOk)
-                                              const StatusPill(
-                                                label: '匿名',
+                                              StatusPill(
+                                                label: tr("匿名"),
                                                 tone: StatusTone.info,
                                                 compact: true,
                                               ),
                                             if (!s.browseable)
-                                              const StatusPill(
-                                                label: '隐藏',
+                                              StatusPill(
+                                                label: tr("隐藏"),
                                                 tone: StatusTone.muted,
                                                 compact: true,
                                               ),
                                           ],
                                         ),
                                         Text(
-                                          s.path.isEmpty ? '未指定路径' : s.path,
+                                          s.path.isEmpty ? tr("未指定路径") : s.path,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: ui.AppTextStyle.caption1
@@ -470,7 +471,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                                         ),
                                         if (s.users.isNotEmpty)
                                           Text(
-                                            '允许用户：${s.users}',
+                                            tr("允许用户：{0}", [s.users]),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: ui.AppTextStyle.caption2
@@ -483,7 +484,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                                     ),
                                   ),
                                   ui.IconButton(
-                                    tooltip: '删除目录',
+                                    tooltip: tr("删除目录"),
                                     onPressed: _busy
                                         ? null
                                         : () => _deleteShare(s),
@@ -502,9 +503,9 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
 
                     // 3. Global Settings
                     SheetSectionCard(
-                      title: '常规全局设置',
+                      title: tr("常规全局设置"),
                       children: [
-                        const SheetFieldLabel('工作组 (Workgroup)'),
+                        SheetFieldLabel(tr("工作组 (Workgroup)")),
                         ui.TextField(
                           controller: _workgroupCtrl,
                           decoration: const ui.InputDecoration(
@@ -512,7 +513,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        const SheetFieldLabel('服务器描述'),
+                        SheetFieldLabel(tr("服务器描述")),
                         ui.TextField(
                           controller: _descCtrl,
                           decoration: const ui.InputDecoration(
@@ -520,7 +521,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        const SheetFieldLabel('监听接口（空格分隔，如 lan）'),
+                        SheetFieldLabel(tr("监听接口（空格分隔，如 lan）")),
                         ui.TextField(
                           controller: _ifaceCtrl,
                           decoration: const ui.InputDecoration(hintText: 'lan'),
@@ -532,7 +533,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                           children: [
                             for (final preset in const ['lan', 'lan wg0', ''])
                               ui.Chip(
-                                label: preset.isEmpty ? '全部接口' : preset,
+                                label: preset.isEmpty ? tr("全部接口") : preset,
                                 selected: _ifaceCtrl.text.trim() == preset,
                                 onPressed: () => setState(() {
                                   _dirty = true;
@@ -552,9 +553,9 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   spacing: 2,
                                   children: [
-                                    const Text('允许旧版协议 (SMBv1)'),
+                                    Text(tr("允许旧版协议 (SMBv1)")),
                                     Text(
-                                      '仅老旧电视/播放器无法连接时开启',
+                                      tr("仅老旧电视/播放器无法连接时开启"),
                                       style: ui.AppTextStyle.caption2
                                           .of(context)
                                           .copyWith(color: cs.onSurfaceVariant),
@@ -575,7 +576,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                         const SizedBox(height: 6),
                         ui.FilledButton(
                           onPressed: _busy ? null : _saveGlobals,
-                          child: Text(_busy ? '保存中…' : '保存并重载共享服务'),
+                          child: Text(_busy ? tr("保存中…") : tr("保存并重载共享服务")),
                         ),
                         const SizedBox(height: 6),
                       ],
@@ -649,7 +650,7 @@ class _ShareItemEditorSheetState extends State<_ShareItemEditorSheet> {
     final name = _nameCtrl.text.trim();
     final path = _pathCtrl.text.trim();
     if (name.isEmpty || path.isEmpty) {
-      showToast(context, '共享名称和路径均不能为空', level: ui.BannerLevel.warning);
+      showToast(context, tr("共享名称和路径均不能为空"), level: ui.BannerLevel.warning);
       return;
     }
     setState(() => _saving = true);
@@ -689,9 +690,9 @@ class _ShareItemEditorSheetState extends State<_ShareItemEditorSheet> {
     }.toList();
 
     return FlClashSheetScaffold(
-      title: widget.initial == null ? '添加共享目录' : '编辑共享目录',
+      title: widget.initial == null ? tr("添加共享目录") : tr("编辑共享目录"),
       accentAction: GlassCircleButton(
-        tooltip: '保存共享目录',
+        tooltip: tr("保存共享目录"),
         isSelected: true,
         onPressed: _saving ? null : _save,
         icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
@@ -704,17 +705,17 @@ class _ShareItemEditorSheetState extends State<_ShareItemEditorSheet> {
             spacing: 12,
             children: [
               SheetSectionCard(
-                title: '目录信息',
+                title: tr("目录信息"),
                 children: [
-                  const SheetFieldLabel('共享名称'),
+                  SheetFieldLabel(tr("共享名称")),
                   ui.TextField(
                     controller: _nameCtrl,
-                    decoration: const ui.InputDecoration(
-                      hintText: '例如：NAS / USB / Movies',
+                    decoration: ui.InputDecoration(
+                      hintText: tr("例如：NAS / USB / Movies"),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  const SheetFieldLabel('路由器挂载路径'),
+                  SheetFieldLabel(tr("路由器挂载路径")),
                   ui.TextField(
                     controller: _pathCtrl,
                     decoration: const ui.InputDecoration(
@@ -737,52 +738,52 @@ class _ShareItemEditorSheetState extends State<_ShareItemEditorSheet> {
                     ),
                   ],
                   const SizedBox(height: 10),
-                  const SheetFieldLabel('允许访问用户（可选，留空不限制）'),
+                  SheetFieldLabel(tr("允许访问用户（可选，留空不限制）")),
                   ui.TextField(
                     controller: _usersCtrl,
-                    decoration: const ui.InputDecoration(
-                      hintText: '如 root（多个用户以空格分隔）',
+                    decoration: ui.InputDecoration(
+                      hintText: tr("如 root（多个用户以空格分隔）"),
                     ),
                   ),
                   const SizedBox(height: 8),
                 ],
               ),
               SheetSectionCard(
-                title: '访问权限',
+                title: tr("访问权限"),
                 children: [
                   _ShareSwitchRow(
-                    label: '只读模式 (Read Only)',
+                    label: tr("只读模式 (Read Only)"),
                     value: _readOnly,
                     onChanged: (v) => setState(() => _readOnly = v),
                   ),
                   const ui.Divider(height: 1),
                   _ShareSwitchRow(
-                    label: '允许匿名访问 (Guest OK)',
+                    label: tr("允许匿名访问 (Guest OK)"),
                     value: _guestOk,
                     onChanged: (v) => setState(() => _guestOk = v),
                   ),
                   const ui.Divider(height: 1),
                   _ShareSwitchRow(
-                    label: '在网络邻居可见 (Browseable)',
+                    label: tr("在网络邻居可见 (Browseable)"),
                     value: _browseable,
                     onChanged: (v) => setState(() => _browseable = v),
                   ),
                   const ui.Divider(height: 1),
                   _ShareSwitchRow(
-                    label: '强制 Root 权限 (Force Root)',
+                    label: tr("强制 Root 权限 (Force Root)"),
                     value: _forceRoot,
                     onChanged: (v) => setState(() => _forceRoot = v),
                   ),
                   const ui.Divider(height: 1),
                   _ShareSwitchRow(
-                    label: '继承所有者 (Inherit Owner)',
+                    label: tr("继承所有者 (Inherit Owner)"),
                     value: _inheritOwner,
                     onChanged: (v) => setState(() => _inheritOwner = v),
                   ),
                 ],
               ),
               SheetSectionCard(
-                title: '文件权限掩码',
+                title: tr("文件权限掩码"),
                 children: [
                   Row(
                     spacing: 10,
@@ -791,7 +792,7 @@ class _ShareItemEditorSheetState extends State<_ShareItemEditorSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const SheetFieldLabel('文件掩码'),
+                            SheetFieldLabel(tr("文件掩码")),
                             ui.TextField(controller: _createMaskCtrl),
                           ],
                         ),
@@ -800,7 +801,7 @@ class _ShareItemEditorSheetState extends State<_ShareItemEditorSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const SheetFieldLabel('目录掩码'),
+                            SheetFieldLabel(tr("目录掩码")),
                             ui.TextField(controller: _dirMaskCtrl),
                           ],
                         ),
@@ -814,7 +815,7 @@ class _ShareItemEditorSheetState extends State<_ShareItemEditorSheet> {
                 height: 48,
                 child: ui.FilledButton(
                   onPressed: _saving ? null : _save,
-                  child: Text(_saving ? '保存中…' : '保存共享目录'),
+                  child: Text(_saving ? tr("保存中…") : tr("保存共享目录")),
                 ),
               ),
             ],

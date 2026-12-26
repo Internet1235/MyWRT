@@ -11,6 +11,7 @@ import '../data/models.dart';
 import '../data/router_store.dart';
 import 'app_icons.dart';
 import 'error_code_dialog.dart';
+import 'package:maofan_router/ui/language.dart';
 
 export 'error_code_dialog.dart';
 
@@ -696,7 +697,7 @@ class RouterScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
             (showBack
                 ? Center(
                     child: GlassCircleButton(
-                      tooltip: '返回',
+                      tooltip: tr("返回"),
                       onPressed: () => Navigator.of(context).maybePop(),
                       icon: ui.GlyphIcon(
                         ui.Glyphs.backFor(defaultTargetPlatform),
@@ -785,7 +786,7 @@ class FlClashSheetScaffold extends StatelessWidget {
     final sheet = ui.SheetProvider.of(context);
     final leadingBtn = showBack
         ? GlassCircleButton(
-            tooltip: '返回',
+            tooltip: tr("返回"),
             onPressed: () {
               dismissKeyboardFocus();
               Navigator.of(context).maybePop();
@@ -796,7 +797,7 @@ class FlClashSheetScaffold extends StatelessWidget {
             ),
           )
         : GlassCircleButton(
-            tooltip: '关闭',
+            tooltip: tr("关闭"),
             onPressed: () {
               dismissKeyboardFocus();
               if (sheet?.nestedNavigatorPop != null) {
@@ -996,7 +997,7 @@ Future<void> copyWithToast(
   if (value.isEmpty) return;
   await Clipboard.setData(ClipboardData(text: value));
   if (context.mounted) {
-    showToast(context, '已复制 $label', level: ui.BannerLevel.success);
+    showToast(context, tr("已复制 {0}", [label]), level: ui.BannerLevel.success);
   }
 }
 
@@ -1015,7 +1016,7 @@ Future<bool> showConfirmDialog(
       actions: [
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('取消'),
+          child: Text(tr("取消")),
         ),
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(true),
@@ -1260,35 +1261,30 @@ class DockScrollCollapseController extends ValueNotifier<bool> {
   }
 }
 
-/// Persistent red top banner shown whenever the connected OpenWrt router does
-/// not have MaoFan (`luci-theme-maofan`) installed, with one-tap command copy.
 class MaofanMissingBanner extends StatelessWidget {
-  const MaofanMissingBanner({
-    super.key,
-    required this.installCommand,
-    this.directCommand,
-  });
+  const MaofanMissingBanner({super.key, required this.store});
 
-  final String installCommand;
-  final String? directCommand;
+  final RouterStore store;
+  static const installCommand = MaofanReleaseInfo.defaultInstallCmd;
+  static const directCommand = MaofanReleaseInfo.directInstallCmd;
 
   Future<void> _showInstallCommandDialog(BuildContext context) {
     final cs = context.colorScheme;
     return ui.showFloatingDialog<void>(
       context: context,
       child: ui.AlertDialog(
-        title: '路由器未安装 MaoFan',
+        title: tr("路由器未安装 MaoFan"),
         actions: [
           ui.TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
+            child: Text(tr("关闭")),
           ),
           ui.TextButton(
             onPressed: () async {
-              await copyWithToast(context, 'MaoFan 安装命令', installCommand);
+              await copyWithToast(context, tr("MaoFan 安装命令"), installCommand);
               if (context.mounted) Navigator.of(context).pop();
             },
-            child: const Text('复制安装命令'),
+            child: Text(tr("复制安装命令")),
           ),
         ],
         child: Column(
@@ -1297,7 +1293,7 @@ class MaofanMissingBanner extends StatelessWidget {
           spacing: 10,
           children: [
             Text(
-              '当前路由器未检测到 MaoFan 后端（luci-theme-maofan），流量统计、终端速率与部分状态监控需要安装 MaoFan 后才能完整使用。请在路由器 SSH 终端中执行以下命令安装：',
+              tr("当前使用 OpenWrt 原生接口。终端管理、实时连接和 NAT 探测需要 MaoFan。如需启用，可在路由器 SSH 终端中执行安装命令。"),
               style: ui.AppTextStyle.footnote
                   .of(context)
                   .copyWith(color: cs.onSurfaceVariant, height: 1.45),
@@ -1306,13 +1302,13 @@ class MaofanMissingBanner extends StatelessWidget {
               radius: 14,
               padding: const EdgeInsets.all(10),
               onPressed: () =>
-                  copyWithToast(context, '国内镜像安装命令', installCommand),
+                  copyWithToast(context, tr("国内镜像安装命令"), installCommand),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 4,
                 children: [
                   Text(
-                    '国内镜像推荐命令（点击复制）',
+                    tr("国内镜像推荐命令（点击复制）"),
                     style: ui.AppTextStyle.caption2
                         .of(context, emphasized: true)
                         .copyWith(color: cs.primary),
@@ -1326,33 +1322,30 @@ class MaofanMissingBanner extends StatelessWidget {
                 ],
               ),
             ),
-            if (directCommand != null &&
-                directCommand!.isNotEmpty &&
-                directCommand != installCommand)
-              DashboardBlock(
-                radius: 14,
-                padding: const EdgeInsets.all(10),
-                onPressed: () =>
-                    copyWithToast(context, 'GitHub 直连命令', directCommand!),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
-                  children: [
-                    Text(
-                      'GitHub 直连命令（点击复制）',
-                      style: ui.AppTextStyle.caption2
-                          .of(context, emphasized: true)
-                          .copyWith(color: cs.onSurfaceVariant),
-                    ),
-                    Text(
-                      directCommand!,
-                      style: ui.AppTextStyle.caption2
-                          .of(context)
-                          .copyWith(fontFamily: 'monospace', height: 1.35),
-                    ),
-                  ],
-                ),
+            DashboardBlock(
+              radius: 14,
+              padding: const EdgeInsets.all(10),
+              onPressed: () =>
+                  copyWithToast(context, tr("GitHub 直连命令"), directCommand),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  Text(
+                    tr("GitHub 直连命令（点击复制）"),
+                    style: ui.AppTextStyle.caption2
+                        .of(context, emphasized: true)
+                        .copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  Text(
+                    directCommand,
+                    style: ui.AppTextStyle.caption2
+                        .of(context)
+                        .copyWith(fontFamily: 'monospace', height: 1.35),
+                  ),
+                ],
               ),
+            ),
           ],
         ),
       ),
@@ -1362,97 +1355,44 @@ class MaofanMissingBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
-    final dark = cs.brightness == Brightness.dark;
-    final bannerBg = dark
-        ? const Color(0xFFB42318)
-        : const Color(0xFFD92D20);
-    const bannerFg = Color(0xFFFFFFFF);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-      child: ui.PressSurface(
-        fill: bannerBg,
-        shape: ui.AppShape.all(18),
-        inkColor: bannerFg,
-        onPressed: () => _showInstallCommandDialog(context),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-          child: Row(
-            spacing: 10,
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: ShapeDecoration(
-                  color: bannerFg.withValues(alpha: 0.18),
-                  shape: ui.AppShape.all(10),
+    return DashboardCard(
+      padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),
+      fill: cs.primaryContainer,
+      onPressed: () => _showInstallCommandDialog(context),
+      child: Row(
+        spacing: 10,
+        children: [
+          ui.GlyphIcon(AppIcons.router, size: 20, color: cs.onPrimaryContainer),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 3,
+              children: [
+                Text(
+                  tr("未检测到 MaoFan"),
+                  style: ui.AppTextStyle.subheadline
+                      .of(context, emphasized: true)
+                      .copyWith(color: cs.onPrimaryContainer),
                 ),
-                alignment: Alignment.center,
-                child: const ui.GlyphIcon(
-                  AppIcons.warning,
-                  size: 16,
-                  color: bannerFg,
+                Text(
+                  tr("部分功能不可用，点击查看安装方式"),
+                  style: ui.AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: cs.onPrimaryContainer),
                 ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 2,
-                  children: [
-                    Text(
-                      '未安装 MaoFan，请先在路由器安装',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ui.AppTextStyle.footnote
-                          .of(context, emphasized: true)
-                          .copyWith(color: bannerFg),
-                    ),
-                    Text(
-                      installCommand,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ui.AppTextStyle.caption2
-                          .of(context)
-                          .copyWith(
-                            color: bannerFg.withValues(alpha: 0.85),
-                            fontFamily: 'monospace',
-                          ),
-                    ),
-                  ],
-                ),
-              ),
-              ui.PressSurface(
-                fill: bannerFg.withValues(alpha: 0.22),
-                shape: ui.AppShape.full,
-                inkColor: bannerFg,
-                onPressed: () =>
-                    copyWithToast(context, 'MaoFan 安装命令', installCommand),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 4,
-                    children: [
-                      const ui.GlyphIcon(
-                        ui.Glyphs.copy,
-                        size: 13,
-                        color: bannerFg,
-                      ),
-                      Text(
-                        '复制命令',
-                        style: ui.AppTextStyle.caption1
-                            .of(context, emphasized: true)
-                            .copyWith(color: bannerFg),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+          ui.IconButton(
+            tooltip: tr("不再提醒"),
+            onPressed: store.dismissMaofanNotice,
+            icon: ui.GlyphIcon(
+              ui.Glyphs.close,
+              size: 18,
+              color: cs.onPrimaryContainer,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1480,7 +1420,7 @@ class TrafficCountersRow extends StatelessWidget {
     return BentoTwoColumn(
       gap: 8,
       left: _TrafficDirectionBlock(
-        label: '接收 RX',
+        label: tr("接收 RX"),
         glyph: AppIcons.arrowDown,
         accent: cs.primary,
         bytes: stats.rxBytes,
@@ -1490,7 +1430,7 @@ class TrafficCountersRow extends StatelessWidget {
         compact: compact,
       ),
       right: _TrafficDirectionBlock(
-        label: '发送 TX',
+        label: tr("发送 TX"),
         glyph: AppIcons.arrowUp,
         accent: cs.success,
         bytes: stats.txBytes,
@@ -1528,7 +1468,7 @@ class _TrafficDirectionBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     final subParts = <String>[
-      if (packets > 0 || bytes > 0) '${FormatUtils.formatCompactCount(packets)} 包',
+      if (packets > 0 || bytes > 0) tr("{0} 包", [FormatUtils.formatCompactCount(packets)]),
       if (rateBps != null && rateBps! >= 1) FormatUtils.formatRate(rateBps),
     ];
     return DashboardBlock(
@@ -1557,7 +1497,7 @@ class _TrafficDirectionBlock extends StatelessWidget {
               ),
               if (issues > 0)
                 Text(
-                  '异常 ${FormatUtils.formatCompactCount(issues)}',
+                  tr("异常 {0}", [FormatUtils.formatCompactCount(issues)]),
                   style: ui.AppTextStyle.caption2
                       .of(context, emphasized: true)
                       .toTabular

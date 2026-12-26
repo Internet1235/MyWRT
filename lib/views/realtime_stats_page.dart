@@ -11,6 +11,7 @@ import '../data/router_store.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
 import '../ui/perf_utils.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Full-size secondary screen displaying OpenWrt's 4 native `luci.getRealtimeStats`
 /// telemetry channels: Load, Interface Traffic, Wireless Signal/Rate, and Conntrack.
@@ -114,7 +115,7 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
           backgroundColor: ui.SurfaceLevel.page.colorOf(cs),
           topBackdrop: const TopThemeGradient(),
           bar: RouterScaffoldBar(
-            title: const Text('实时信息'),
+            title: Text(tr("实时信息")),
             showBack: true,
             loading: store.busyNotifier,
             pillActions: [
@@ -144,7 +145,7 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
                 DashboardCard(
                   radius: 20,
                   child: Text(
-                    '实时信息读取失败：${store.realtimeStatsError}',
+                    tr("实时信息读取失败：{0}", [store.realtimeStatsError]),
                     style: ui.AppTextStyle.footnote
                         .of(context)
                         .copyWith(color: cs.destructive),
@@ -155,24 +156,24 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
 
               // 1. Load
               _RealtimeCard(
-                title: '1. 系统负载 (Load)',
+                title: tr("1. 系统负载 (Load)"),
                 statsRow: [
                   _MetricBadge(
-                    label: '1 分钟',
+                    label: tr("1 分钟"),
                     value: loadLatest != null
                         ? loadLatest.valueAt(0).toStringAsFixed(2)
                         : '--',
                     color: cs.primary,
                   ),
                   _MetricBadge(
-                    label: '5 分钟',
+                    label: tr("5 分钟"),
                     value: loadLatest != null
                         ? loadLatest.valueAt(1).toStringAsFixed(2)
                         : '--',
                     color: const Color(0xFF10B981),
                   ),
                   _MetricBadge(
-                    label: '15 分钟',
+                    label: tr("15 分钟"),
                     value: loadLatest != null
                         ? loadLatest.valueAt(2).toStringAsFixed(2)
                         : '--',
@@ -194,7 +195,7 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
 
               // 2. Interface traffic
               _RealtimeCard(
-                title: '2. 接口流量 (Traffic)',
+                title: tr("2. 接口流量 (Traffic)"),
                 selector: stats.availableInterfaces.isEmpty
                     ? null
                     : _ChipSelector(
@@ -212,21 +213,21 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
                       ),
                 statsRow: [
                   _MetricBadge(
-                    label: '入站 RX',
+                    label: tr("入站 RX"),
                     value: ifaceLatest != null
                         ? FormatUtils.formatRate(ifaceLatest.valueAt(0))
                         : '--',
                     color: cs.primary,
                   ),
                   _MetricBadge(
-                    label: '出站 TX',
+                    label: tr("出站 TX"),
                     value: ifaceLatest != null
                         ? FormatUtils.formatRate(ifaceLatest.valueAt(1))
                         : '--',
                     color: const Color(0xFF10B981),
                   ),
                   _MetricBadge(
-                    label: '封包 RX/TX',
+                    label: tr("封包 RX/TX"),
                     value: ifaceLatest != null
                         ? '${ifaceLatest.valueAt(2).round()}/${ifaceLatest.valueAt(3).round()} pps'
                         : '--',
@@ -244,7 +245,7 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
 
               // 3. Wireless
               _RealtimeCard(
-                title: '3. 无线 (Wireless)',
+                title: tr("3. 无线 (Wireless)"),
                 selector: stats.availableWirelessDevices.isEmpty
                     ? null
                     : _ChipSelector(
@@ -262,21 +263,21 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
                       ),
                 statsRow: [
                   _MetricBadge(
-                    label: '速率',
+                    label: tr("速率"),
                     value: wifiLatest != null
                         ? '${wifiLatest.valueAt(0).toStringAsFixed(1)} Mbps'
-                        : '暂无无线采样',
+                        : tr("暂无无线采样"),
                     color: const Color(0xFF8B5CF6),
                   ),
                   _MetricBadge(
-                    label: '信号',
+                    label: tr("信号"),
                     value: wifiLatest != null
                         ? '${wifiLatest.valueAt(1).round()} dBm'
                         : '--',
                     color: const Color(0xFF0EA5E9),
                   ),
                   _MetricBadge(
-                    label: '噪声',
+                    label: tr("噪声"),
                     value: wifiLatest != null
                         ? '${wifiLatest.valueAt(2).round()} dBm'
                         : '--',
@@ -294,7 +295,7 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
 
               // 4. Connections (Conntrack)
               _RealtimeCard(
-                title: '4. 连接 (Connections)',
+                title: tr("4. 连接 (Connections)"),
                 statsRow: [
                   _MetricBadge(
                     label: 'UDP',
@@ -311,14 +312,14 @@ class _RealtimeStatsPageState extends State<RealtimeStatsPage>
                     color: cs.primary,
                   ),
                   _MetricBadge(
-                    label: '其他',
+                    label: tr("其他"),
                     value: connLatest != null
                         ? '${connLatest.valueAt(2).round()}'
                         : '--',
                     color: const Color(0xFFF59E0B),
                   ),
                   _MetricBadge(
-                    label: '总计',
+                    label: tr("总计"),
                     value: connLatest != null
                         ? '${connLatest.valueAt(3).round()}'
                         : '--',
@@ -512,7 +513,7 @@ class _MultiSeriesChart extends StatelessWidget {
     if (points.length < 2) {
       return Center(
         child: Text(
-          '等待下一周期采样...',
+          tr("等待下一周期采样..."),
           style: ui.AppTextStyle.caption1
               .of(context)
               .copyWith(color: cs.onSurfaceVariant),

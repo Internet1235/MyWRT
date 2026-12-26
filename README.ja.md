@@ -1,0 +1,93 @@
+<div align="center">
+
+<img src="assets/images/mywrt_icon_light.png" alt="MyWRT" width="112" height="112" />
+
+# MyWRT
+
+OpenWrt と ImmortalWrt のルーターを管理する Android アプリです。
+
+[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **日本語**
+
+[![Release](https://img.shields.io/github/v/release/liuayueeryuan0313/MyWRT?style=flat-square&color=2563EB&label=Release)](https://github.com/liuayueeryuan0313/MyWRT/releases)
+[![Platform](https://img.shields.io/badge/Android-7.0%2B-10B981?style=flat-square)](https://github.com/liuayueeryuan0313/MyWRT/releases)
+
+</div>
+
+通信量の多い端末を調べたり、QR コードで Wi-Fi の接続情報を共有したり、スマートフォンから SSH でルーターを操作したりできます。MyWRT は `/ubus` と SSH でルーターに直接接続します。画面には Flutter と [prism_ui](https://github.com/chen08209/prism_ui) を使用しています。
+
+[最新版 APK をダウンロード](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) · [主な機能](#主な機能) · [ビルド方法](#ビルド方法) · [問題を報告](https://github.com/liuayueeryuan0313/MyWRT/issues/new/choose)
+
+## はじめに
+
+1. Android 7.0 以降の端末に [Releases](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) から APK をダウンロードしてインストールします。一般的なスマートフォンでは `arm64-v8a`、対応するエミュレーターでは `x86_64` を選びます。
+2. ルーターにアクセスできるネットワークに接続します。OpenWrt または ImmortalWrt で `uhttpd` と `rpcd` を有効にし、`/ubus` が利用できることを確認します。
+3. ルーターのアドレス（例：`http://192.168.1.1`）、ユーザー名、パスワードを入力します。ターミナルやファイル転送を使う場合は、SSH のパスワードまたは秘密鍵も設定します。
+
+**オフラインで試す**　ログイン画面でデモモードを選ぶと、認証情報を入力せずに仮想ルーターで操作を試せます。
+
+### ルーター側のサービス
+
+| コンポーネント | 用途 |
+| --- | --- |
+| [MaoFan](https://github.com/huladabang/luci-theme-maofan) | 基本操作は MaoFan がなくても利用できます。端末別の通信量、接続状況、NAT テスト、詳細な統計情報には MaoFan が必要です。 |
+| Dropbear または OpenSSH | ターミナルとファイル管理に使用します。RPC の権限が限られている場合、一部の操作は SSH 経由で実行できます。 |
+| OpenClash、PassWall、HomeProxy | インストール済みのサービスを自動検出します。OpenClash のリアルタイム情報には Mihomo のコントローラーを有効にしてください。 |
+| Samba4、UPnP、Wake-on-LAN | それぞれ対応するサービスが必要です。公開版 1.7.0 では `luci.wolultra` を使って起動パケットを送信します。 |
+
+## 主な機能
+
+### ダッシュボードと端末管理
+
+![ルーターの状態と接続端末](docs/images/showcase_overview_clients.png)
+
+- 現在の通信速度、当日と直近 7 日間の通信量を切り替えて表示。CPU 負荷、メモリ、ストレージ、温度、稼働時間も確認できます。
+- WAN と LAN のリンク速度、フローオフロード、輻輳制御、IPv4 と IPv6 のアドレス、DNS、UPnP の割り当てを確認できます。
+- 名前、IP アドレス、MAC アドレスで端末を検索。電波強度や通信履歴の確認、表示名の変更、速度制限、遠隔起動ができます。
+
+### ネットワークとシステムの設定
+
+![ネットワークとシステムの設定](docs/images/showcase_config_system.png)
+
+- LAN、WAN、PPPoE、DHCP、IPv6 を設定。Wi-Fi のチャンネル、送信出力、暗号化方式を変更し、QR コードで接続情報を共有できます。
+- ファイアウォールのゾーン、ポート転送、通信ルール、再起動の予約を管理。システムログの閲覧やサービスの自動起動設定にも対応しています。
+- `apk` と `opkg` によるパッケージのインストールと更新、SSH 鍵の管理、設定のバックアップと復元、ファームウェアの書き込みができます。
+
+### アプリとリモート操作
+
+![OpenClash、ファイル共有、SSH](docs/images/showcase_apps_openclash.png)
+
+- OpenClash のプロファイル切り替え、プロキシグループの固定、ノードの遅延測定のほか、接続状況、ルール、ログを確認できます。
+- Samba の共有フォルダーとアクセス権を管理し、ファイルを転送したり、内蔵 SSH ターミナルでコマンドを実行したりできます。
+
+### プロファイルとテーマ
+
+![ルーターの切り替えとライト・ダークテーマ](docs/images/showcase_prism_themes.png)
+
+複数のルーターを保存して並べ替え、接続先を切り替えられます。ホーム画面のカード、7 種類のテーマカラー、4 種類の配色、ライト・ダーク・黒の背景を選べます。保存した認証情報は Android Keystore で保護し、SSH 接続時にはホスト鍵を検証します。
+
+## ビルド方法
+
+Dart 3.14 以降を含む Flutter、JDK 17、Android SDK 35 を用意し、リポジトリのルートで以下を実行します。
+
+```bash
+flutter pub get
+flutter analyze lib test
+flutter test --timeout=60s
+flutter build apk --release --target-platform android-arm64
+```
+
+ARM64 用の APK は `build/app/outputs/flutter-apk/app-release.apk` に出力されます。
+
+エントリーポイントは [lib/main.dart](lib/main.dart) です。[lib/data](lib/data) に OpenWrt、Mihomo、SSH のクライアント、バックグラウンドでの JSON 解析処理、デモ用バックエンドがあります。画面は [lib/views](lib/views)、共通部品は [lib/ui](lib/ui)、テストは [test](test) にあります。
+
+## 問題の報告とセキュリティ
+
+[既存の Issue](https://github.com/liuayueeryuan0313/MyWRT/issues) を検索してから、[新しい Issue](https://github.com/liuayueeryuan0313/MyWRT/issues/new/choose) にアプリのバージョン、ルーターの機種、ファームウェアのバージョン、再現手順を記載してください。詳しくは[投稿ガイド](CONTRIBUTING.md)をご覧ください。
+
+脆弱性は [GitHub の非公開報告フォーム](https://github.com/liuayueeryuan0313/MyWRT/security/advisories/new) からご連絡ください。[セキュリティポリシー](SECURITY.md)もご確認ください。
+
+## ライセンスと謝辞
+
+MyWRT 独自のソースコードには [Apache 2.0](LICENSE)、同梱の `prism_ui` には [GPL-3.0](packages/prism_ui/LICENSE) が適用されます。両者を組み合わせたアプリの配布には GPL-3.0 の要件が適用されます。[第三者の著作権表示](packages/prism_ui/NOTICE)もご覧ください。
+
+画面設計は [FlClash](https://github.com/chen08209/FlClash) を参考にしています。[prism_ui](https://github.com/chen08209/prism_ui)、[OpenWrt](https://openwrt.org/)、[ImmortalWrt](https://immortalwrt.org/)、MaoFan、OpenClash、Mihomo、[dartssh2](https://pub.dev/packages/dartssh2)、[xterm.dart](https://pub.dev/packages/xterm) の開発者とメンテナーの皆様に感謝します。

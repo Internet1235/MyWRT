@@ -18,6 +18,7 @@ import 'openclash_overview_tab.dart';
 import 'openclash_proxies_tab.dart';
 import 'openclash_rules_tab.dart';
 import 'openclash_sheets.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Full FlClash + Zashboard OpenClash Control Workspace.
 ///
@@ -71,7 +72,7 @@ class _OpenClashPageState extends State<OpenClashPage>
 
   int _selected = 0;
 
-  static const _tabTitles = ['OpenClash', '代理', '连接', '规则'];
+  static List<String> get _tabTitles => ['OpenClash', tr('代理'), tr('实时连接'), tr('规则')];
 
   @override
   void initState() {
@@ -135,10 +136,10 @@ class _OpenClashPageState extends State<OpenClashPage>
   };
 
   String get _activeSearchHint => switch (_selected) {
-    1 => '搜索策略组、节点名称或协议…',
-    2 => '搜索域名、IP、规则、节点或进程…',
-    3 => '搜索域名、规则集、目标代理或类型…',
-    _ => '搜索…',
+    1 => tr("搜索策略组、节点名称或协议…"),
+    2 => tr("搜索域名、IP、规则、节点或进程…"),
+    3 => tr("搜索域名、规则集、目标代理或类型…"),
+    _ => tr("搜索…"),
   };
 
   void _closeActiveSearch() {
@@ -238,7 +239,7 @@ class _OpenClashPageState extends State<OpenClashPage>
           onPressed: () => unawaited(_ctrl.refreshAll(showIndicator: true)),
         ),
         ui.IconButton(
-          tooltip: 'OpenClash 设置',
+          tooltip: tr("OpenClash 设置"),
           onPressed: _openSettings,
           icon: const ui.GlyphIcon(AppIcons.settings, size: 20),
         ),
@@ -246,26 +247,26 @@ class _OpenClashPageState extends State<OpenClashPage>
       // FlClash Screenshot-2 exact fused glass capsule: `[🔍 ⚡]`
       1 => [
         ui.IconButton(
-          tooltip: '搜索节点',
+          tooltip: tr("搜索节点"),
           onPressed: () =>
               _toggleSearch(_proxiesSearchVisible, _proxiesSearchCtrl),
           icon: const ui.GlyphIcon(ui.Glyphs.search, size: 20),
         ),
         ui.IconButton(
-          tooltip: '测试当前策略组延迟',
+          tooltip: tr("测试当前策略组延迟"),
           onPressed: _ctrl.mihomoConnected ? _testActiveGroup : null,
           icon: const ui.GlyphIcon(AppIcons.bolt, size: 20),
         ),
       ],
       2 => [
         ui.IconButton(
-          tooltip: '搜索连接',
+          tooltip: tr("搜索连接"),
           onPressed: () =>
               _toggleSearch(_connsSearchVisible, _connsSearchCtrl),
           icon: const ui.GlyphIcon(ui.Glyphs.search, size: 20),
         ),
         ui.IconButton(
-          tooltip: _ctrl.connectionsPaused ? '恢复实时刷新' : '暂停实时刷新',
+          tooltip: _ctrl.connectionsPaused ? tr("恢复实时刷新") : tr("暂停实时刷新"),
           onPressed: _ctrl.mihomoConnected
               ? _ctrl.toggleConnectionsPaused
               : null,
@@ -277,7 +278,7 @@ class _OpenClashPageState extends State<OpenClashPage>
       ],
       _ => [
         ui.IconButton(
-          tooltip: '搜索规则',
+          tooltip: tr("搜索规则"),
           onPressed: () =>
               _toggleSearch(_rulesSearchVisible, _rulesSearchCtrl),
           icon: const ui.GlyphIcon(ui.Glyphs.search, size: 20),
@@ -291,13 +292,13 @@ class _OpenClashPageState extends State<OpenClashPage>
   }
 
   ui.PopupMenuItem get _logsMenuItem => ui.PopupMenuItem(
-    label: '运行日志',
+    label: tr("运行日志"),
     glyph: AppIcons.logs,
     onPressed: _openLogsPage,
   );
 
   ui.PopupMenuItem get _updateMenuItem => ui.PopupMenuItem(
-    label: _ctrl.hasAnyUpdate ? '检查与更新 (有新版本)' : '检查与更新',
+    label: _ctrl.hasAnyUpdate ? tr("检查与更新 (有新版本)") : tr("检查与更新"),
     glyph: AppIcons.download,
     onPressed: _openUpdateSheet,
   );
@@ -308,30 +309,30 @@ class _OpenClashPageState extends State<OpenClashPage>
         _logsMenuItem,
         _updateMenuItem,
         ui.PopupMenuItem(
-          label: '配置文件管理',
+          label: tr("配置文件管理"),
           glyph: AppIcons.config,
           section: const ui.PopupMenuSection(),
           onPressed: () => showOpenClashConfigsSheet(context, _ctrl),
         ),
         ui.PopupMenuItem(
-          label: '订阅管理与更新',
+          label: tr("订阅管理与更新"),
           glyph: AppIcons.link,
           onPressed: () => showOpenClashSubscriptionsSheet(context, _ctrl),
         ),
         ui.PopupMenuItem(
-          label: '内核与规则维护',
+          label: tr("内核与规则维护"),
           glyph: AppIcons.bolt,
           section: const ui.PopupMenuSection(),
           onPressed: () => showOpenClashMaintenanceSheet(context, _ctrl),
         ),
         ui.PopupMenuItem(
-          label: 'DNS 解析查询',
+          label: tr("DNS 解析查询"),
           glyph: AppIcons.globe,
           onPressed: () => showOpenClashDnsQuerySheet(context, _ctrl),
         ),
         if (_ctrl.uci.running)
           ui.PopupMenuItem(
-            label: '重启 OpenClash',
+            label: tr("重启 OpenClash"),
             glyph: AppIcons.reset,
             section: const ui.PopupMenuSection(),
             danger: true,
@@ -343,12 +344,12 @@ class _OpenClashPageState extends State<OpenClashPage>
       ],
       1 => [
         ui.PopupMenuItem(
-          label: '滚动到已选',
+          label: tr("滚动到已选"),
           glyph: AppIcons.locate,
           onPressed: () => _proxiesKey.currentState?.scrollToSelected(),
         ),
         ui.PopupMenuItem(
-          label: '显示方式',
+          label: tr("显示方式"),
           glyph: AppIcons.grid,
           subItems: [
             for (final style in ProxyViewStyle.values)
@@ -357,7 +358,7 @@ class _OpenClashPageState extends State<OpenClashPage>
                 checked: _ctrl.proxyViewStyle == style,
                 onPressed: () => unawaited(_ctrl.setProxyViewStyle(style)),
               ),
-            for (final entry in const [(1, '单列视图'), (2, '双列网格'), (3, '三列紧凑')])
+            for (final entry in [(1, tr("单列视图")), (2, tr("双列网格")), (3, tr("三列紧凑"))])
               ui.PopupMenuItem(
                 label: entry.$2,
                 section: entry.$1 == 1 ? const ui.PopupMenuSection() : null,
@@ -367,7 +368,7 @@ class _OpenClashPageState extends State<OpenClashPage>
           ],
         ),
         ui.PopupMenuItem(
-          label: '排序',
+          label: tr("排序"),
           glyph: ui.Glyphs.sort,
           subItems: [
             for (final mode in ProxySortMode.values)
@@ -379,11 +380,11 @@ class _OpenClashPageState extends State<OpenClashPage>
           ],
         ),
         ui.PopupMenuItem(
-          label: '筛选',
+          label: tr("筛选"),
           glyph: AppIcons.filter,
           subItems: [
             ui.PopupMenuItem(
-              label: '隐藏超时代理',
+              label: tr("隐藏超时代理"),
               glyph: ui.Glyphs.eyeOff,
               checked: _ctrl.hideUnavailableProxies,
               onPressed: () => unawaited(
@@ -391,7 +392,7 @@ class _OpenClashPageState extends State<OpenClashPage>
               ),
             ),
             ui.PopupMenuItem(
-              label: '显示隐藏分组',
+              label: tr("显示隐藏分组"),
               glyph: ui.Glyphs.eye,
               checked: _ctrl.showHiddenGroups,
               onPressed: () =>
@@ -400,21 +401,21 @@ class _OpenClashPageState extends State<OpenClashPage>
           ],
         ),
         ui.PopupMenuItem(
-          label: '测速设置',
+          label: tr("测速设置"),
           glyph: AppIcons.timer,
           onPressed: () => showOpenClashSpeedtestConfigSheet(context, _ctrl),
         ),
         ui.PopupMenuItem(
           label: _ctrl.totalLoadedIcons > 0 || _ctrl.iconReflectRules.isNotEmpty
-              ? '节点组图标库 (${_ctrl.matchedGroupIconCount}/${_ctrl.orderedGroups.length})'
-              : '节点组图标库',
+              ? tr("节点组图标库 ({0}/{1})", [_ctrl.matchedGroupIconCount, _ctrl.orderedGroups.length])
+              : tr("节点组图标库"),
           glyph: AppIcons.palette,
           onPressed: () => showOpenClashIconLibrarySheet(context, _ctrl),
         ),
       ],
       2 => [
         ui.PopupMenuItem(
-          label: '排序方式',
+          label: tr("排序方式"),
           glyph: ui.Glyphs.sort,
           subItems: [
             for (final mode in ConnectionSortMode.values)
@@ -426,17 +427,17 @@ class _OpenClashPageState extends State<OpenClashPage>
           ],
         ),
         ui.PopupMenuItem(
-          label: '排序方向',
+          label: tr("排序方向"),
           glyph: AppIcons.connections,
           subItems: [
             ui.PopupMenuItem(
-              label: '降序（高到低）',
+              label: tr("降序（高到低）"),
               checked: !_ctrl.connectionSortAsc,
               onPressed: () =>
                   _ctrl.setConnectionSort(_ctrl.connectionSortMode, asc: false),
             ),
             ui.PopupMenuItem(
-              label: '升序（低到高）',
+              label: tr("升序（低到高）"),
               checked: _ctrl.connectionSortAsc,
               onPressed: () =>
                   _ctrl.setConnectionSort(_ctrl.connectionSortMode, asc: true),
@@ -445,14 +446,14 @@ class _OpenClashPageState extends State<OpenClashPage>
         ),
         if (_ctrl.showClosedConnections)
           ui.PopupMenuItem(
-            label: '清空已关闭历史',
+            label: tr("清空已关闭历史"),
             glyph: AppIcons.trash,
             section: const ui.PopupMenuSection(),
             onPressed: _ctrl.clearClosedConnections,
           )
         else ...[
           ui.PopupMenuItem(
-            label: '断开当前筛选连接',
+            label: tr("断开当前筛选连接"),
             glyph: ui.Glyphs.close,
             section: const ui.PopupMenuSection(),
             onPressed: () async {
@@ -464,15 +465,15 @@ class _OpenClashPageState extends State<OpenClashPage>
             },
           ),
           ui.PopupMenuItem(
-            label: '断开全部连接',
+            label: tr("断开全部连接"),
             glyph: AppIcons.trash,
             danger: true,
             onPressed: () async {
               final ok = await showConfirmDialog(
                 context,
-                title: '断开全部连接',
-                message: '确定要强制关闭当前全部活动代理连接吗？',
-                confirmLabel: '全部断开',
+                title: tr("断开全部连接"),
+                message: tr("确定要强制关闭当前全部活动代理连接吗？"),
+                confirmLabel: tr("全部断开"),
                 destructive: true,
               );
               if (!ok || !mounted) return;
@@ -482,7 +483,7 @@ class _OpenClashPageState extends State<OpenClashPage>
           ),
         ],
         ui.PopupMenuItem(
-          label: '运行日志',
+          label: tr("运行日志"),
           glyph: AppIcons.logs,
           section: const ui.PopupMenuSection(),
           onPressed: _openLogsPage,
@@ -491,7 +492,7 @@ class _OpenClashPageState extends State<OpenClashPage>
       ],
       _ => [
         ui.PopupMenuItem(
-          label: '更新全部远程规则集',
+          label: tr("更新全部远程规则集"),
           glyph: AppIcons.refresh,
           onPressed: () async {
             final res = await _ctrl.updateAllRuleProviders();
@@ -499,7 +500,7 @@ class _OpenClashPageState extends State<OpenClashPage>
           },
         ),
         ui.PopupMenuItem(
-          label: '热重载内核配置',
+          label: tr("热重载内核配置"),
           glyph: AppIcons.bolt,
           section: const ui.PopupMenuSection(),
           onPressed: () async {
@@ -508,7 +509,7 @@ class _OpenClashPageState extends State<OpenClashPage>
           },
         ),
         ui.PopupMenuItem(
-          label: '运行日志',
+          label: tr("运行日志"),
           glyph: AppIcons.logs,
           section: const ui.PopupMenuSection(),
           onPressed: _openLogsPage,
@@ -634,22 +635,22 @@ class _OpenClashPageState extends State<OpenClashPage>
               valueListenable: _dockCollapse,
               builder: (_, compact, _) => ui.NavigationDock(
                 compact: compact,
-                destinations: const [
+                destinations: [
                   ui.NavigationDockDestination(
                     glyph: AppIcons.dashboard,
-                    label: '概览',
+                    label: tr("概览"),
                   ),
                   ui.NavigationDockDestination(
                     glyph: AppIcons.globe,
-                    label: '代理',
+                    label: tr("代理"),
                   ),
                   ui.NavigationDockDestination(
                     glyph: AppIcons.connections,
-                    label: '连接',
+                    label: tr("连接"),
                   ),
                   ui.NavigationDockDestination(
                     glyph: AppIcons.rules,
-                    label: '规则',
+                    label: tr("规则"),
                   ),
                 ],
                 selectedIndex: _selected,

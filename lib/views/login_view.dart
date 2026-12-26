@@ -9,6 +9,7 @@ import '../data/router_store.dart';
 import '../data/ssh_service.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
+import 'package:maofan_router/ui/language.dart';
 
 class LoginView extends StatefulWidget {
   const LoginView({super.key, required this.store});
@@ -107,12 +108,12 @@ class _LoginViewState extends State<LoginView> {
       setState(() {});
       showToast(
         context,
-        '已导入私钥文件 ${picked.name}',
+        tr("已导入私钥文件 {0}", [picked.name]),
         level: ui.BannerLevel.success,
       );
     } catch (e) {
       if (mounted) {
-        showToast(context, '读取私钥文件失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("读取私钥文件失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -121,7 +122,7 @@ class _LoginViewState extends State<LoginView> {
     FocusManager.instance.primaryFocus?.unfocus();
     final baseUrl = _assembleBaseUrl();
     if (baseUrl.isEmpty) {
-      showToast(context, '请输入路由器 IP 或域名', level: ui.BannerLevel.error);
+      showToast(context, tr("请输入路由器 IP 或域名"), level: ui.BannerLevel.error);
       return;
     }
     if (_sshAuthMode == SshAuthMode.privateKey) {
@@ -216,7 +217,7 @@ class _LoginViewState extends State<LoginView> {
                             spacing: 14,
                             children: [
                               _FieldGroup(
-                                label: '连接协议',
+                                label: tr("连接协议"),
                                 child: ui.SegmentedControl<bool>(
                                   value: _useHttps,
                                   segments: const [
@@ -243,7 +244,7 @@ class _LoginViewState extends State<LoginView> {
                                   Expanded(
                                     flex: 2,
                                     child: _FieldGroup(
-                                      label: 'IP / 域名',
+                                      label: tr("IP / 域名"),
                                       child: ui.TextField(
                                         controller: _hostCtrl,
                                         keyboardType: TextInputType.url,
@@ -256,7 +257,7 @@ class _LoginViewState extends State<LoginView> {
                                   ),
                                   Expanded(
                                     child: _FieldGroup(
-                                      label: 'Web 端口',
+                                      label: tr("Web 端口"),
                                       child: ui.TextField(
                                         controller: _portCtrl,
                                         keyboardType: TextInputType.number,
@@ -275,7 +276,7 @@ class _LoginViewState extends State<LoginView> {
                                   Expanded(
                                     flex: 2,
                                     child: _FieldGroup(
-                                      label: '账号',
+                                      label: tr("账号"),
                                       child: ui.TextField(
                                         controller: _userCtrl,
                                         textInputAction: TextInputAction.next,
@@ -287,7 +288,7 @@ class _LoginViewState extends State<LoginView> {
                                   ),
                                   Expanded(
                                     child: _FieldGroup(
-                                      label: 'SSH 端口',
+                                      label: tr("SSH 端口"),
                                       child: ui.TextField(
                                         controller: _sshPortCtrl,
                                         keyboardType: TextInputType.number,
@@ -301,7 +302,7 @@ class _LoginViewState extends State<LoginView> {
                                 ],
                               ),
                               _FieldGroup(
-                                label: '路由器管理密码（uBus / SSH）',
+                                label: tr("路由器管理密码（uBus / SSH）"),
                                 child: ui.SecretTextFormField(
                                   controller: _passCtrl,
                                   textInputAction:
@@ -312,18 +313,18 @@ class _LoginViewState extends State<LoginView> {
                                       _sshAuthMode == SshAuthMode.privateKey
                                       ? null
                                       : (_) => _submit(),
-                                  decoration: const ui.InputDecoration(
-                                    hintText: '输入管理员密码',
+                                  decoration: ui.InputDecoration(
+                                    hintText: tr("输入管理员密码"),
                                   ),
                                 ),
                               ),
                               _FieldGroup(
-                                label: 'SSH 登录方式',
+                                label: tr("SSH 登录方式"),
                                 child: ui.SegmentedControl<SshAuthMode>(
                                   value: _sshAuthMode,
-                                  segments: const [
-                                    (SshAuthMode.password, '密码登录'),
-                                    (SshAuthMode.privateKey, '私钥登录'),
+                                  segments: [
+                                    (SshAuthMode.password, tr("密码登录")),
+                                    (SshAuthMode.privateKey, tr("私钥登录")),
                                   ],
                                   onChanged: (m) =>
                                       setState(() => _sshAuthMode = m),
@@ -344,7 +345,7 @@ class _LoginViewState extends State<LoginView> {
                                               left: 4,
                                             ),
                                             child: Text(
-                                              'SSH 私钥内容 (OpenSSH / PEM)',
+                                              tr("SSH 私钥内容 (OpenSSH / PEM)"),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: ui.AppTextStyle.footnote
@@ -356,7 +357,7 @@ class _LoginViewState extends State<LoginView> {
                                           ),
                                         ),
                                         ui.TonalChip(
-                                          label: '从文件导入',
+                                          label: tr("从文件导入"),
                                           color: cs.primaryContainer,
                                           foregroundColor:
                                               cs.onPrimaryContainer,
@@ -376,13 +377,13 @@ class _LoginViewState extends State<LoginView> {
                                   ],
                                 ),
                                 _FieldGroup(
-                                  label: '私钥口令 Passphrase（无加密可留空）',
+                                  label: tr("私钥口令 Passphrase（无加密可留空）"),
                                   child: ui.SecretTextFormField(
                                     controller: _passphraseCtrl,
                                     textInputAction: TextInputAction.done,
                                     onFieldSubmitted: (_) => _submit(),
-                                    decoration: const ui.InputDecoration(
-                                      hintText: '可选密钥解密口令',
+                                    decoration: ui.InputDecoration(
+                                      hintText: tr("可选密钥解密口令"),
                                     ),
                                   ),
                                 ),
@@ -396,7 +397,7 @@ class _LoginViewState extends State<LoginView> {
                                   children: [
                                     Expanded(
                                       child: Text(
-                                        '记住密码并自动登录',
+                                        tr("记住密码并自动登录"),
                                         style: ui.AppTextStyle.subheadline.of(
                                           context,
                                           emphasized: true,
@@ -445,7 +446,7 @@ class _LoginViewState extends State<LoginView> {
                                           ),
                                           if (hasHint)
                                             StatusPill(
-                                              label: '排查提示',
+                                              label: tr("排查提示"),
                                               tone: StatusTone.error,
                                               compact: true,
                                               onPressed: () =>
@@ -464,15 +465,15 @@ class _LoginViewState extends State<LoginView> {
                                 child: ui.FilledButton(
                                   onPressed: store.loggingIn ? null : _submit,
                                   child: store.loggingIn
-                                      ? const Row(
+                                      ? Row(
                                           mainAxisSize: MainAxisSize.min,
                                           spacing: 10,
                                           children: [
                                             ui.ActivityIndicator(size: 18),
-                                            Text('连接中…'),
+                                            Text(tr("连接中…")),
                                           ],
                                         )
-                                      : const Text('连接'),
+                                      : Text(tr("连接")),
                                 ),
                               ),
                             ],
@@ -501,7 +502,7 @@ class _LoginViewState extends State<LoginView> {
                       const SizedBox(height: 16),
                       Center(
                         child: ui.TonalButton(
-                          label: '体验测试模式（模拟路由器）',
+                          label: tr("体验测试模式（模拟路由器）"),
                           glyph: AppIcons.flask,
                           onPressed: store.loggingIn ? null : _enterDemo,
                         ),

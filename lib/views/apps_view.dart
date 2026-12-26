@@ -17,6 +17,8 @@ import 'passwall/passwall_workspace.dart';
 import 'router_file_manager_page.dart';
 import 'router_manager_sheet.dart';
 import 'ssh_terminal_page.dart';
+import 'uu_booster_page.dart';
+import 'package:maofan_router/ui/language.dart';
 
 export 'homeproxy/homeproxy_workspace.dart' show HomeProxyPage;
 export 'openclash/openclash_workspace.dart' show OpenClashPage;
@@ -99,7 +101,7 @@ class _AppsViewState extends State<AppsView> {
   }
 
   String _cleanVersion(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return '未知';
+    if (raw == null || raw.trim().isEmpty) return tr("未知");
     return raw.trim().replaceFirst(RegExp(r'^v'), '');
   }
 
@@ -115,6 +117,7 @@ class _AppsViewState extends State<AppsView> {
         final pw = store.passWall;
         final hp = store.homeProxy;
         final ns = store.networkShare;
+        final uu = store.uuBooster;
 
         return ListView(
           controller: widget.controller,
@@ -153,11 +156,11 @@ class _AppsViewState extends State<AppsView> {
                           spacing: 4,
                           children: [
                             Text(
-                              'SSH 命令行',
+                              tr("SSH 命令行"),
                               style: ui.AppTextStyle.headline.of(context),
                             ),
                             Text(
-                              '长按编辑连接',
+                              tr("长按编辑连接"),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: ui.AppTextStyle.caption1
@@ -202,9 +205,9 @@ class _AppsViewState extends State<AppsView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         spacing: 4,
                         children: [
-                          Text('文件管理', style: ui.AppTextStyle.headline.of(context)),
+                          Text(tr("文件管理"), style: ui.AppTextStyle.headline.of(context)),
                           Text(
-                            '查看、编辑和传输路由器文件',
+                            tr("查看、编辑和传输路由器文件"),
                             style: ui.AppTextStyle.caption1.of(context).copyWith(
                               color: cs.onSurfaceVariant,
                             ),
@@ -232,12 +235,12 @@ class _AppsViewState extends State<AppsView> {
                 busy: _busyApps.contains('openclash'),
                 pills: [
                   StatusPill(
-                    label: '内核 ${_cleanVersion(oc.coreVersion)}',
+                    label: tr("内核 {0}", [_cleanVersion(oc.coreVersion)]),
                     tone: StatusTone.info,
                     compact: true,
                   ),
                   StatusPill(
-                    label: '插件 ${_cleanVersion(oc.pluginVersion)}',
+                    label: tr("插件 {0}", [_cleanVersion(oc.pluginVersion)]),
                     tone: StatusTone.muted,
                     compact: true,
                   ),
@@ -250,8 +253,8 @@ class _AppsViewState extends State<AppsView> {
                   'openclash',
                   () => store.controlOpenClash('restart'),
                 ),
-                restartLabel: '重启核心',
-                openLabel: '控制面板',
+                restartLabel: tr("重启核心"),
+                openLabel: tr("控制面板"),
                 openBuilder: (_, _) => OpenClashPage(store: store),
               ),
             ],
@@ -264,14 +267,14 @@ class _AppsViewState extends State<AppsView> {
                 busy: _busyApps.contains('passwall'),
                 pills: [
                   StatusPill(
-                    label: '模式 ${pw.modeLabel}',
+                    label: tr("模式 {0}", [pw.modeLabel]),
                     tone: StatusTone.info,
                     compact: true,
                   ),
                   StatusPill(
                     label: pw.nodeCount > 0
-                        ? '节点 ${pw.nodeCount}'
-                        : '插件 ${_cleanVersion(pw.version)}',
+                        ? tr("节点 {0}", [pw.nodeCount])
+                        : tr("插件 {0}", [_cleanVersion(pw.version)]),
                     tone: StatusTone.muted,
                     compact: true,
                   ),
@@ -284,8 +287,8 @@ class _AppsViewState extends State<AppsView> {
                   'passwall',
                   () => store.controlPassWall('restart'),
                 ),
-                restartLabel: '重启服务',
-                openLabel: '控制面板',
+                restartLabel: tr("重启服务"),
+                openLabel: tr("控制面板"),
                 openBuilder: (_, _) => PassWallPage(store: store),
               ),
             ],
@@ -300,14 +303,14 @@ class _AppsViewState extends State<AppsView> {
                   StatusPill(
                     label: (hp.coreVersion ?? '').isNotEmpty
                         ? 'sing-box ${_cleanVersion(hp.coreVersion)}'
-                        : '模式 ${hp.routingModeLabel}',
+                        : tr("模式 {0}", [hp.routingModeLabel]),
                     tone: StatusTone.info,
                     compact: true,
                   ),
                   StatusPill(
                     label: hp.nodeCount > 0
-                        ? '节点 ${hp.nodeCount}'
-                        : '插件 ${_cleanVersion(hp.version)}',
+                        ? tr("节点 {0}", [hp.nodeCount])
+                        : tr("插件 {0}", [_cleanVersion(hp.version)]),
                     tone: StatusTone.muted,
                     compact: true,
                   ),
@@ -320,8 +323,8 @@ class _AppsViewState extends State<AppsView> {
                   'homeproxy',
                   () => store.controlHomeProxy('restart'),
                 ),
-                restartLabel: '重启服务',
-                openLabel: '控制面板',
+                restartLabel: tr("重启服务"),
+                openLabel: tr("控制面板"),
                 openBuilder: (_, _) => HomeProxyPage(store: store),
               ),
             ],
@@ -338,7 +341,7 @@ class _AppsViewState extends State<AppsView> {
                       ? const Color(0xFF10B981)
                       : cs.onSurfaceVariant,
                 ),
-                title: '网络共享',
+                title: tr("网络共享"),
                 running: ns.running,
                 busy: _busyApps.contains('share'),
                 pills: [
@@ -348,7 +351,7 @@ class _AppsViewState extends State<AppsView> {
                     compact: true,
                   ),
                   StatusPill(
-                    label: '${ns.shares.length} 个目录',
+                    label: tr("{0} 个目录", [ns.shares.length]),
                     tone: StatusTone.muted,
                     compact: true,
                   ),
@@ -361,13 +364,33 @@ class _AppsViewState extends State<AppsView> {
                   'share',
                   () => store.controlNetworkShare('restart'),
                 ),
-                restartLabel: '重启共享',
-                openLabel: '管理共享',
+                restartLabel: tr("重启共享"),
+                openLabel: tr("管理共享"),
                 showOpenWhenStopped: true,
                 openBuilder: (_, _) => NetworkSharePage(store: store),
               ),
             ],
-            if (!oc.installed &&
+            if (uu.installed) ...[
+              const SizedBox(height: 12),
+              ServiceAppEntryCard(
+                iconBackground: const Color(0xFF1565E8),
+                icon: const Text('UU', style: TextStyle(color: Color(0xFFFFFFFF), fontWeight: FontWeight.w800)),
+                title: tr("UU 游戏加速器"),
+                running: uu.running,
+                busy: _busyApps.contains('uu'),
+                pills: [
+                  StatusPill(label: uu.phase, tone: StatusTone.info, compact: true),
+                ],
+                onToggle: (v) => _runAppAction('uu', () => store.saveUuBooster({'enabled': v ? '1' : '0'})),
+                onRestart: () => _runAppAction('uu', () => store.saveUuBooster({'enabled': '1'})),
+                restartLabel: tr("重启加速器"),
+                openLabel: tr("管理加速器"),
+                showOpenWhenStopped: true,
+                openBuilder: (_, _) => UuBoosterPage(store: store),
+              ),
+            ],
+            if (!uu.installed &&
+                !oc.installed &&
                 !pw.installed &&
                 !hp.installed &&
                 !ns.installed &&

@@ -14,6 +14,7 @@ import '../ui/dashboard_chrome.dart';
 import '../ui/perf_utils.dart';
 import 'connections_view.dart';
 import 'openclash/flclash_components.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Shared client sort / status / category / Wi-Fi band filter menu items used
 /// by both the Clients tab in `main.dart` and the standalone [ClientsPage].
@@ -23,12 +24,12 @@ List<ui.PopupMenuItem> buildClientFilterMenuItems(
 }) {
   return [
     ui.PopupMenuItem(
-      label: '排序方式',
+      label: tr("排序方式"),
       glyph: ui.Glyphs.sort,
       subItems: [
         for (final mode in ClientSortMode.values)
           ui.PopupMenuItem(
-            label: '按${mode.label}',
+            label: tr("按{0}", [mode.label]),
             checked: store.clientSortMode == mode,
             onPressed: () => store.setClientSort(mode),
           ),
@@ -36,30 +37,30 @@ List<ui.PopupMenuItem> buildClientFilterMenuItems(
     ),
     if (includeStatusAndDirection) ...[
       ui.PopupMenuItem(
-        label: '排序方向',
+        label: tr("排序方向"),
         glyph: AppIcons.connections,
         subItems: [
           ui.PopupMenuItem(
-            label: '降序（高到低）',
+            label: tr("降序（高到低）"),
             checked: !store.clientSortAsc,
             onPressed: () => store.setClientSortAsc(false),
           ),
           ui.PopupMenuItem(
-            label: '升序（低到高）',
+            label: tr("升序（低到高）"),
             checked: store.clientSortAsc,
             onPressed: () => store.setClientSortAsc(true),
           ),
         ],
       ),
       ui.PopupMenuItem(
-        label: '在线状态',
+        label: tr("在线状态"),
         glyph: AppIcons.devices,
         section: const ui.PopupMenuSection(),
         subItems: [
-          for (final s in const [
-            ('online', '在线设备'),
-            ('offline', '离线设备'),
-            ('all', '全部设备'),
+          for (final s in [
+            ('online', tr("在线设备")),
+            ('offline', tr("离线设备")),
+            ('all', tr("全部设备")),
           ])
             ui.PopupMenuItem(
               label: s.$2,
@@ -70,7 +71,7 @@ List<ui.PopupMenuItem> buildClientFilterMenuItems(
       ),
     ],
     ui.PopupMenuItem(
-      label: '按种类分组显示',
+      label: tr("按种类分组显示"),
       glyph: AppIcons.grid,
       section: const ui.PopupMenuSection(),
       checked: store.clientGroupByCategory,
@@ -78,11 +79,11 @@ List<ui.PopupMenuItem> buildClientFilterMenuItems(
           store.setClientGroupByCategory(!store.clientGroupByCategory),
     ),
     ui.PopupMenuItem(
-      label: '设备种类',
+      label: tr("设备种类"),
       glyph: AppIcons.devices,
       subItems: [
         ui.PopupMenuItem(
-          label: '全部种类',
+          label: tr("全部种类"),
           checked: store.clientCategoryFilter == 'all',
           onPressed: () => store.setClientCategoryFilter('all'),
         ),
@@ -96,16 +97,16 @@ List<ui.PopupMenuItem> buildClientFilterMenuItems(
       ],
     ),
     ui.PopupMenuItem(
-      label: '接入方式 / 频段',
+      label: tr("接入方式 / 频段"),
       glyph: AppIcons.wifi,
       subItems: [
-        for (final a in const [
-          ('all', '全部接入'),
-          ('wifi', '全部无线 Wi-Fi'),
+        for (final a in [
+          ('all', tr("全部接入")),
+          ('wifi', tr("全部无线 Wi-Fi")),
           ('2.4g', 'Wi-Fi 2.4 GHz'),
           ('5g', 'Wi-Fi 5 GHz'),
           ('6g', 'Wi-Fi 6 GHz'),
-          ('wired', '有线 LAN'),
+          ('wired', tr("有线 LAN")),
         ])
           ui.PopupMenuItem(
             label: a.$2,
@@ -184,16 +185,16 @@ class _ClientsPageState extends State<ClientsPage> {
       topBackdrop: const TopThemeGradient(),
       bar: FlClashSearchScaffoldBar(
         showBack: true,
-        title: const Text('在线终端'),
+        title: Text(tr("在线终端")),
         searchOpen: _searchVisible,
         searchController: _searchCtrl,
-        searchHint: '搜索设备、IP、MAC…',
+        searchHint: tr("搜索设备、IP、MAC…"),
         onCloseSearch: _closeSearch,
         listenable: _barListenable,
         loading: store.busyNotifier,
         standaloneActions: [
           GlassCircleButton(
-            tooltip: '搜索终端',
+            tooltip: tr("搜索终端"),
             onPressed: _toggleSearch,
             icon: const ui.GlyphIcon(ui.Glyphs.search, size: 20),
           ),
@@ -281,6 +282,7 @@ class _ClientsViewState extends State<ClientsView> {
     sources: [
       widget.store.snapshotRevision,
       widget.store.clientsFilterRevision,
+      widget.store.appRevision,
       ?widget.searchVisible,
       ?widget.searchController,
     ],
@@ -342,9 +344,9 @@ class _ClientsViewState extends State<ClientsView> {
   Future<void> _kickQuick(ClientInfo c) async {
     final ok = await showConfirmDialog(
       context,
-      title: '断开无线',
-      message: '将 ${c.name} 暂时移出无线网络？',
-      confirmLabel: '断开',
+      title: tr("断开无线"),
+      message: tr("将 {0} 暂时移出无线网络？", [c.name]),
+      confirmLabel: tr("断开"),
       destructive: true,
     );
     if (!ok || !mounted) return;
@@ -366,7 +368,40 @@ class _ClientsViewState extends State<ClientsView> {
         final snap = store.snapshot;
         final cs = context.colorScheme;
         final topPad = MediaQuery.paddingOf(context).top;
-        final periodLabel = snap?.accounting.period ?? '7天';
+        if (store.maofanMissing) {
+          return ListView(
+            controller: widget.controller,
+            padding: EdgeInsets.fromLTRB(
+              16,
+              topPad + 8,
+              16,
+              widget.bottomPadding,
+            ),
+            children: [
+              DashboardCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 10,
+                  children: [
+                    CardSectionTitle(
+                      title: tr("终端管理不可用"),
+                      glyph: AppIcons.devices,
+                    ),
+                    Text(
+                      tr("终端列表、单设备流量、设备编辑和静态 IP 绑定需要路由器提供 MaoFan 接口。"),
+                      style: ui.AppTextStyle.subheadline
+                          .of(context)
+                          .copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              _ManualWake(store: store),
+            ],
+          );
+        }
+        final periodLabel = snap?.accounting.period ?? tr("7天");
         final statusFilter = store.clientStatusFilter;
         final accessFilter = store.clientAccessFilter;
         final categoryFilter = store.clientCategoryFilter;
@@ -505,8 +540,8 @@ class _ClientsViewState extends State<ClientsView> {
                                   ? 'online'
                                   : statusFilter,
                               segments: [
-                                ('online', '在线 $onlineCount'),
-                                ('offline', '离线 $offlineCount'),
+                                ('online', tr("在线 {0}", [onlineCount])),
+                                ('offline', tr("离线 {0}", [offlineCount])),
                               ],
                               onChanged: (v) {
                                 dismissKeyboardFocus();
@@ -519,7 +554,7 @@ class _ClientsViewState extends State<ClientsView> {
                             child: ui.SegmentedControl<bool>(
                               value: _todayPeriod,
                               segments: [
-                                (true, '今日'),
+                                (true, tr("今日")),
                                 (false, periodLabel.replaceAll(' ', '')),
                               ],
                               onChanged: (v) {
@@ -538,7 +573,7 @@ class _ClientsViewState extends State<ClientsView> {
                             scrollDirection: Axis.horizontal,
                             children: [
                               _DeviceCategoryPill(
-                                label: '分组',
+                                label: tr("分组"),
                                 glyph: AppIcons.grid,
                                 accent: cs.primary,
                                 selected: groupByCategory,
@@ -551,7 +586,7 @@ class _ClientsViewState extends State<ClientsView> {
                               ),
                               const SizedBox(width: 6),
                               _DeviceCategoryPill(
-                                label: '全部 ${baseMatched.length}',
+                                label: tr("全部 {0}", [baseMatched.length]),
                                 selected: categoryFilter == 'all',
                                 accent: cs.primary,
                                 onTap: () {
@@ -592,7 +627,7 @@ class _ClientsViewState extends State<ClientsView> {
                           children: [
                             StatusPill(
                               label:
-                                  '按${sortBy.label} ${sortDesc ? '↓' : '↑'}',
+                                  tr("按{0} {1}", [sortBy.label, sortDesc ? '↓' : '↑']),
                               tone: StatusTone.info,
                               compact: true,
                               onPressed: () {
@@ -603,7 +638,7 @@ class _ClientsViewState extends State<ClientsView> {
                             if (categoryFilter != 'all')
                               StatusPill(
                                 label:
-                                    '种类: ${FormatUtils.deviceCategoryLabel(categoryFilter)} ×',
+                                    tr("种类: {0} ×", [FormatUtils.deviceCategoryLabel(categoryFilter)]),
                                 color: AppIcons.colorForDeviceCategory(
                                   categoryFilter,
                                   cs,
@@ -623,7 +658,7 @@ class _ClientsViewState extends State<ClientsView> {
                               ),
                             if (statusFilter == 'all')
                               StatusPill(
-                                label: '含离线设备',
+                                label: tr("含离线设备"),
                                 tone: StatusTone.muted,
                                 compact: true,
                                 onPressed: () =>
@@ -646,14 +681,14 @@ class _ClientsViewState extends State<ClientsView> {
                               ),
                               Expanded(
                                 child: Text(
-                                  '已开启${snap.features.offload.mode == 'sfe' ? 'SFE 快速转发' : '硬件流卸载'}，部分加速流量可能绕过内核统计，导致实时速率或单设备流量偏低/偏高。',
+                                  tr("已开启{0}，部分加速流量可能绕过内核统计，导致实时速率或单设备流量偏低/偏高。", [snap.features.offload.mode == 'sfe' ? tr("SFE 快速转发") : tr("硬件流卸载")]),
                                   style: ui.AppTextStyle.caption2
                                       .of(context)
                                       .copyWith(color: cs.onSurfaceVariant),
                                 ),
                               ),
                               ui.IconButton(
-                                tooltip: '关闭提示',
+                                tooltip: tr("关闭提示"),
                                 onPressed: store.dismissOffloadNotice,
                                 icon: ui.GlyphIcon(
                                   ui.Glyphs.close,
@@ -687,10 +722,10 @@ class _ClientsViewState extends State<ClientsView> {
                           ),
                           Text(
                             q.isNotEmpty
-                                ? '未找到「$q」'
+                                ? tr("未找到「{0}」", [q])
                                 : (statusFilter != 'offline'
-                                      ? '暂无在线终端'
-                                      : '暂无离线记录'),
+                                      ? tr("暂无在线终端")
+                                      : tr("暂无离线记录")),
                             style: ui.AppTextStyle.subheadline
                                 .of(context)
                                 .copyWith(color: cs.onSurfaceVariant),
@@ -753,7 +788,7 @@ class _ClientsViewState extends State<ClientsView> {
                                   ),
                                 ),
                                 StatusPill(
-                                  label: '${slot.count} 台',
+                                  label: tr("{0} 台", [slot.count]),
                                   tone: StatusTone.muted,
                                   compact: true,
                                 ),
@@ -826,35 +861,35 @@ class _ClientsViewState extends State<ClientsView> {
     return ui.ContextMenuRegion(
       menuBuilder: (_) => [
         ui.PopupMenuItem(
-          label: '实时连接',
+          label: tr("实时连接"),
           glyph: AppIcons.connections,
           onPressed: () => _openConnectionsFor(connTarget),
         ),
         if (c.ip != null)
           ui.PopupMenuItem(
-            label: '复制 IP',
+            label: tr("复制 IP"),
             glyph: ui.Glyphs.copy,
             onPressed: () => copyWithToast(context, 'IP', c.ip!),
           ),
         if (c.ipv6 != null)
           ui.PopupMenuItem(
-            label: '复制 IPv6',
+            label: tr("复制 IPv6"),
             glyph: ui.Glyphs.copy,
             onPressed: () => copyWithToast(context, 'IPv6', c.ipv6!),
           ),
         ui.PopupMenuItem(
-          label: '复制 MAC',
+          label: tr("复制 MAC"),
           glyph: ui.Glyphs.copy,
           onPressed: () => copyWithToast(context, 'MAC', c.mac.toUpperCase()),
         ),
         ui.PopupMenuItem(
-          label: '网络唤醒 (WoL)',
+          label: tr("网络唤醒 (WoL)"),
           glyph: AppIcons.bolt,
           onPressed: () => unawaited(_wakeQuick(c)),
         ),
         if (c.canKick)
           ui.PopupMenuItem(
-            label: '断开无线',
+            label: tr("断开无线"),
             glyph: AppIcons.power,
             danger: true,
             onPressed: () => unawaited(_kickQuick(c)),
@@ -998,7 +1033,7 @@ class _ClientRow extends StatelessWidget {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          '静态',
+                          tr("静态"),
                           style: ui.AppTextStyle.caption2
                               .of(context, emphasized: true)
                               .copyWith(color: catColor),
@@ -1038,7 +1073,7 @@ class _ClientRow extends StatelessWidget {
                 Text(
                   item.totalRate > 0
                       ? '↑ ${FormatUtils.formatRate(item.txRate)}'
-                      : (c.conns > 0 ? '${c.conns} 连接' : '在线'),
+                      : (c.conns > 0 ? tr("{0} 连接", [c.conns]) : tr("在线")),
                   style: ui.AppTextStyle.caption2
                       .of(context)
                       .toTabular
@@ -1183,9 +1218,9 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
     final c = widget.item.client;
     final ok = await showConfirmDialog(
       context,
-      title: '断开无线',
-      message: '确认断开 ${c.name} 的无线连接？',
-      confirmLabel: '断开',
+      title: tr("断开无线"),
+      message: tr("确认断开 {0} 的无线连接？", [c.name]),
+      confirmLabel: tr("断开"),
       destructive: true,
     );
     if (!ok || !mounted) return;
@@ -1218,7 +1253,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
       fuseMenuInPill: true,
       pillActions: [
         ui.IconButton(
-          tooltip: _editingMeta ? '收起编辑' : '编辑名称、接入方式与图标',
+          tooltip: _editingMeta ? tr("收起编辑") : tr("编辑名称、接入方式与图标"),
           onPressed: () => setState(() => _editingMeta = !_editingMeta),
           icon: const ui.GlyphIcon(AppIcons.edit, size: 19),
         ),
@@ -1227,36 +1262,36 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
         final connTarget = c.ip ?? c.ipv6 ?? c.mac;
         return [
           ui.PopupMenuItem(
-            label: '查看实时连接',
+            label: tr("查看实时连接"),
             glyph: AppIcons.connections,
             onPressed: () => widget.onInspectConnections(connTarget),
           ),
           if (c.ip != null)
             ui.PopupMenuItem(
-              label: '复制 IP',
+              label: tr("复制 IP"),
               glyph: ui.Glyphs.copy,
               onPressed: () => copyWithToast(context, 'IP', c.ip!),
             ),
           if (c.ipv6 != null)
             ui.PopupMenuItem(
-              label: '复制 IPv6',
+              label: tr("复制 IPv6"),
               glyph: ui.Glyphs.copy,
               onPressed: () => copyWithToast(context, 'IPv6', c.ipv6!),
             ),
           ui.PopupMenuItem(
-            label: '复制 MAC',
+            label: tr("复制 MAC"),
             glyph: ui.Glyphs.copy,
             onPressed: () => copyWithToast(context, 'MAC', c.mac.toUpperCase()),
           ),
           ui.PopupMenuItem(
-            label: '网络唤醒 (WoL)',
+            label: tr("网络唤醒 (WoL)"),
             glyph: AppIcons.bolt,
             section: const ui.PopupMenuSection(),
             onPressed: _wake,
           ),
           if (c.canKick)
             ui.PopupMenuItem(
-              label: '断开无线',
+              label: tr("断开无线"),
               glyph: AppIcons.power,
               danger: true,
               onPressed: _kick,
@@ -1318,7 +1353,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                     ),
                   ),
                   StatusPill(
-                    label: c.online ? '在线' : '离线',
+                    label: c.online ? tr("在线") : tr("离线"),
                     tone: c.online ? StatusTone.success : StatusTone.muted,
                     showDot: true,
                   ),
@@ -1360,12 +1395,12 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 10,
                   children: [
-                    const SheetFieldLabel('设备名称'),
+                    SheetFieldLabel(tr("设备名称")),
                     ui.TextField(
                       controller: _nameCtrl,
-                      decoration: const ui.InputDecoration(hintText: '留空恢复默认主机名'),
+                      decoration: ui.InputDecoration(hintText: tr("留空恢复默认主机名")),
                     ),
-                    const SheetFieldLabel('接入方式'),
+                    SheetFieldLabel(tr("接入方式")),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
@@ -1379,7 +1414,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                           ),
                       ],
                     ),
-                    const SheetFieldLabel('设备图标'),
+                    SheetFieldLabel(tr("设备图标")),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
@@ -1394,7 +1429,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                     ),
                     ui.FilledButton(
                       onPressed: _saving ? null : _saveMeta,
-                      child: Text(_saving ? '保存中…' : '保存'),
+                      child: Text(_saving ? tr("保存中…") : tr("保存")),
                     ),
                   ],
                 ),
@@ -1415,7 +1450,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                   children: [
                     Expanded(
                       child: Text(
-                        '今日 ${FormatUtils.formatBytes(widget.item.todayTotals.total)} · 7天 ${FormatUtils.formatBytes(widget.item.periodTotals.total)}',
+                        tr("今日 {0} · 7天 {1}", [FormatUtils.formatBytes(widget.item.todayTotals.total), FormatUtils.formatBytes(widget.item.periodTotals.total)]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: ui.AppTextStyle.caption1
@@ -1428,7 +1463,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                       width: 112,
                       child: ui.SegmentedControl<bool>(
                         value: _chart7d,
-                        segments: const [(false, '实时'), (true, '7天')],
+                        segments: [(false, tr("实时")), (true, tr("7天"))],
                         onChanged: (v) => setState(() => _chart7d = v),
                       ),
                     ),
@@ -1466,7 +1501,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                   spacing: 3,
                   children: [
                     Text(
-                      '信号',
+                      tr("信号"),
                       style: ui.AppTextStyle.caption2
                           .of(context)
                           .copyWith(color: cs.onSurfaceVariant),
@@ -1491,7 +1526,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                   spacing: 3,
                   children: [
                     Text(
-                      '规格 / 速率',
+                      tr("规格 / 速率"),
                       style: ui.AppTextStyle.caption2
                           .of(context)
                           .copyWith(color: cs.onSurfaceVariant),
@@ -1536,7 +1571,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '静态 IP',
+                            tr("静态 IP"),
                             style: ui.AppTextStyle.subheadline.of(
                               context,
                               emphasized: true,
@@ -1544,10 +1579,10 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                           ),
                           Text(
                             _loadingStatic
-                                ? '读取中…'
+                                ? tr("读取中…")
                                 : (_staticIp?.binding.bound == true
                                       ? _staticIp!.binding.ip
-                                      : '动态 DHCP'),
+                                      : tr("动态 DHCP")),
                             style: ui.AppTextStyle.caption1
                                 .of(context)
                                 .toTabular
@@ -1557,7 +1592,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                       ),
                     ),
                     ui.TonalButton(
-                      label: _editingStatic ? '收起' : '配置',
+                      label: _editingStatic ? tr("收起") : tr("配置"),
                       size: ui.TonalButtonSize.compact,
                       onPressed: _loadingStatic
                           ? null
@@ -1576,14 +1611,14 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                       children: [
                         ui.TextField(
                           controller: _staticIpCtrl,
-                          decoration: const ui.InputDecoration(
-                            hintText: '静态 IP',
+                          decoration: ui.InputDecoration(
+                            hintText: tr("静态 IP"),
                           ),
                         ),
                         ui.TextField(
                           controller: _staticNameCtrl,
-                          decoration: const ui.InputDecoration(
-                            hintText: '主机名',
+                          decoration: ui.InputDecoration(
+                            hintText: tr("主机名"),
                           ),
                         ),
                         if (_staticIp?.dgEnabled == true) ...[
@@ -1592,7 +1627,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                             runSpacing: 6,
                             children: [
                               ui.Chip(
-                                label: '默认网关',
+                                label: tr("默认网关"),
                                 selected: _gwMode == 'inherit',
                                 onPressed: () =>
                                     setState(() => _gwMode = 'inherit'),
@@ -1608,8 +1643,8 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                           ),
                           ui.TextField(
                             controller: _staticDnsCtrl,
-                            decoration: const ui.InputDecoration(
-                              hintText: '自定义 DNS（可选）',
+                            decoration: ui.InputDecoration(
+                              hintText: tr("自定义 DNS（可选）"),
                             ),
                           ),
                         ],
@@ -1622,7 +1657,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                                   onPressed: _saving
                                       ? null
                                       : () => _saveStatic('delete'),
-                                  child: const Text('解除'),
+                                  child: Text(tr("解除")),
                                 ),
                               ),
                             Expanded(
@@ -1630,7 +1665,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                                 onPressed: _saving
                                     ? null
                                     : () => _saveStatic('save'),
-                                child: Text(_saving ? '应用中…' : '保存'),
+                                child: Text(_saving ? tr("应用中…") : tr("保存")),
                               ),
                             ),
                           ],
@@ -1648,21 +1683,21 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
             runSpacing: 8,
             children: [
               ui.TonalButton(
-                label: '实时连接',
+                label: tr("实时连接"),
                 glyph: AppIcons.connections,
                 size: ui.TonalButtonSize.section,
                 onPressed: () =>
                     widget.onInspectConnections(c.ip ?? c.ipv6 ?? c.mac),
               ),
               ui.TonalButton(
-                label: '唤醒 (WoL)',
+                label: tr("唤醒 (WoL)"),
                 glyph: AppIcons.bolt,
                 size: ui.TonalButtonSize.section,
                 onPressed: _wake,
               ),
               if (c.canKick)
                 ui.TonalButton(
-                  label: '断开无线',
+                  label: tr("断开无线"),
                   glyph: AppIcons.power,
                   size: ui.TonalButtonSize.section,
                   onPressed: _kick,
@@ -1672,4 +1707,57 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
       ],
     );
   }
+}
+
+class _ManualWake extends StatefulWidget {
+  const _ManualWake({required this.store});
+  final RouterStore store;
+
+  @override
+  State<_ManualWake> createState() => _ManualWakeState();
+}
+
+class _ManualWakeState extends State<_ManualWake> {
+  final mac = TextEditingController();
+  final iface = TextEditingController(text: 'br-lan');
+  bool sending = false;
+
+  @override
+  void dispose() {
+    mac.dispose();
+    iface.dispose();
+    super.dispose();
+  }
+
+  Future<void> send() async {
+    if (sending) return;
+    setState(() => sending = true);
+    try {
+      await widget.store.client.wakeOnLan(
+        mac.text.trim().replaceAll('-', ':'),
+        iface: iface.text.trim().isEmpty ? 'br-lan' : iface.text.trim(),
+      );
+      if (mounted) showToast(context, tr('已发送唤醒包'), level: ui.BannerLevel.success);
+    } catch (error) {
+      if (mounted) showToast(context, error.toString(), level: ui.BannerLevel.error);
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => DashboardCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        CardSectionTitle(title: tr('网络唤醒 (WoL)')),
+        SheetFieldLabel(tr('MAC 地址')),
+        ui.TextField(controller: mac, decoration: const ui.InputDecoration(hintText: '00:11:22:33:44:55')),
+        SheetFieldLabel(tr('网络接口')),
+        ui.TextField(controller: iface),
+        ui.TonalButton(label: tr('唤醒 (WoL)'), onPressed: sending ? null : send),
+      ],
+    ),
+  );
 }

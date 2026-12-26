@@ -9,6 +9,7 @@ import '../data/router_store.dart';
 import 'app_icons.dart';
 import 'dashboard_chrome.dart';
 import 'qr_code.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Opens a FlClash-styled bottom sheet showing a scannable Wi-Fi quick-connect
 /// QR code with an SSID selector across all radios/interfaces on this router.
@@ -136,10 +137,10 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
 
   static String _encryptionLabel(String raw) {
     final lower = raw.trim().toLowerCase();
-    if (lower.isEmpty || lower == 'none' || lower == 'open') return '开放（无密码）';
-    if (lower.contains('sae-mixed')) return 'WPA2/WPA3 混合';
+    if (lower.isEmpty || lower == 'none' || lower == 'open') return tr("开放（无密码）");
+    if (lower.contains('sae-mixed')) return tr("WPA2/WPA3 混合");
     if (lower.contains('sae')) return 'WPA3-SAE';
-    if (lower.contains('psk-mixed')) return 'WPA/WPA2 混合';
+    if (lower.contains('psk-mixed')) return tr("WPA/WPA2 混合");
     if (lower.contains('psk2')) return 'WPA2-PSK';
     if (lower.contains('psk')) return 'WPA-PSK';
     if (lower.contains('wep')) return 'WEP';
@@ -172,7 +173,7 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
         }
 
         return FlClashSheetScaffold(
-          title: 'Wi-Fi 快速连接',
+          title: tr("Wi-Fi 快速连接"),
           pillActions: [
             BarRefreshIconButton(
               busy: store.busyNotifier,
@@ -202,14 +203,14 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                       color: cs.onSurfaceVariant,
                     ),
                     Text(
-                      '未检测到可用的 Wi-Fi SSID',
+                      tr("未检测到可用的 Wi-Fi SSID"),
                       style: ui.AppTextStyle.subheadline.of(
                         context,
                         emphasized: true,
                       ),
                     ),
                     Text(
-                      '请确认路由器无线接口已启用，或点击右上角刷新重试',
+                      tr("请确认路由器无线接口已启用，或点击右上角刷新重试"),
                       textAlign: TextAlign.center,
                       style: ui.AppTextStyle.caption1
                           .of(context)
@@ -275,7 +276,7 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                               ),
                               if (item.disabled)
                                 Text(
-                                  '已关',
+                                  tr("已关"),
                                   style: ui.AppTextStyle.caption2
                                       .of(context)
                                       .copyWith(
@@ -323,8 +324,8 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                             compact: true,
                           ),
                         if (active.disabled)
-                          const StatusPill(
-                            label: '已停用',
+                          StatusPill(
+                            label: tr("已停用"),
                             tone: StatusTone.muted,
                             compact: true,
                           ),
@@ -363,8 +364,8 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                     const SizedBox(height: 14),
                     Text(
                       active.hasCredentials
-                          ? '使用手机相机或系统 Wi-Fi 扫一扫快速连接'
-                          : '正在读取无线密码，若无密码信息请点击右上角刷新',
+                          ? tr("使用手机相机或系统 Wi-Fi 扫一扫快速连接")
+                          : tr("正在读取无线密码，若无密码信息请点击右上角刷新"),
                       textAlign: TextAlign.center,
                       style: ui.AppTextStyle.caption1
                           .of(context)
@@ -379,25 +380,25 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
               SheetSectionCard(
                 children: [
                   KeyValueRow(
-                    label: 'Wi-Fi 名称',
+                    label: tr("Wi-Fi 名称"),
                     value: active.ssid,
                     trailing: ui.GlyphIcon(
                       ui.Glyphs.copy,
                       size: 15,
                       color: cs.onSurfaceVariant,
                     ),
-                    onTap: () => copyWithToast(context, 'Wi-Fi 名称', active.ssid),
+                    onTap: () => copyWithToast(context, tr("Wi-Fi 名称"), active.ssid),
                   ),
                   const ui.Divider(height: 1),
                   KeyValueRow(
-                    label: '加密方式',
+                    label: tr("加密方式"),
                     value: _encryptionLabel(active.encryption),
                   ),
                   const ui.Divider(height: 1),
                   if (active.password.isEmpty)
                     KeyValueRow(
-                      label: '连接密码',
-                      value: active.hasCredentials ? '无密码（开放网络）' : '未读取到密码',
+                      label: tr("连接密码"),
+                      value: active.hasCredentials ? tr("无密码（开放网络）") : tr("未读取到密码"),
                     )
                   else
                     Padding(
@@ -405,7 +406,7 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                       child: Row(
                         children: [
                           Text(
-                            '连接密码',
+                            tr("连接密码"),
                             style: ui.AppTextStyle.footnote
                                 .of(context)
                                 .copyWith(color: cs.onSurfaceVariant),
@@ -415,7 +416,7 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                             child: ui.PressRegion(
                               onTap: () => copyWithToast(
                                 context,
-                                'Wi-Fi 密码',
+                                tr("Wi-Fi 密码"),
                                 active.password,
                               ),
                               child: Text(
@@ -432,7 +433,7 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                             ),
                           ),
                           ui.IconButton(
-                            tooltip: _showPassword ? '隐藏密码' : '显示密码',
+                            tooltip: _showPassword ? tr("隐藏密码") : tr("显示密码"),
                             onPressed: () =>
                                 setState(() => _showPassword = !_showPassword),
                             icon: ui.GlyphIcon(
@@ -442,10 +443,10 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                             ),
                           ),
                           ui.IconButton(
-                            tooltip: '复制密码',
+                            tooltip: tr("复制密码"),
                             onPressed: () => copyWithToast(
                               context,
-                              'Wi-Fi 密码',
+                              tr("Wi-Fi 密码"),
                               active.password,
                             ),
                             icon: ui.GlyphIcon(

@@ -76,6 +76,7 @@ void main() {
     final store = RouterStore(prefs: PrefsStore.inMemory());
     addTearDown(store.dispose);
     await store.init();
+    store.languageKey = 'zh_CN';
     await store.enterDemoMode();
 
     Future<void> settleRoute() async {

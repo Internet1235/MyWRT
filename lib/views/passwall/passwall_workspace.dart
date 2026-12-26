@@ -12,6 +12,7 @@ import '../../ui/dashboard_chrome.dart';
 import '../../ui/proxy_components.dart';
 import '../openclash/flclash_components.dart';
 import '../openclash/openclash_sheets.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Streamlined FlClash + PrismUI PassWall / PassWall 2 Control Workspace.
 ///
@@ -56,7 +57,7 @@ class _PassWallPageState extends State<PassWallPage> {
 
   // Node tab state
   bool _editingUdp = false;
-  String _selectedGroup = '全部';
+  String _selectedGroup = tr("全部");
   final Map<String, int> _nodeLatencies = {};
   final Set<String> _testingNodes = {};
 
@@ -183,9 +184,9 @@ class _PassWallPageState extends State<PassWallPage> {
     if (running) {
       final ok = await showConfirmDialog(
         context,
-        title: '停止 ${_config.displayName}',
-        message: '确定要停止路由器上的 ${_config.displayName} 代理服务吗？',
-        confirmLabel: '停止',
+        title: tr("停止 {0}", [_config.displayName]),
+        message: tr("确定要停止路由器上的 {0} 代理服务吗？", [_config.displayName]),
+        confirmLabel: tr("停止"),
         destructive: true,
       );
       if (!ok || !mounted) return;
@@ -202,7 +203,7 @@ class _PassWallPageState extends State<PassWallPage> {
       if (mounted) {
         showToast(
           context,
-          '${_config.displayName} 已${running ? '停止' : '启动'}',
+          tr("{0} 已{1}", [_config.displayName, running ? tr("停止") : tr("启动")]),
           level: ui.BannerLevel.success,
         );
       }
@@ -210,7 +211,7 @@ class _PassWallPageState extends State<PassWallPage> {
       if (mounted) {
         showToast(
           context,
-          '${_config.displayName} 操作失败：$e',
+          tr("{0} 操作失败：{1}", [_config.displayName, e]),
           level: ui.BannerLevel.error,
         );
       }
@@ -232,13 +233,13 @@ class _PassWallPageState extends State<PassWallPage> {
       if (mounted) {
         showToast(
           context,
-          '${_config.displayName} 已重启',
+          tr("{0} 已重启", [_config.displayName]),
           level: ui.BannerLevel.success,
         );
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '重启失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("重启失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _serviceBusy = false);
@@ -259,13 +260,13 @@ class _PassWallPageState extends State<PassWallPage> {
       if (mounted) {
         showToast(
           context,
-          '已切换为${passWallProxyModeLabel(mode)}',
+          tr("已切换为{0}", [passWallProxyModeLabel(mode)]),
           level: ui.BannerLevel.success,
         );
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '切换模式失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("切换模式失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) _busyNotifier.value = false;
@@ -290,13 +291,13 @@ class _PassWallPageState extends State<PassWallPage> {
             : _config.activeTcpNodeLabel;
         showToast(
           context,
-          '已切换 ${isUdp ? 'UDP' : 'TCP'} 节点：$label',
+          tr("已切换 {0} 节点：{1}", [isUdp ? 'UDP' : 'TCP', label]),
           level: ui.BannerLevel.success,
         );
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '切换节点失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("切换节点失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) _busyNotifier.value = false;
@@ -320,7 +321,7 @@ class _PassWallPageState extends State<PassWallPage> {
   Future<void> _probeVisibleNodes() async {
     final targets = _filteredNodes().take(24).toList();
     if (targets.isEmpty) return;
-    showToast(context, '正在测试 ${targets.length} 个节点延迟…');
+    showToast(context, tr("正在测试 {0} 个节点延迟…", [targets.length]));
     for (var i = 0; i < targets.length; i += 4) {
       if (!mounted) return;
       final batch = targets.skip(i).take(4);
@@ -346,7 +347,7 @@ class _PassWallPageState extends State<PassWallPage> {
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '更新订阅失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("更新订阅失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) {
@@ -418,7 +419,7 @@ class _PassWallPageState extends State<PassWallPage> {
     if (_selected != 1) return const [];
     return [
       GlassCircleButton(
-        tooltip: '搜索节点',
+        tooltip: tr("搜索节点"),
         onPressed: () {
           final next = !_nodeSearchVisible.value;
           _nodeSearchVisible.value = next;
@@ -440,7 +441,7 @@ class _PassWallPageState extends State<PassWallPage> {
           onPressed: () => unawaited(_refresh()),
         ),
         ui.IconButton(
-          tooltip: '基础设置',
+          tooltip: tr("基础设置"),
           onPressed: _openSettingsSheet,
           icon: const ui.GlyphIcon(AppIcons.settings, size: 20),
         ),
@@ -448,7 +449,7 @@ class _PassWallPageState extends State<PassWallPage> {
     }
     return [
       ui.IconButton(
-        tooltip: '测速节点',
+        tooltip: tr("测速节点"),
         onPressed: _config.nodes.isEmpty ? null : _probeVisibleNodes,
         icon: const ui.GlyphIcon(AppIcons.bolt, size: 20),
       ),
@@ -458,29 +459,29 @@ class _PassWallPageState extends State<PassWallPage> {
   List<ui.PopupMenuItem> _buildMenuItems(BuildContext barCtx) {
     return [
       ui.PopupMenuItem(
-        label: '订阅管理 (${_config.subscriptions.length})',
+        label: tr("订阅管理 ({0})", [_config.subscriptions.length]),
         glyph: AppIcons.link,
         onPressed: _openSubscriptionsSheet,
       ),
       ui.PopupMenuItem(
-        label: _updatingSubs ? '正在更新订阅…' : '更新全部订阅',
+        label: _updatingSubs ? tr("正在更新订阅…") : tr("更新全部订阅"),
         glyph: AppIcons.download,
         onPressed: _updatingSubs ? null : _updateAllSubscriptions,
       ),
       ui.PopupMenuItem(
-        label: '基础设置',
+        label: tr("基础设置"),
         glyph: AppIcons.settings,
         section: const ui.PopupMenuSection(),
         onPressed: _openSettingsSheet,
       ),
       ui.PopupMenuItem(
-        label: '运行日志',
+        label: tr("运行日志"),
         glyph: AppIcons.logs,
         onPressed: _openLogsSheet,
       ),
       if (_config.running)
         ui.PopupMenuItem(
-          label: '重启 ${_config.displayName}',
+          label: tr("重启 {0}", [_config.displayName]),
           glyph: AppIcons.reset,
           section: const ui.PopupMenuSection(),
           danger: true,
@@ -492,7 +493,7 @@ class _PassWallPageState extends State<PassWallPage> {
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
-    final title = _selected == 0 ? _config.displayName : '节点';
+    final title = _selected == 0 ? _config.displayName : tr("节点");
 
     return ui.PrismScaffold(
       backgroundColor: ui.SurfaceLevel.page.colorOf(cs),
@@ -502,7 +503,7 @@ class _PassWallPageState extends State<PassWallPage> {
         title: Text(title),
         searchOpen: _selected == 1 ? _nodeSearchVisible : _idleSearchVisible,
         searchController: _selected == 1 ? _nodeSearchCtrl : _idleSearchCtrl,
-        searchHint: '搜索节点名称、协议或地址…',
+        searchHint: tr("搜索节点名称、协议或地址…"),
         onCloseSearch: _closeSearch,
         listenable: _barListenable,
         loading: _busyNotifier,
@@ -549,14 +550,14 @@ class _PassWallPageState extends State<PassWallPage> {
                 valueListenable: _dockCollapse,
                 builder: (_, compact, _) => ui.NavigationDock(
                   compact: compact,
-                  destinations: const [
+                  destinations: [
                     ui.NavigationDockDestination(
                       glyph: AppIcons.dashboard,
-                      label: '概览',
+                      label: tr("概览"),
                     ),
                     ui.NavigationDockDestination(
                       glyph: AppIcons.globe,
-                      label: '节点',
+                      label: tr("节点"),
                     ),
                   ],
                   selectedIndex: _selected,
@@ -611,7 +612,7 @@ class _PassWallPageState extends State<PassWallPage> {
                 ),
                 ui.TextButton(
                   onPressed: () => unawaited(_refresh()),
-                  child: const Text('重试'),
+                  child: Text(tr("重试")),
                 ),
               ],
             ),
@@ -640,7 +641,7 @@ class _PassWallPageState extends State<PassWallPage> {
                           children: [
                             const PassWallBrandIcon(size: 26, radius: 7),
                             StatusPill(
-                              label: running ? '运行中' : '已停止',
+                              label: running ? tr("运行中") : tr("已停止"),
                               tone: running
                                   ? StatusTone.success
                                   : StatusTone.muted,
@@ -679,7 +680,7 @@ class _PassWallPageState extends State<PassWallPage> {
                   FlClashStartToggleButton(
                     running: running,
                     busy: _serviceBusy,
-                    tooltip: running ? '停止服务' : '启动服务',
+                    tooltip: running ? tr("停止服务") : tr("启动服务"),
                     onPressed: _serviceBusy ? null : _toggleService,
                   ),
                 ],
@@ -689,7 +690,7 @@ class _PassWallPageState extends State<PassWallPage> {
                 children: [
                   Expanded(
                     child: ui.TonalButton(
-                      label: _serviceBusy ? '处理中' : '重启服务',
+                      label: _serviceBusy ? tr("处理中") : tr("重启服务"),
                       glyph: AppIcons.refresh,
                       size: ui.TonalButtonSize.section,
                       onPressed: _serviceBusy ? null : _restartService,
@@ -697,7 +698,7 @@ class _PassWallPageState extends State<PassWallPage> {
                   ),
                   Expanded(
                     child: ui.TonalButton(
-                      label: '切换节点',
+                      label: tr("切换节点"),
                       glyph: AppIcons.globe,
                       size: ui.TonalButtonSize.section,
                       onPressed: () => _selectTab(1),
@@ -730,7 +731,7 @@ class _PassWallPageState extends State<PassWallPage> {
                         color: cs.primary,
                       ),
                       Text(
-                        'TCP 代理模式',
+                        tr("TCP 代理模式"),
                         style: ui.AppTextStyle.footnote.of(
                           context,
                           emphasized: true,
@@ -749,11 +750,11 @@ class _PassWallPageState extends State<PassWallPage> {
               ui.SegmentedControl<String>(
                 value: currentMode,
                 onChanged: _setProxyMode,
-                segments: const [
-                  ('chnroute', '绕过大陆'),
+                segments: [
+                  ('chnroute', tr("绕过大陆")),
                   ('gfwlist', 'GFW'),
-                  ('global', '全局'),
-                  ('disable', '关闭'),
+                  ('global', tr("全局")),
+                  ('disable', tr("关闭")),
                 ],
               ),
             ],
@@ -767,12 +768,12 @@ class _PassWallPageState extends State<PassWallPage> {
             value: _loading && _config.nodes.isEmpty
                 ? '—'
                 : '${_config.nodes.length}',
-            label: '可用节点',
+            label: tr("可用节点"),
             onPressed: () => _selectTab(1),
           ),
           right: SheetStatTile(
             value: '${_config.subscriptions.length}',
-            label: '订阅列表',
+            label: tr("订阅列表"),
             onPressed: _openSubscriptionsSheet,
           ),
         ),
@@ -786,10 +787,10 @@ class _PassWallPageState extends State<PassWallPage> {
             children: [
               ProxyControlRow(
                 glyph: AppIcons.link,
-                title: '订阅管理与更新',
+                title: tr("订阅管理与更新"),
                 subtitle: _config.subscriptions.isEmpty
-                    ? '添加机场订阅或手动更新节点'
-                    : '已配置 ${_config.subscriptions.length} 个订阅',
+                    ? tr("添加机场订阅或手动更新节点")
+                    : tr("已配置 {0} 个订阅", [_config.subscriptions.length]),
                 trailing: _updatingSubs
                     ? const ui.ActivityIndicator(size: 16)
                     : null,
@@ -798,16 +799,16 @@ class _PassWallPageState extends State<PassWallPage> {
               const ProxyInsetDivider(),
               ProxyControlRow(
                 glyph: AppIcons.settings,
-                title: '基础设置',
+                title: tr("基础设置"),
                 subtitle:
-                    '${_config.localhostProxy ? '本机代理开' : '本机代理关'} · DNS ${_config.dnsShunt}',
+                    '${_config.localhostProxy ? tr("本机代理开") : tr("本机代理关")} · DNS ${_config.dnsShunt}',
                 onTap: _openSettingsSheet,
               ),
               const ProxyInsetDivider(),
               ProxyControlRow(
                 glyph: AppIcons.logs,
-                title: '运行日志',
-                subtitle: '查看 /tmp/log/${_config.backend}.log',
+                title: tr("运行日志"),
+                subtitle: tr("查看 /tmp/log/{0}.log", [_config.backend]),
                 onTap: _openLogsSheet,
               ),
             ],
@@ -822,9 +823,9 @@ class _PassWallPageState extends State<PassWallPage> {
   Widget _buildNodesTab(BuildContext context) {
     final cs = context.colorScheme;
     final topPad = MediaQuery.paddingOf(context).top;
-    final groups = <String>['全部', ..._config.nodeGroups];
+    final groups = <String>[tr("全部"), ..._config.nodeGroups];
     if (!groups.contains(_selectedGroup)) {
-      _selectedGroup = '全部';
+      _selectedGroup = tr("全部");
     }
     final visibleNodes = _filteredNodes();
     final activeId = _editingUdp ? _config.udpNode : _config.tcpNode;
@@ -839,9 +840,9 @@ class _PassWallPageState extends State<PassWallPage> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: ui.SegmentedControl<bool>(
               value: _editingUdp,
-              segments: const [
-                (false, 'TCP 主节点'),
-                (true, 'UDP 节点'),
+              segments: [
+                (false, tr("TCP 主节点")),
+                (true, tr("UDP 节点")),
               ],
               onChanged: (v) => setState(() => _editingUdp = v),
             ),
@@ -854,14 +855,14 @@ class _PassWallPageState extends State<PassWallPage> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: BentoTwoColumn(
                 left: ProxyQuickNodeCard(
-                  title: '与 TCP 相同',
+                  title: tr("与 TCP 相同"),
                   subtitle: _config.activeTcpNodeLabel,
                   selected: _config.udpNode == 'same',
                   onTap: () => unawaited(_selectNode('same', isUdp: true)),
                 ),
                 right: ProxyQuickNodeCard(
-                  title: '不代理 UDP',
-                  subtitle: '关闭 UDP 转发',
+                  title: tr("不代理 UDP"),
+                  subtitle: tr("关闭 UDP 转发"),
                   selected: _config.udpNode == 'nil' || _config.udpNode.isEmpty,
                   onTap: () => unawaited(_selectNode('nil', isUdp: true)),
                 ),
@@ -916,15 +917,15 @@ class _PassWallPageState extends State<PassWallPage> {
                       children: [
                         Text(
                           _config.nodes.isEmpty
-                              ? '暂未读取到 PassWall 节点'
-                              : '没有匹配的节点',
+                              ? tr("暂未读取到 PassWall 节点")
+                              : tr("没有匹配的节点"),
                           style: ui.AppTextStyle.footnote
                               .of(context)
                               .copyWith(color: cs.onSurfaceVariant),
                         ),
                         if (_config.nodes.isEmpty)
                           ui.TonalButton(
-                            label: '管理订阅并更新',
+                            label: tr("管理订阅并更新"),
                             onPressed: _openSubscriptionsSheet,
                           ),
                       ],
@@ -1012,7 +1013,7 @@ class _PassWallSubscriptionsSheetState
     final remark = _remarkCtrl.text.trim();
     final url = _urlCtrl.text.trim();
     if (remark.isEmpty || url.isEmpty) {
-      showToast(context, '请填写订阅备注与链接', level: ui.BannerLevel.warning);
+      showToast(context, tr("请填写订阅备注与链接"), level: ui.BannerLevel.warning);
       return;
     }
     setState(() => _busy = true);
@@ -1026,11 +1027,11 @@ class _PassWallSubscriptionsSheetState
       if (mounted) setState(() => _showAdd = false);
       await _reloadList();
       if (mounted) {
-        showToast(context, '已添加订阅 $remark', level: ui.BannerLevel.success);
+        showToast(context, tr("已添加订阅 {0}", [remark]), level: ui.BannerLevel.success);
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '添加订阅失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("添加订阅失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1040,9 +1041,9 @@ class _PassWallSubscriptionsSheetState
   Future<void> _deleteSub(PassWallSubscription sub) async {
     final ok = await showConfirmDialog(
       context,
-      title: '删除订阅',
-      message: '确定移除订阅「${sub.remark}」？',
-      confirmLabel: '删除',
+      title: tr("删除订阅"),
+      message: tr("确定移除订阅「{0}」？", [sub.remark]),
+      confirmLabel: tr("删除"),
       destructive: true,
     );
     if (!ok || !mounted) return;
@@ -1054,11 +1055,11 @@ class _PassWallSubscriptionsSheetState
       );
       await _reloadList();
       if (mounted) {
-        showToast(context, '已删除订阅 ${sub.remark}', level: ui.BannerLevel.success);
+        showToast(context, tr("已删除订阅 {0}", [sub.remark]), level: ui.BannerLevel.success);
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '删除失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("删除失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1081,7 +1082,7 @@ class _PassWallSubscriptionsSheetState
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '更新订阅失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("更新订阅失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1092,7 +1093,7 @@ class _PassWallSubscriptionsSheetState
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     return FlClashSheetScaffold(
-      title: '节点订阅管理',
+      title: tr("节点订阅管理"),
       children: [
         Row(
           spacing: 8,
@@ -1102,11 +1103,11 @@ class _PassWallSubscriptionsSheetState
                 onPressed: _busy ? null : _updateAll,
                 child: _busy
                     ? const ui.ActivityIndicator(size: 16)
-                    : const Text('更新全部订阅'),
+                    : Text(tr("更新全部订阅")),
               ),
             ),
             ui.TonalButton(
-              label: _showAdd ? '收起' : '添加订阅',
+              label: _showAdd ? tr("收起") : tr("添加订阅"),
               glyph: AppIcons.plus,
               onPressed: () => setState(() => _showAdd = !_showAdd),
             ),
@@ -1129,16 +1130,16 @@ class _PassWallSubscriptionsSheetState
                 children: [
                   ui.TextField(
                     controller: _remarkCtrl,
-                    decoration: const ui.InputDecoration(hintText: '订阅名称 / 备注'),
+                    decoration: ui.InputDecoration(hintText: tr("订阅名称 / 备注")),
                   ),
                   ui.TextField(
                     controller: _urlCtrl,
                     keyboardType: TextInputType.url,
-                    decoration: const ui.InputDecoration(hintText: '订阅链接 URL'),
+                    decoration: ui.InputDecoration(hintText: tr("订阅链接 URL")),
                   ),
                   ui.FilledButton(
                     onPressed: _busy ? null : _addSub,
-                    child: const Text('保存订阅'),
+                    child: Text(tr("保存订阅")),
                   ),
                 ],
               ),
@@ -1151,7 +1152,7 @@ class _PassWallSubscriptionsSheetState
             padding: const EdgeInsets.all(20),
             child: Center(
               child: Text(
-                '暂无订阅链接，点击上方「添加订阅」新增',
+                tr("暂无订阅链接，点击上方「添加订阅」新增"),
                 style: ui.AppTextStyle.footnote
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
@@ -1160,7 +1161,7 @@ class _PassWallSubscriptionsSheetState
           )
         else
           SheetSectionCard(
-            title: '已保存订阅 (${_subs.length})',
+            title: tr("已保存订阅 ({0})", [_subs.length]),
             children: [
               for (var i = 0; i < _subs.length; i++) ...[
                 if (i > 0) const ui.Divider(height: 1),
@@ -1195,7 +1196,7 @@ class _PassWallSubscriptionsSheetState
                         ),
                       ),
                       ui.IconButton(
-                        tooltip: '删除订阅',
+                        tooltip: tr("删除订阅"),
                         onPressed: _busy ? null : () => _deleteSub(_subs[i]),
                         icon: ui.GlyphIcon(
                           AppIcons.trash,
@@ -1276,12 +1277,12 @@ class _PassWallSettingsSheetState extends State<_PassWallSettingsSheet> {
       );
       widget.onSaved();
       if (mounted) {
-        showToast(context, 'PassWall 基础设置已保存', level: ui.BannerLevel.success);
+        showToast(context, tr("PassWall 基础设置已保存"), level: ui.BannerLevel.success);
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -1291,17 +1292,17 @@ class _PassWallSettingsSheetState extends State<_PassWallSettingsSheet> {
   @override
   Widget build(BuildContext context) {
     return FlClashSheetScaffold(
-      title: '${widget.config.displayName} 基础设置',
+      title: tr("{0} 基础设置", [widget.config.displayName]),
       pillActions: [
         ui.IconButton(
-          tooltip: '保存',
+          tooltip: tr("保存"),
           onPressed: _saving ? null : _save,
           icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
         ),
       ],
       children: [
         SheetSectionCard(
-          title: '代理开关',
+          title: tr("代理开关"),
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -1309,7 +1310,7 @@ class _PassWallSettingsSheetState extends State<_PassWallSettingsSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      '路由器本机代理',
+                      tr("路由器本机代理"),
                       style: ui.AppTextStyle.subheadline.of(
                         context,
                         emphasized: true,
@@ -1330,7 +1331,7 @@ class _PassWallSettingsSheetState extends State<_PassWallSettingsSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      '局域网客户端代理',
+                      tr("局域网客户端代理"),
                       style: ui.AppTextStyle.subheadline.of(
                         context,
                         emphasized: true,
@@ -1347,19 +1348,19 @@ class _PassWallSettingsSheetState extends State<_PassWallSettingsSheet> {
           ],
         ),
         const SizedBox(height: 14),
-        const SheetFieldLabel('UDP 代理模式'),
+        SheetFieldLabel(tr("UDP 代理模式")),
         ui.SegmentedControl<String>(
           value: _udpMode,
           onChanged: (v) => setState(() => _udpMode = v),
-          segments: const [
-            ('chnroute', '绕过大陆'),
+          segments: [
+            ('chnroute', tr("绕过大陆")),
             ('gfwlist', 'GFW'),
-            ('global', '全局'),
-            ('disable', '关闭'),
+            ('global', tr("全局")),
+            ('disable', tr("关闭")),
           ],
         ),
         const SizedBox(height: 14),
-        const SheetFieldLabel('DNS 分流方式'),
+        SheetFieldLabel(tr("DNS 分流方式")),
         ui.SegmentedControl<String>(
           value: _dnsShunt,
           onChanged: (v) => setState(() => _dnsShunt = v),
@@ -1370,7 +1371,7 @@ class _PassWallSettingsSheetState extends State<_PassWallSettingsSheet> {
           ],
         ),
         const SizedBox(height: 14),
-        const SheetFieldLabel('远程 DNS'),
+        SheetFieldLabel(tr("远程 DNS")),
         ui.FilledInputTheme(
           borderRadius: ui.AppRadius.all(14),
           contentPadding: const EdgeInsets.symmetric(
@@ -1389,7 +1390,7 @@ class _PassWallSettingsSheetState extends State<_PassWallSettingsSheet> {
             onPressed: _saving ? null : _save,
             child: _saving
                 ? const ui.ActivityIndicator(size: 16)
-                : const Text('保存并应用'),
+                : Text(tr("保存并应用")),
           ),
         ),
       ],
@@ -1442,11 +1443,11 @@ class _PassWallLogsSheetState extends State<_PassWallLogsSheet> {
       await widget.store.client.clearPassWallRunLog(backend: widget.backend);
       await _load();
       if (mounted) {
-        showToast(context, '日志已清空', level: ui.BannerLevel.success);
+        showToast(context, tr("日志已清空"), level: ui.BannerLevel.success);
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '清空失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("清空失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -1455,18 +1456,18 @@ class _PassWallLogsSheetState extends State<_PassWallLogsSheet> {
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     return FlClashSheetScaffold(
-      title: '${widget.displayName} 运行日志',
+      title: tr("{0} 运行日志", [widget.displayName]),
       pillActions: [
         ui.IconButton(
-          tooltip: '刷新',
+          tooltip: tr("刷新"),
           onPressed: _load,
           icon: const ui.GlyphIcon(AppIcons.refresh, size: 18),
         ),
         ui.IconButton(
-          tooltip: '复制全部',
+          tooltip: tr("复制全部"),
           onPressed: _lines.isEmpty
               ? null
-              : () => copyWithToast(context, 'PassWall 日志', _lines.join('\n')),
+              : () => copyWithToast(context, tr("PassWall 日志"), _lines.join('\n')),
           icon: const ui.GlyphIcon(ui.Glyphs.copy, size: 18),
         ),
       ],
@@ -1481,7 +1482,7 @@ class _PassWallLogsSheetState extends State<_PassWallLogsSheet> {
             padding: const EdgeInsets.all(20),
             child: Center(
               child: Text(
-                '暂无运行日志',
+                tr("暂无运行日志"),
                 style: ui.AppTextStyle.footnote
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
@@ -1492,7 +1493,7 @@ class _PassWallLogsSheetState extends State<_PassWallLogsSheet> {
           Align(
             alignment: Alignment.centerRight,
             child: ui.TonalButton(
-              label: '清空日志',
+              label: tr("清空日志"),
               size: ui.TonalButtonSize.compact,
               onPressed: _clear,
             ),

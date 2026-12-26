@@ -11,6 +11,7 @@ import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
 import 'connections_flow_graph.dart';
 import 'openclash/flclash_components.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Secondary page for live conntrack inspection (entered via Dashboard zoom or
 /// Client detail). Uses lazy SliverPrismList + FloatingFootBar + ContextMenuRegion.
@@ -91,11 +92,11 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
     final store = widget.store;
     return [
       ui.PopupMenuItem(
-        label: '协议筛选',
+        label: tr("协议筛选"),
         glyph: AppIcons.filter,
         subItems: [
-          for (final p in const [
-            ('all', '全部协议'),
+          for (final p in [
+            ('all', tr("全部协议")),
             ('tcp', 'TCP'),
             ('udp', 'UDP'),
           ])
@@ -107,13 +108,13 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
         ],
       ),
       ui.PopupMenuItem(
-        label: '连接状态',
+        label: tr("连接状态"),
         glyph: AppIcons.connections,
         subItems: [
-          for (final s in const [
-            ('all', '全部状态'),
-            ('established', '已建立'),
-            ('closing', '关闭中'),
+          for (final s in [
+            ('all', tr("全部状态")),
+            ('established', tr("已建立")),
+            ('closing', tr("关闭中")),
           ])
             ui.PopupMenuItem(
               label: s.$2,
@@ -123,7 +124,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
         ],
       ),
       ui.PopupMenuItem(
-        label: '重置筛选',
+        label: tr("重置筛选"),
         glyph: AppIcons.reset,
         section: const ui.PopupMenuSection(),
         onPressed: () {
@@ -149,23 +150,23 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
       topBackdrop: const TopThemeGradient(),
       bar: FlClashSearchScaffoldBar(
         showBack: true,
-        title: const Text('实时连接'),
+        title: Text(tr("实时连接")),
         searchOpen: _searchVisible,
         searchController: _searchCtrl,
-        searchHint: '搜索 IP / 端口 / 设备 / 服务…',
+        searchHint: tr("搜索 IP / 端口 / 设备 / 服务…"),
         onCloseSearch: _closeSearch,
         listenable: _barListenable,
         loading: store.busyNotifier,
         standaloneActions: [
           GlassCircleButton(
-            tooltip: '搜索连接',
+            tooltip: tr("搜索连接"),
             onPressed: _toggleSearch,
             icon: const ui.GlyphIcon(ui.Glyphs.search, size: 20),
           ),
         ],
         pillActionsBuilder: (_) => [
           ui.IconButton(
-            tooltip: store.connectionsPaused ? '继续刷新' : '暂停刷新',
+            tooltip: store.connectionsPaused ? tr("继续刷新") : tr("暂停刷新"),
             onPressed: () =>
                 store.setConnectionsPaused(!store.connectionsPaused),
             icon: ui.GlyphIcon(
@@ -220,11 +221,11 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                   color: cs.onSurfaceVariant,
                 ),
                 Text(
-                  '需要安装 MaoFan 插件',
+                  tr("实时连接不可用"),
                   style: ui.AppTextStyle.headline.of(context),
                 ),
                 Text(
-                  '实时连接与流向关系图依赖路由器端 MaoFan uBus 采集接口',
+                  tr("实时连接与流向关系图依赖路由器端 MaoFan uBus 采集接口"),
                   textAlign: TextAlign.center,
                   style: ui.AppTextStyle.caption1
                       .of(context)
@@ -245,7 +246,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
           spacing: 12,
           children: [
             StatusPill(
-              label: store.connectionsPaused ? '已暂停' : '实时 3s',
+              label: store.connectionsPaused ? tr("已暂停") : tr("实时 3s"),
               tone: store.connectionsPaused
                   ? StatusTone.warning
                   : StatusTone.success,
@@ -260,7 +261,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
             ui.TonalButton(
               size: ui.TonalButtonSize.compact,
               glyph: store.connectionsPaused ? AppIcons.play : AppIcons.pause,
-              label: store.connectionsPaused ? '继续' : '暂停',
+              label: store.connectionsPaused ? tr("继续") : tr("暂停"),
               onPressed: () =>
                   store.setConnectionsPaused(!store.connectionsPaused),
             ),
@@ -308,7 +309,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                             ),
                             Expanded(
                               child: _ConnStatTile(
-                                label: '其他',
+                                label: tr("其他"),
                                 value: '${summary.other}',
                                 dotColor: cs.warning,
                               ),
@@ -320,9 +321,9 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                   ),
                   ui.SegmentedControl<String>(
                     value: isGraph ? 'graph' : 'list',
-                    segments: const [
-                      ('list', '连接列表'),
-                      ('graph', '流向关系图'),
+                    segments: [
+                      ('list', tr("连接列表")),
+                      ('graph', tr("流向关系图")),
                     ],
                     onChanged: (v) =>
                         store.updateConnectionFilters(viewMode: v),
@@ -341,8 +342,8 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                             Expanded(
                               child: ui.SegmentedControl<String>(
                                 value: store.connFilterProto,
-                                segments: const [
-                                  ('all', '全部'),
+                                segments: [
+                                  ('all', tr("全部")),
                                   ('tcp', 'TCP'),
                                   ('udp', 'UDP'),
                                 ],
@@ -353,8 +354,8 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                             if (store.connFilterState != 'all')
                               StatusPill(
                                 label: store.connFilterState == 'established'
-                                    ? '已建立'
-                                    : '关闭中',
+                                    ? tr("已建立")
+                                    : tr("关闭中"),
                                 tone: StatusTone.info,
                                 onPressed: () => store.updateConnectionFilters(
                                   state: 'all',
@@ -369,7 +370,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                               spacing: 6,
                               children: [
                                 ui.Chip(
-                                  label: '全部设备',
+                                  label: tr("全部设备"),
                                   selected: store.connFilterIp.isEmpty,
                                   onPressed: () =>
                                       store.updateConnectionFilters(ip: ''),
@@ -457,7 +458,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                         color: cs.onSurfaceVariant,
                       ),
                       Text(
-                        '暂无匹配连接',
+                        tr("暂无匹配连接"),
                         style: ui.AppTextStyle.subheadline
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -561,17 +562,17 @@ class _ConnectionRow extends StatelessWidget {
     return ui.ContextMenuRegion(
       menuBuilder: (_) => [
         ui.PopupMenuItem(
-          label: '复制目标地址',
+          label: tr("复制目标地址"),
           glyph: ui.Glyphs.copy,
-          onPressed: () => copyWithToast(context, '目标地址', dst),
+          onPressed: () => copyWithToast(context, tr("目标地址"), dst),
         ),
         ui.PopupMenuItem(
-          label: '复制源地址',
+          label: tr("复制源地址"),
           glyph: ui.Glyphs.copy,
-          onPressed: () => copyWithToast(context, '源地址', src),
+          onPressed: () => copyWithToast(context, tr("源地址"), src),
         ),
         ui.PopupMenuItem(
-          label: '仅看该设备连接',
+          label: tr("仅看该设备连接"),
           glyph: AppIcons.devices,
           onPressed: () =>
               onFilterDevice(entry.isRouter ? '__router__' : entry.srcIp),
@@ -580,7 +581,7 @@ class _ConnectionRow extends StatelessWidget {
       child: DashboardCard(
         radius: 20,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        onPressed: () => copyWithToast(context, '目标地址', dst),
+        onPressed: () => copyWithToast(context, tr("目标地址"), dst),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 5,

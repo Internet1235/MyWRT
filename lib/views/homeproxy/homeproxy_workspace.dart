@@ -13,6 +13,7 @@ import '../../ui/proxy_components.dart';
 import '../openclash/flclash_components.dart';
 import '../openclash/openclash_sheets.dart';
 import 'homeproxy_groups_sheets.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Streamlined FlClash + PrismUI HomeProxy (`immortalwrt/homeproxy`) Workspace.
 ///
@@ -64,7 +65,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
 
   // Nodes tab state
   bool _editingUdp = false;
-  String _selectedGroup = '全部';
+  String _selectedGroup = tr("全部");
   final Map<String, int> _nodeLatencies = {};
   final Set<String> _testingNodes = {};
 
@@ -184,7 +185,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
         if (mounted && seq == _switchSeq) {
           showToast(
             context,
-            'HomeProxy 重载失败：$e',
+            tr("HomeProxy 重载失败：{0}", [e]),
             level: ui.BannerLevel.error,
           );
         }
@@ -257,16 +258,16 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
     if (running) {
       final ok = await showConfirmDialog(
         context,
-        title: '停止 HomeProxy',
-        message: '确定要停止路由器上的 HomeProxy (sing-box) 代理服务吗？',
-        confirmLabel: '停止',
+        title: tr("停止 HomeProxy"),
+        message: tr("确定要停止路由器上的 HomeProxy (sing-box) 代理服务吗？"),
+        confirmLabel: tr("停止"),
         destructive: true,
       );
       if (!ok || !mounted) return;
     } else if (!_config.canStartClient && !_config.serverEnabled) {
       showToast(
         context,
-        '请先在「节点」页选择一个主节点后再启动',
+        tr("请先在「节点」页选择一个主节点后再启动"),
         level: ui.BannerLevel.warning,
       );
       return;
@@ -281,13 +282,13 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
       if (mounted) {
         showToast(
           context,
-          'HomeProxy 已${running ? '停止' : '启动'}',
+          tr("HomeProxy 已{0}", [running ? tr("停止") : tr("启动")]),
           level: ui.BannerLevel.success,
         );
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, 'HomeProxy 操作失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("HomeProxy 操作失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _serviceBusy = false);
@@ -296,7 +297,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
 
   Future<void> _restartService() async {
     if (!_config.canStartClient && !_config.serverEnabled) {
-      showToast(context, '请先选择主节点', level: ui.BannerLevel.warning);
+      showToast(context, tr("请先选择主节点"), level: ui.BannerLevel.warning);
       return;
     }
     setState(() => _serviceBusy = true);
@@ -305,11 +306,11 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
       await Future<void>.delayed(const Duration(milliseconds: 450));
       await _refresh(silent: true, includeStatic: false);
       if (mounted) {
-        showToast(context, 'HomeProxy 已重启', level: ui.BannerLevel.success);
+        showToast(context, tr("HomeProxy 已重启"), level: ui.BannerLevel.success);
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '重启失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("重启失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _serviceBusy = false);
@@ -333,8 +334,8 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
       showToast(
         context,
         prev.running
-            ? '已切换为${homeProxyRoutingModeLabel(mode)}（正在应用）'
-            : '已切换为${homeProxyRoutingModeLabel(mode)}',
+            ? tr("已切换为{0}（正在应用）", [homeProxyRoutingModeLabel(mode)])
+            : tr("已切换为{0}", [homeProxyRoutingModeLabel(mode)]),
         level: ui.BannerLevel.success,
       );
       if (prev.running) {
@@ -347,7 +348,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
         _syncStoreSummary(prev);
         _busyNotifier.value = false;
         _bump();
-        showToast(context, '切换路由模式失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("切换路由模式失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -382,8 +383,8 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
       showToast(
         context,
         prev.running
-            ? '已切换 ${isUdp ? 'UDP' : 'TCP'} 节点：$label（正在应用）'
-            : '已切换 ${isUdp ? 'UDP' : 'TCP'} 节点：$label',
+            ? tr("已切换 {0} 节点：{1}（正在应用）", [isUdp ? 'UDP' : 'TCP', label])
+            : tr("已切换 {0} 节点：{1}", [isUdp ? 'UDP' : 'TCP', label]),
         level: ui.BannerLevel.success,
       );
       if (prev.running) {
@@ -396,7 +397,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
         _syncStoreSummary(prev);
         _busyNotifier.value = false;
         _bump();
-        showToast(context, '切换节点失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("切换节点失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -431,7 +432,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
   Future<void> _probeVisibleNodes() async {
     final targets = _filteredNodes().take(24).toList();
     if (targets.isEmpty) return;
-    showToast(context, '正在测试 ${targets.length} 个节点延迟…');
+    showToast(context, tr("正在测试 {0} 个节点延迟…", [targets.length]));
     for (var i = 0; i < targets.length; i += 4) {
       if (!mounted) return;
       final batch = targets.skip(i).take(4);
@@ -459,7 +460,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '更新订阅失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("更新订阅失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) {
@@ -490,8 +491,8 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
       showToast(
         context,
         prev.running
-            ? '默认出站已切换：${optimistic.defaultOutboundLabel}（正在应用）'
-            : '默认出站已切换：${optimistic.defaultOutboundLabel}',
+            ? tr("默认出站已切换：{0}（正在应用）", [optimistic.defaultOutboundLabel])
+            : tr("默认出站已切换：{0}", [optimistic.defaultOutboundLabel]),
         level: ui.BannerLevel.success,
       );
       if (prev.running) {
@@ -504,7 +505,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
         _syncStoreSummary(prev);
         _busyNotifier.value = false;
         _bump();
-        showToast(context, '切换默认出站失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("切换默认出站失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -542,7 +543,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
         _syncStoreSummary(prev);
         _busyNotifier.value = false;
         _bump();
-        showToast(context, '更新出站组失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("更新出站组失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -681,7 +682,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
 
   String _urltestSummary({required bool isUdp}) {
     final ids = isUdp ? _config.mainUdpUrltestNodes : _config.mainUrltestNodes;
-    if (ids.isEmpty) return '未选参与节点 · 点击配置';
+    if (ids.isEmpty) return tr("未选参与节点 · 点击配置");
     final interval = (isUdp
             ? _config.mainUdpUrltestInterval
             : _config.mainUrltestInterval)
@@ -692,7 +693,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
         .trim();
     final sec = interval.isEmpty ? '180' : interval;
     final ms = tol.isEmpty ? '50' : tol;
-    return '已选 ${ids.length} 个节点 · ${sec}s / ${ms}ms';
+    return tr("已选 {0} 个节点 · {1}s / {2}ms", [ids.length, sec, ms]);
   }
 
   void _openSubscriptionsSheet() {
@@ -767,7 +768,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
     if (_selected != 1) return const [];
     return [
       GlassCircleButton(
-        tooltip: '搜索节点',
+        tooltip: tr("搜索节点"),
         onPressed: () {
           final next = !_nodeSearchVisible.value;
           _nodeSearchVisible.value = next;
@@ -789,7 +790,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
           onPressed: () => unawaited(_refresh()),
         ),
         ui.IconButton(
-          tooltip: '基础设置',
+          tooltip: tr("基础设置"),
           onPressed: _openSettingsSheet,
           icon: const ui.GlyphIcon(AppIcons.settings, size: 20),
         ),
@@ -797,7 +798,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
     }
     return [
       ui.IconButton(
-        tooltip: '测速节点',
+        tooltip: tr("测速节点"),
         onPressed: _config.nodes.isEmpty ? null : _probeVisibleNodes,
         icon: const ui.GlyphIcon(AppIcons.bolt, size: 20),
       ),
@@ -812,46 +813,46 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
     return [
       if (_config.routingMode == 'custom')
         ui.PopupMenuItem(
-          label: '新建自定义出站组',
+          label: tr("新建自定义出站组"),
           glyph: AppIcons.plus,
           onPressed: () => _openRoutingNodeSheet(),
         )
       else
         ui.PopupMenuItem(
-          label: 'URLTest 测速节点组',
+          label: tr("URLTest 测速节点组"),
           glyph: AppIcons.bolt,
           onPressed: () => _openUrltestSheet(isUdp: _editingUdp),
         ),
       ui.PopupMenuItem(
-        label: '订阅管理 (${_config.subscriptions.length})',
+        label: tr("订阅管理 ({0})", [_config.subscriptions.length]),
         glyph: AppIcons.link,
         section: const ui.PopupMenuSection(),
         onPressed: _openSubscriptionsSheet,
       ),
       ui.PopupMenuItem(
-        label: _updatingSubs ? '正在更新订阅…' : '更新全部订阅',
+        label: _updatingSubs ? tr("正在更新订阅…") : tr("更新全部订阅"),
         glyph: AppIcons.download,
         onPressed: _updatingSubs ? null : _updateAllSubscriptions,
       ),
       ui.PopupMenuItem(
-        label: '规则资源管理',
+        label: tr("规则资源管理"),
         glyph: AppIcons.rules,
         onPressed: _openResourcesSheet,
       ),
       ui.PopupMenuItem(
-        label: '基础与代理设置',
+        label: tr("基础与代理设置"),
         glyph: AppIcons.settings,
         section: const ui.PopupMenuSection(),
         onPressed: _openSettingsSheet,
       ),
       ui.PopupMenuItem(
-        label: '运行日志',
+        label: tr("运行日志"),
         glyph: AppIcons.logs,
         onPressed: _openLogsSheet,
       ),
       if (_config.running)
         ui.PopupMenuItem(
-          label: '重启 HomeProxy',
+          label: tr("重启 HomeProxy"),
           glyph: AppIcons.reset,
           section: const ui.PopupMenuSection(),
           danger: true,
@@ -863,7 +864,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
-    final title = _selected == 0 ? 'HomeProxy' : '节点';
+    final title = _selected == 0 ? 'HomeProxy' : tr("节点");
 
     return ui.PrismScaffold(
       backgroundColor: ui.SurfaceLevel.page.colorOf(cs),
@@ -873,7 +874,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
         title: Text(title),
         searchOpen: _selected == 1 ? _nodeSearchVisible : _idleSearchVisible,
         searchController: _selected == 1 ? _nodeSearchCtrl : _idleSearchCtrl,
-        searchHint: '搜索节点名称、协议或地址…',
+        searchHint: tr("搜索节点名称、协议或地址…"),
         onCloseSearch: _closeSearch,
         listenable: _barListenable,
         loading: _busyNotifier,
@@ -922,14 +923,14 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                 valueListenable: _dockCollapse,
                 builder: (_, compact, _) => ui.NavigationDock(
                   compact: compact,
-                  destinations: const [
+                  destinations: [
                     ui.NavigationDockDestination(
                       glyph: AppIcons.dashboard,
-                      label: '概览',
+                      label: tr("概览"),
                     ),
                     ui.NavigationDockDestination(
                       glyph: AppIcons.globe,
-                      label: '节点',
+                      label: tr("节点"),
                     ),
                   ],
                   selectedIndex: _selected,
@@ -981,7 +982,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                 ),
                 ui.TextButton(
                   onPressed: () => unawaited(_refresh()),
-                  child: const Text('重试'),
+                  child: Text(tr("重试")),
                 ),
               ],
             ),
@@ -1012,7 +1013,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                           children: [
                             const HomeProxyBrandIcon(size: 26, radius: 7),
                             StatusPill(
-                              label: running ? '运行中' : '已停止',
+                              label: running ? tr("运行中") : tr("已停止"),
                               tone: running
                                   ? StatusTone.success
                                   : StatusTone.muted,
@@ -1026,8 +1027,8 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                                 compact: true,
                               ),
                             if (_config.serverRunning)
-                              const StatusPill(
-                                label: '服务端',
+                              StatusPill(
+                                label: tr("服务端"),
                                 tone: StatusTone.success,
                                 compact: true,
                               ),
@@ -1056,7 +1057,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                   FlClashStartToggleButton(
                     running: running,
                     busy: _serviceBusy,
-                    tooltip: running ? '停止 HomeProxy' : '启动 HomeProxy',
+                    tooltip: running ? tr("停止 HomeProxy") : tr("启动 HomeProxy"),
                     onPressed: _serviceBusy ? null : _toggleService,
                   ),
                 ],
@@ -1066,7 +1067,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                 children: [
                   Expanded(
                     child: ui.TonalButton(
-                      label: _serviceBusy ? '处理中' : '重启服务',
+                      label: _serviceBusy ? tr("处理中") : tr("重启服务"),
                       glyph: AppIcons.refresh,
                       size: ui.TonalButtonSize.section,
                       onPressed: _serviceBusy ? null : _restartService,
@@ -1074,7 +1075,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                   ),
                   Expanded(
                     child: ui.TonalButton(
-                      label: '切换节点',
+                      label: tr("切换节点"),
                       glyph: AppIcons.globe,
                       size: ui.TonalButtonSize.section,
                       onPressed: () => _selectTab(1),
@@ -1107,7 +1108,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                         color: cs.primary,
                       ),
                       Text(
-                        '路由模式',
+                        tr("路由模式"),
                         style: ui.AppTextStyle.footnote.of(
                           context,
                           emphasized: true,
@@ -1128,11 +1129,11 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                     ? _config.routingMode
                     : 'bypass_mainland_china',
                 onChanged: _setRoutingMode,
-                segments: const [
-                  ('bypass_mainland_china', '绕过大陆'),
+                segments: [
+                  ('bypass_mainland_china', tr("绕过大陆")),
                   ('gfwlist', 'GFW'),
-                  ('global', '全局'),
-                  ('custom', '自定义'),
+                  ('global', tr("全局")),
+                  ('custom', tr("自定义")),
                 ],
               ),
             ],
@@ -1151,12 +1152,12 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
             value: _loading && _config.nodes.isEmpty
                 ? '—'
                 : '${_config.nodes.length}',
-            label: '可用节点',
+            label: tr("可用节点"),
             onPressed: () => _selectTab(1),
           ),
           right: SheetStatTile(
             value: '${_config.subscriptions.length}',
-            label: '订阅链接',
+            label: tr("订阅链接"),
             onPressed: _openSubscriptionsSheet,
           ),
         ),
@@ -1182,7 +1183,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                         color: cs.primary,
                       ),
                       Text(
-                        '连通性检测',
+                        tr("连通性检测"),
                         style: ui.AppTextStyle.footnote.of(
                           context,
                           emphasized: true,
@@ -1197,20 +1198,20 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                             unawaited(_checkSite('baidu'));
                             unawaited(_checkSite('google'));
                           },
-                    child: const Text('全部检测'),
+                    child: Text(tr("全部检测")),
                   ),
                 ],
               ),
               BentoTwoColumn(
                 gap: 8,
                 left: _ConnectivityTile(
-                  label: '百度 (直连)',
+                  label: tr("百度 (直连)"),
                   checking: _connChecking.contains('baidu'),
                   result: _connResults['baidu'],
                   onTap: () => unawaited(_checkSite('baidu')),
                 ),
                 right: _ConnectivityTile(
-                  label: 'Google (代理)',
+                  label: tr("Google (代理)"),
                   checking: _connChecking.contains('google'),
                   result: _connResults['google'],
                   onTap: () => unawaited(_checkSite('google')),
@@ -1230,19 +1231,19 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
               if (_config.routingMode != 'custom') ...[
                 ProxyControlRow(
                   glyph: AppIcons.bolt,
-                  title: 'URLTest 测速节点组',
+                  title: tr("URLTest 测速节点组"),
                   subtitle:
-                      'TCP ${_config.mainUrltestNodes.length} 个 · UDP ${_config.mainUdpUrltestNodes.length} 个',
+                      tr("TCP {0} 个 · UDP {1} 个", [_config.mainUrltestNodes.length, _config.mainUdpUrltestNodes.length]),
                   onTap: () => _openUrltestSheet(isUdp: false),
                 ),
                 const ProxyInsetDivider(),
               ],
               ProxyControlRow(
                 glyph: AppIcons.link,
-                title: '订阅管理与更新',
+                title: tr("订阅管理与更新"),
                 subtitle: _config.subscriptions.isEmpty
-                    ? '添加订阅 URL 并同步节点'
-                    : '已配置 ${_config.subscriptions.length} 个订阅 · ${_config.autoUpdate ? '每日 ${_config.autoUpdateTime}:00 自动更新' : '手动更新'}',
+                    ? tr("添加订阅 URL 并同步节点")
+                    : tr("已配置 {0} 个订阅 · {1}", [_config.subscriptions.length, _config.autoUpdate ? tr("每日 {0}:00 自动更新", [_config.autoUpdateTime]) : tr("手动更新")]),
                 trailing: _updatingSubs
                     ? const ui.ActivityIndicator(size: 16)
                     : null,
@@ -1251,23 +1252,23 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
               const ProxyInsetDivider(),
               ProxyControlRow(
                 glyph: AppIcons.rules,
-                title: '规则资源管理',
-                subtitle: 'China IP / 域名 / GFW 列表版本与更新',
+                title: tr("规则资源管理"),
+                subtitle: tr("China IP / 域名 / GFW 列表版本与更新"),
                 onTap: _openResourcesSheet,
               ),
               const ProxyInsetDivider(),
               ProxyControlRow(
                 glyph: AppIcons.settings,
-                title: '基础与代理设置',
+                title: tr("基础与代理设置"),
                 subtitle:
-                    '${homeProxyProxyModeLabel(_config.proxyMode)} · IPv6 ${_config.ipv6Support ? '开' : '关'} · DNS ${_config.dnsServer}',
+                    '${homeProxyProxyModeLabel(_config.proxyMode)} · IPv6 ${_config.ipv6Support ? tr("开") : tr("关")} · DNS ${_config.dnsServer}',
                 onTap: _openSettingsSheet,
               ),
               const ProxyInsetDivider(),
               ProxyControlRow(
                 glyph: AppIcons.logs,
-                title: '运行日志',
-                subtitle: '查看 HomeProxy 与 sing-box 实时日志',
+                title: tr("运行日志"),
+                subtitle: tr("查看 HomeProxy 与 sing-box 实时日志"),
                 onTap: _openLogsSheet,
               ),
             ],
@@ -1280,9 +1281,9 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
   Widget _buildNodesTab(BuildContext context) {
     final cs = context.colorScheme;
     final topPad = MediaQuery.paddingOf(context).top;
-    final groups = <String>['全部', ..._config.nodeGroups];
+    final groups = <String>[tr("全部"), ..._config.nodeGroups];
     if (!groups.contains(_selectedGroup)) {
-      _selectedGroup = '全部';
+      _selectedGroup = tr("全部");
     }
     final visibleNodes = _filteredNodes();
     final activeId = _editingUdp ? _config.mainUdpNode : _config.mainNode;
@@ -1303,9 +1304,9 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: ui.SegmentedControl<bool>(
               value: _editingUdp,
-              segments: const [
-                (false, 'TCP 主节点'),
-                (true, 'UDP 节点'),
+              segments: [
+                (false, tr("TCP 主节点")),
+                (true, tr("UDP 节点")),
               ],
               onChanged: (v) => setState(() => _editingUdp = v),
             ),
@@ -1320,15 +1321,15 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                     children: [
                       BentoTwoColumn(
                         left: ProxyQuickNodeCard(
-                          title: '与主节点相同',
+                          title: tr("与主节点相同"),
                           subtitle: _config.activeMainNodeLabel,
                           selected: _config.mainUdpNode == 'same',
                           onTap: () =>
                               unawaited(_selectNode('same', isUdp: true)),
                         ),
                         right: ProxyQuickNodeCard(
-                          title: '不代理 UDP',
-                          subtitle: '关闭 UDP 转发',
+                          title: tr("不代理 UDP"),
+                          subtitle: tr("关闭 UDP 转发"),
                           selected:
                               _config.mainUdpNode == 'nil' ||
                               _config.mainUdpNode.isEmpty,
@@ -1337,7 +1338,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                         ),
                       ),
                       ProxyQuickNodeCard(
-                        title: 'URLTest 自动测速',
+                        title: tr("URLTest 自动测速"),
                         subtitle: _urltestSummary(isUdp: true),
                         selected: _config.mainUdpNode == 'urltest',
                         onTap: () => _handleUrltestCardTap(isUdp: true),
@@ -1355,14 +1356,14 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                     children: [
                       BentoTwoColumn(
                         left: ProxyQuickNodeCard(
-                          title: 'URLTest 自动',
+                          title: tr("URLTest 自动"),
                           subtitle: _urltestSummary(isUdp: false),
                           selected: _config.mainNode == 'urltest',
                           onTap: () => _handleUrltestCardTap(isUdp: false),
                         ),
                         right: ProxyQuickNodeCard(
-                          title: '停用主节点',
-                          subtitle: '不启用代理客户端',
+                          title: tr("停用主节点"),
+                          subtitle: tr("不启用代理客户端"),
                           selected:
                               _config.mainNode == 'nil' ||
                               _config.mainNode.isEmpty,
@@ -1427,15 +1428,15 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                       children: [
                         Text(
                           _config.nodes.isEmpty
-                              ? '暂未读取到 HomeProxy 节点'
-                              : '没有匹配的节点',
+                              ? tr("暂未读取到 HomeProxy 节点")
+                              : tr("没有匹配的节点"),
                           style: ui.AppTextStyle.footnote
                               .of(context)
                               .copyWith(color: cs.onSurfaceVariant),
                         ),
                         if (_config.nodes.isEmpty)
                           ui.TonalButton(
-                            label: '管理订阅并更新',
+                            label: tr("管理订阅并更新"),
                             onPressed: _openSubscriptionsSheet,
                           ),
                       ],
@@ -1485,13 +1486,13 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '自定义出站组',
+                  tr("自定义出站组"),
                   style: ui.AppTextStyle.footnote.of(context, emphasized: true),
                 ),
               ),
               ui.TextButton(
                 onPressed: () => _openRoutingNodeSheet(),
-                child: const Text('+ 新建'),
+                child: Text(tr("+ 新建")),
               ),
             ],
           ),
@@ -1500,7 +1501,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
             spacing: 6,
             children: [
               Text(
-                '默认出站（未命中分流规则时）',
+                tr("默认出站（未命中分流规则时）"),
                 style: ui.AppTextStyle.caption2
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
@@ -1510,13 +1511,13 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                 runSpacing: 6,
                 children: [
                   ui.Chip(
-                    label: '直连',
+                    label: tr("直连"),
                     selected: _config.defaultOutbound == 'direct-out',
                     onPressed: () =>
                         unawaited(_setDefaultOutbound('direct-out')),
                   ),
                   ui.Chip(
-                    label: '拦截',
+                    label: tr("拦截"),
                     selected: _config.defaultOutbound == 'block-out',
                     onPressed: () =>
                         unawaited(_setDefaultOutbound('block-out')),
@@ -1537,7 +1538,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
               radius: 14,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Text(
-                '路由器暂未配置自定义出站节点组（routing_node）。点击右上角「+ 新建」即可创建单节点或 URLTest 测速出站组。',
+                tr("路由器暂未配置自定义出站节点组（routing_node）。点击右上角「+ 新建」即可创建单节点或 URLTest 测速出站组。"),
                 style: ui.AppTextStyle.caption1
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
@@ -1587,8 +1588,8 @@ class _UrltestManageStrip extends StatelessWidget {
           Expanded(
             child: Text(
               count > 0
-                  ? '编辑 URLTest 参与节点（已选 $count 个）'
-                  : '选择参与 URLTest 自动测速的节点',
+                  ? tr("编辑 URLTest 参与节点（已选 {0} 个）", [count])
+                  : tr("选择参与 URLTest 自动测速的节点"),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: ui.AppTextStyle.caption1.of(context, emphasized: true),
@@ -1627,7 +1628,7 @@ class _RoutingNodeGroupRow extends StatelessWidget {
     final cs = context.colorScheme;
     final subParts = <String>[
       targetLabel,
-      if (upstreamLabel != null) '前置：$upstreamLabel',
+      if (upstreamLabel != null) tr("前置：{0}", [upstreamLabel]),
     ];
     return DashboardBlock(
       radius: 15,
@@ -1656,8 +1657,8 @@ class _RoutingNodeGroupRow extends StatelessWidget {
                       ),
                     ),
                     if (isDefault)
-                      const StatusPill(
-                        label: '默认',
+                      StatusPill(
+                        label: tr("默认"),
                         tone: StatusTone.info,
                         compact: true,
                       ),
@@ -1722,14 +1723,14 @@ class _ConnectivityTile extends StatelessWidget {
             const ui.ActivityIndicator(size: 14)
           else if (result == null)
             Text(
-              '未检测',
+              tr("未检测"),
               style: ui.AppTextStyle.caption2
                   .of(context)
                   .copyWith(color: cs.onSurfaceVariant),
             )
           else
             StatusPill(
-              label: result! ? '正常' : '失败',
+              label: result! ? tr("正常") : tr("失败"),
               tone: result! ? StatusTone.success : StatusTone.error,
               showDot: true,
               compact: true,
@@ -1787,16 +1788,16 @@ class _HomeProxySubscriptionsSheetState
     final ok = await ui.showFloatingDialog<bool>(
       context: context,
       child: ui.AlertDialog(
-        title: '添加订阅链接',
+        title: tr("添加订阅链接"),
         hasFields: true,
         actions: [
           ui.TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(tr("取消")),
           ),
           ui.TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('添加'),
+            child: Text(tr("添加")),
           ),
         ],
         child: Column(
@@ -1806,7 +1807,7 @@ class _HomeProxySubscriptionsSheetState
           children: [
             ui.TextField(
               controller: nameCtrl,
-              decoration: const ui.InputDecoration(hintText: '分组名称（可选）'),
+              decoration: ui.InputDecoration(hintText: tr("分组名称（可选）")),
             ),
             ui.TextField(
               controller: urlCtrl,
@@ -1823,7 +1824,7 @@ class _HomeProxySubscriptionsSheetState
       final remark = nameCtrl.text.trim();
       final parsed = Uri.tryParse(raw.split('#').first);
       if (raw.isEmpty || parsed == null || parsed.host.isEmpty) {
-        showToast(context, '请输入有效的订阅 URL', level: ui.BannerLevel.warning);
+        showToast(context, tr("请输入有效的订阅 URL"), level: ui.BannerLevel.warning);
       } else {
         if (remark.isNotEmpty && !raw.contains('#')) {
           raw = '$raw#${Uri.encodeComponent(remark)}';
@@ -1848,12 +1849,12 @@ class _HomeProxySubscriptionsSheetState
       );
       widget.onChanged();
       if (mounted && showSuccess) {
-        showToast(context, '订阅配置已保存', level: ui.BannerLevel.success);
+        showToast(context, tr("订阅配置已保存"), level: ui.BannerLevel.success);
       }
       return true;
     } catch (e) {
       if (mounted) {
-        showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
       }
       return false;
     } finally {
@@ -1863,7 +1864,7 @@ class _HomeProxySubscriptionsSheetState
 
   Future<void> _saveAndUpdate() async {
     if (_urls.isEmpty) {
-      showToast(context, '请先添加至少一个订阅链接', level: ui.BannerLevel.warning);
+      showToast(context, tr("请先添加至少一个订阅链接"), level: ui.BannerLevel.warning);
       return;
     }
     setState(() => _updating = true);
@@ -1881,7 +1882,7 @@ class _HomeProxySubscriptionsSheetState
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '更新订阅失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("更新订阅失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _updating = false);
@@ -1893,9 +1894,9 @@ class _HomeProxySubscriptionsSheetState
     if (count == 0) return;
     final ok = await showConfirmDialog(
       context,
-      title: '清空订阅节点',
-      message: '将删除 $count 个由订阅导入的节点（保留手动添加的节点），确定继续吗？',
-      confirmLabel: '清空',
+      title: tr("清空订阅节点"),
+      message: tr("将删除 {0} 个由订阅导入的节点（保留手动添加的节点），确定继续吗？", [count]),
+      confirmLabel: tr("清空"),
       destructive: true,
     );
     if (!ok || !mounted) return;
@@ -1907,13 +1908,13 @@ class _HomeProxySubscriptionsSheetState
       if (mounted) {
         showToast(
           context,
-          '已移除 $removed 个订阅节点',
+          tr("已移除 {0} 个订阅节点", [removed]),
           level: ui.BannerLevel.success,
         );
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '清空失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("清空失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -1926,23 +1927,23 @@ class _HomeProxySubscriptionsSheetState
     final parsed = [for (final u in _urls) HomeProxySubscription.parse(u)];
     final busy = _saving || _updating;
     return FlClashSheetScaffold(
-      title: '订阅管理',
+      title: tr("订阅管理"),
       pillActions: [
         ui.IconButton(
-          tooltip: '添加订阅',
+          tooltip: tr("添加订阅"),
           onPressed: busy ? null : _addUrlDialog,
           icon: const ui.GlyphIcon(AppIcons.plus, size: 20),
         ),
       ],
       accentAction: GlassCircleButton(
-        tooltip: '保存',
+        tooltip: tr("保存"),
         isSelected: true,
         onPressed: busy ? null : () => unawaited(_save()),
         icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
       ),
       children: [
         SheetSectionCard(
-          title: '订阅链接 (${parsed.length})',
+          title: tr("订阅链接 ({0})", [parsed.length]),
           padding: parsed.isEmpty
               ? const EdgeInsets.symmetric(vertical: 22, horizontal: 16)
               : const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -1950,7 +1951,7 @@ class _HomeProxySubscriptionsSheetState
             if (parsed.isEmpty)
               Center(
                 child: Text(
-                  '暂无订阅，点击右上角 + 添加',
+                  tr("暂无订阅，点击右上角 + 添加"),
                   style: ui.AppTextStyle.footnote
                       .of(context)
                       .copyWith(color: cs.onSurfaceVariant),
@@ -1993,7 +1994,7 @@ class _HomeProxySubscriptionsSheetState
                         ),
                       ),
                       ui.IconButton(
-                        tooltip: '删除订阅',
+                        tooltip: tr("删除订阅"),
                         onPressed: busy
                             ? null
                             : () => setState(() => _urls.removeAt(i)),
@@ -2011,17 +2012,17 @@ class _HomeProxySubscriptionsSheetState
         ),
         const SizedBox(height: 14),
         SheetSectionCard(
-          title: '更新选项',
+          title: tr("更新选项"),
           children: [
             SettingsToggleRow(
-              label: '自动更新订阅与规则',
-              subtitle: _autoUpdate ? '每日 $_autoUpdateTime:00 自动执行' : null,
+              label: tr("自动更新订阅与规则"),
+              subtitle: _autoUpdate ? tr("每日 {0}:00 自动执行", [_autoUpdateTime]) : null,
               value: _autoUpdate,
               onChanged: busy ? null : (v) => setState(() => _autoUpdate = v),
             ),
             const ui.Divider(height: 8),
             SettingsToggleRow(
-              label: '通过代理更新',
+              label: tr("通过代理更新"),
               value: _updateViaProxy,
               onChanged: busy
                   ? null
@@ -2029,7 +2030,7 @@ class _HomeProxySubscriptionsSheetState
             ),
             const ui.Divider(height: 8),
             SettingsToggleRow(
-              label: '允许不安全 TLS 证书',
+              label: tr("允许不安全 TLS 证书"),
               value: _allowInsecure,
               onChanged: busy
                   ? null
@@ -2038,37 +2039,37 @@ class _HomeProxySubscriptionsSheetState
           ],
         ),
         const SizedBox(height: 14),
-        const SheetFieldLabel('节点过滤模式'),
+        SheetFieldLabel(tr("节点过滤模式")),
         ui.SegmentedControl<String>(
           value: const ['disabled', 'blacklist', 'whitelist'].contains(
             _filterNodes,
           )
               ? _filterNodes
               : 'disabled',
-          segments: const [
-            ('disabled', '关闭'),
-            ('blacklist', '黑名单'),
-            ('whitelist', '白名单'),
+          segments: [
+            ('disabled', tr("关闭")),
+            ('blacklist', tr("黑名单")),
+            ('whitelist', tr("白名单")),
           ],
           onChanged: (v) => setState(() => _filterNodes = v),
         ),
         const SizedBox(height: 16),
         BentoTwoColumn(
           left: ui.TonalButton(
-            label: _saving ? '保存中…' : '仅保存',
+            label: _saving ? tr("保存中…") : tr("仅保存"),
             size: ui.TonalButtonSize.section,
             onPressed: busy ? null : () => unawaited(_save()),
           ),
           right: ui.FilledButton(
             onPressed: busy ? null : () => unawaited(_saveAndUpdate()),
-            child: Text(_updating ? '更新中…' : '保存并更新'),
+            child: Text(_updating ? tr("更新中…") : tr("保存并更新")),
           ),
         ),
         if (widget.config.subscriptionNodeCount > 0) ...[
           const SizedBox(height: 10),
           ui.OutlinedButton(
             onPressed: busy ? null : () => unawaited(_clearSubNodes()),
-            child: Text('清空订阅节点 (${widget.config.subscriptionNodeCount})'),
+            child: Text(tr("清空订阅节点 ({0})", [widget.config.subscriptionNodeCount])),
           ),
         ],
       ],
@@ -2132,7 +2133,7 @@ class _HomeProxyResourcesSheetState extends State<_HomeProxyResourcesSheet> {
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '更新失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("更新失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _updating.remove(item.type));
@@ -2143,10 +2144,10 @@ class _HomeProxyResourcesSheetState extends State<_HomeProxyResourcesSheet> {
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     return FlClashSheetScaffold(
-      title: '规则资源管理',
+      title: tr("规则资源管理"),
       pillActions: [
         ui.IconButton(
-          tooltip: '刷新版本',
+          tooltip: tr("刷新版本"),
           onPressed: _loading ? null : () => unawaited(_reload()),
           icon: const ui.GlyphIcon(AppIcons.refresh, size: 19),
         ),
@@ -2185,8 +2186,8 @@ class _HomeProxyResourcesSheetState extends State<_HomeProxyResourcesSheet> {
                               ),
                               Text(
                                 item.version != null
-                                    ? '版本 ${item.version}'
-                                    : (item.error ?? '未安装'),
+                                    ? tr("版本 {0}", [item.version])
+                                    : (item.error ?? tr("未安装")),
                                 style: ui.AppTextStyle.caption2
                                     .of(context)
                                     .toTabular
@@ -2200,7 +2201,7 @@ class _HomeProxyResourcesSheetState extends State<_HomeProxyResourcesSheet> {
                           ),
                         ),
                         ui.TonalButton(
-                          label: busy ? '更新中' : '更新',
+                          label: busy ? tr("更新中") : tr("更新"),
                           size: ui.TonalButtonSize.compact,
                           onPressed: busy ? null : () => unawaited(_updateOne(item)),
                         ),
@@ -2277,12 +2278,12 @@ class _HomeProxySettingsSheetState extends State<_HomeProxySettingsSheet> {
       );
       widget.onSaved();
       if (mounted) {
-        showToast(context, 'HomeProxy 设置已保存', level: ui.BannerLevel.success);
+        showToast(context, tr("HomeProxy 设置已保存"), level: ui.BannerLevel.success);
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -2306,9 +2307,9 @@ class _HomeProxySettingsSheetState extends State<_HomeProxySettingsSheet> {
     const logLevels = ['debug', 'info', 'warn', 'error'];
 
     return FlClashSheetScaffold(
-      title: '基础与代理设置',
+      title: tr("基础与代理设置"),
       accentAction: GlassCircleButton(
-        tooltip: '保存并应用',
+        tooltip: tr("保存并应用"),
         isSelected: true,
         onPressed: _saving ? null : _save,
         icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
@@ -2329,7 +2330,7 @@ class _HomeProxySettingsSheetState extends State<_HomeProxySettingsSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SheetFieldLabel('代理模式'),
+                  SheetFieldLabel(tr("代理模式")),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
@@ -2343,29 +2344,29 @@ class _HomeProxySettingsSheetState extends State<_HomeProxySettingsSheet> {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  const SheetFieldLabel('路由端口范围'),
+                  SheetFieldLabel(tr("路由端口范围")),
                   ui.SegmentedControl<String>(
                     value: _routingPortMode,
-                    segments: const [
-                      ('common', '仅常用端口'),
-                      ('', '全部端口'),
+                    segments: [
+                      ('common', tr("仅常用端口")),
+                      ('', tr("全部端口")),
                     ],
                     onChanged: (v) => setState(() => _routingPortMode = v),
                   ),
                   const SizedBox(height: 14),
-                  const SheetFieldLabel('远程 DNS 服务器'),
+                  SheetFieldLabel(tr("远程 DNS 服务器")),
                   ui.TextField(
                     controller: _dnsCtrl,
                     decoration: const ui.InputDecoration(hintText: '8.8.8.8'),
                   ),
                   const SizedBox(height: 12),
-                  const SheetFieldLabel('国内直连 DNS'),
+                  SheetFieldLabel(tr("国内直连 DNS")),
                   ui.TextField(
                     controller: _chinaDnsCtrl,
                     decoration: const ui.InputDecoration(hintText: '223.5.5.5'),
                   ),
                   const SizedBox(height: 14),
-                  const SheetFieldLabel('日志级别'),
+                  SheetFieldLabel(tr("日志级别")),
                   ui.SegmentedControl<String>(
                     value: logLevels.contains(_logLevel) ? _logLevel : 'warn',
                     segments: const [
@@ -2380,7 +2381,7 @@ class _HomeProxySettingsSheetState extends State<_HomeProxySettingsSheet> {
                   SheetSectionCard(
                     children: [
                       SettingsToggleRow(
-                        label: 'IPv6 代理支持',
+                        label: tr("IPv6 代理支持"),
                         value: _ipv6Support,
                         onChanged: (v) => setState(() => _ipv6Support = v),
                       ),
@@ -2391,7 +2392,7 @@ class _HomeProxySettingsSheetState extends State<_HomeProxySettingsSheet> {
                     height: 48,
                     child: ui.FilledButton(
                       onPressed: _saving ? null : _save,
-                      child: Text(_saving ? '应用中…' : '保存并应用'),
+                      child: Text(_saving ? tr("应用中…") : tr("保存并应用")),
                     ),
                   ),
                 ],
@@ -2443,11 +2444,11 @@ class _HomeProxyLogsSheetState extends State<_HomeProxyLogsSheet> {
       await widget.store.client.clearHomeProxyRunLog(type: _logType);
       if (mounted) {
         setState(() => _lines = const []);
-        showToast(context, '日志已清空', level: ui.BannerLevel.success);
+        showToast(context, tr("日志已清空"), level: ui.BannerLevel.success);
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, '清空失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("清空失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -2456,22 +2457,22 @@ class _HomeProxyLogsSheetState extends State<_HomeProxyLogsSheet> {
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     return FlClashSheetScaffold(
-      title: 'HomeProxy 日志',
+      title: tr("HomeProxy 日志"),
       pillActions: [
         ui.IconButton(
-          tooltip: '复制日志',
+          tooltip: tr("复制日志"),
           onPressed: _lines.isEmpty
               ? null
-              : () => copyWithToast(context, 'HomeProxy 日志', _lines.join('\n')),
+              : () => copyWithToast(context, tr("HomeProxy 日志"), _lines.join('\n')),
           icon: const ui.GlyphIcon(ui.Glyphs.copy, size: 18),
         ),
         ui.IconButton(
-          tooltip: '清空日志',
+          tooltip: tr("清空日志"),
           onPressed: _clear,
           icon: ui.GlyphIcon(AppIcons.trash, size: 18, color: cs.destructive),
         ),
         ui.IconButton(
-          tooltip: '刷新',
+          tooltip: tr("刷新"),
           onPressed: _load,
           icon: const ui.GlyphIcon(AppIcons.refresh, size: 19),
         ),
@@ -2479,10 +2480,10 @@ class _HomeProxyLogsSheetState extends State<_HomeProxyLogsSheet> {
       children: [
         ui.SegmentedControl<String>(
           value: _logType,
-          segments: const [
-            ('homeproxy', '主程序'),
-            ('sing-box-c', '客户端'),
-            ('sing-box-s', '服务端'),
+          segments: [
+            ('homeproxy', tr("主程序")),
+            ('sing-box-c', tr("客户端")),
+            ('sing-box-s', tr("服务端")),
           ],
           onChanged: (v) {
             setState(() => _logType = v);
@@ -2501,7 +2502,7 @@ class _HomeProxyLogsSheetState extends State<_HomeProxyLogsSheet> {
             padding: const EdgeInsets.symmetric(vertical: 28),
             child: Center(
               child: Text(
-                '暂无日志输出',
+                tr("暂无日志输出"),
                 style: ui.AppTextStyle.footnote
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),

@@ -11,6 +11,7 @@ import '../data/router_file_service.dart';
 import '../data/router_store.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
+import 'package:maofan_router/ui/language.dart';
 
 class RouterFileManagerPage extends StatefulWidget {
   const RouterFileManagerPage({super.key, required this.store});
@@ -38,7 +39,7 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
         store.activeDemoBackend?.fileManager ??
         SftpRouterFileService(store.sshService, () {
           if (store.isDisposed || store.sessionGen != session) {
-            throw const RouterFileException('路由器连接已切换，请重新打开文件管理');
+            throw RouterFileException(tr("路由器连接已切换，请重新打开文件管理"));
           }
           return store.sshProfile;
         });
@@ -91,7 +92,7 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
 
   Future<void> _goToPath() async {
     final destination = await _promptPath(
-      title: '前往文件夹',
+      title: tr("前往文件夹"),
       initialValue: _path,
       resolve: RouterFilePath.absolute,
     );
@@ -120,7 +121,7 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
       ),
     );
     if (saved == true && mounted) {
-      showToast(context, '已保存到路由器', level: ui.BannerLevel.success);
+      showToast(context, tr("已保存到路由器"), level: ui.BannerLevel.success);
       await _load(_path);
     }
   }
@@ -128,8 +129,8 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
   Future<void> _create({required bool directory}) async {
     final base = _path;
     final destination = await _promptPath(
-      title: directory ? '新建文件夹' : '新建文本文件',
-      hintText: directory ? '文件夹名称' : '文件名称',
+      title: directory ? tr("新建文件夹") : tr("新建文本文件"),
+      hintText: directory ? tr("文件夹名称") : tr("文件名称"),
       resolve: (name) => RouterFilePath.child(base, name),
     );
     if (destination == null) return;
@@ -158,7 +159,7 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
     final destination = await _promptPath(
       title: title,
       initialValue: initial,
-      hintText: absolutePath ? '目标完整路径（含文件名）' : '新名称',
+      hintText: absolutePath ? tr("目标完整路径（含文件名）") : tr("新名称"),
       resolve: absolutePath
           ? RouterFilePath.absolute
           : (name) => RouterFilePath.child(base, name),
@@ -177,9 +178,9 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
   Future<void> _delete(RouterFileEntry entry) async {
     final confirmed = await showConfirmDialog(
       context,
-      title: '删除${entry.kind == RouterFileKind.directory ? '文件夹' : '文件'}',
-      message: '确定删除「${entry.name}」？此操作无法撤销。',
-      confirmLabel: '删除',
+      title: tr("删除{0}", [entry.kind == RouterFileKind.directory ? tr("文件夹") : tr("文件")]),
+      message: tr("确定删除「{0}」？此操作无法撤销。", [entry.name]),
+      confirmLabel: tr("删除"),
       destructive: true,
     );
     if (!confirmed || !mounted) return;
@@ -222,7 +223,7 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
       if (!mounted) return;
       showToast(
         context,
-        saved ? '文件已保存到本地' : '文件未保存',
+        saved ? tr("文件已保存到本地") : tr("文件未保存"),
         level: saved ? ui.BannerLevel.success : ui.BannerLevel.info,
       );
     } finally {
@@ -255,32 +256,32 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
     return [
       if (file)
         ui.PopupMenuItem(
-          label: '保存到本地',
+          label: tr("保存到本地"),
           glyph: AppIcons.download,
           onPressed: () => unawaited(_download(entry)),
         ),
       ui.PopupMenuItem(
-        label: '重命名',
+        label: tr("重命名"),
         glyph: AppIcons.edit,
         onPressed: () =>
-            unawaited(_relocate(entry, title: '重命名', absolutePath: false)),
+            unawaited(_relocate(entry, title: tr("重命名"), absolutePath: false)),
       ),
       ui.PopupMenuItem(
-        label: '移动',
+        label: tr("移动"),
         glyph: AppIcons.folderShare,
         onPressed: () =>
-            unawaited(_relocate(entry, title: '移动', absolutePath: true)),
+            unawaited(_relocate(entry, title: tr("移动"), absolutePath: true)),
       ),
       if (file)
         ui.PopupMenuItem(
-          label: '复制文件',
+          label: tr("复制文件"),
           glyph: ui.Glyphs.copy,
           onPressed: () => unawaited(
-            _relocate(entry, title: '复制文件', absolutePath: true, copy: true),
+            _relocate(entry, title: tr("复制文件"), absolutePath: true, copy: true),
           ),
         ),
       ui.PopupMenuItem(
-        label: '删除',
+        label: tr("删除"),
         glyph: AppIcons.trash,
         danger: true,
         section: const ui.PopupMenuSection(),
@@ -297,8 +298,8 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
         AppIcons.logs,
         FormatUtils.formatBytes(entry.size),
       ),
-      RouterFileKind.link => (AppIcons.link, '符号链接'),
-      RouterFileKind.other => (AppIcons.logs, '特殊文件'),
+      RouterFileKind.link => (AppIcons.link, tr("符号链接")),
+      RouterFileKind.other => (AppIcons.logs, tr("特殊文件")),
     };
     return DashboardCard(
       padding: const EdgeInsets.fromLTRB(14, 8, 5, 8),
@@ -329,7 +330,7 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
             ui.AppBarActionButton(
               data: ui.IconButtonData(
                 glyph: ui.Glyphs.more,
-                tooltip: '${entry.name} 的操作',
+                tooltip: tr("{0} 的操作", [entry.name]),
                 onPressed: null,
                 menuItems: () => _entryActions(entry),
               ),
@@ -346,8 +347,8 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
     if (entries == null || entries.isEmpty) {
       return Center(
         child: _busy
-            ? const ui.ActivityIndicator(semanticLabel: '正在读取文件夹')
-            : Text(_loadError ?? '此文件夹为空', textAlign: TextAlign.center),
+            ? ui.ActivityIndicator(semanticLabel: tr("正在读取文件夹"))
+            : Text(_loadError ?? tr("此文件夹为空"), textAlign: TextAlign.center),
       );
     }
     return ListView.separated(
@@ -366,14 +367,14 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
       child: ui.PrismScaffold(
         topBackdrop: const TopThemeGradient(),
         bar: RouterScaffoldBar(
-          title: const Text('文件管理'),
+          title: Text(tr("文件管理")),
           showBack: true,
           pillActions: [
             ui.IconButton(
-              tooltip: '刷新文件列表',
+              tooltip: tr("刷新文件列表"),
               onPressed: _busy ? null : () => unawaited(_load(_path)),
               icon: _busy
-                  ? const ui.ActivityIndicator(size: 18, semanticLabel: '处理中')
+                  ? ui.ActivityIndicator(size: 18, semanticLabel: tr("处理中"))
                   : const ui.GlyphIcon(AppIcons.refresh, size: 20),
             ),
           ],
@@ -381,17 +382,17 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
               ? null
               : () => [
                   ui.PopupMenuItem(
-                    label: '新建文件夹',
+                    label: tr("新建文件夹"),
                     glyph: AppIcons.folderShare,
                     onPressed: () => unawaited(_create(directory: true)),
                   ),
                   ui.PopupMenuItem(
-                    label: '新建文本文件',
+                    label: tr("新建文本文件"),
                     glyph: AppIcons.plus,
                     onPressed: () => unawaited(_create(directory: false)),
                   ),
                   ui.PopupMenuItem(
-                    label: '上传本地文件',
+                    label: tr("上传本地文件"),
                     glyph: AppIcons.backupCloud,
                     onPressed: () => unawaited(_upload()),
                   ),
@@ -416,7 +417,7 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
                       if (_path != '/')
                         ui.TonalButton(
                           size: ui.TonalButtonSize.compact,
-                          label: '上一级',
+                          label: tr("上一级"),
                           onPressed: _busy ? null : _goUp,
                         ),
                       Expanded(
@@ -506,9 +507,9 @@ class _FilePathDialogState extends State<_FilePathDialog> {
     actions: [
       ui.TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
+        child: Text(tr("取消")),
       ),
-      ui.TextButton(onPressed: _submit, child: const Text('确定')),
+      ui.TextButton(onPressed: _submit, child: Text(tr("确定"))),
     ],
     child: Column(
       mainAxisSize: MainAxisSize.min,
@@ -559,7 +560,7 @@ class _RouterTextEditorState extends State<_RouterTextEditor> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
-      showToast(context, '保存失败：$error', level: ui.BannerLevel.error);
+      showToast(context, tr("保存失败：{0}", [error]), level: ui.BannerLevel.error);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -578,9 +579,9 @@ class _RouterTextEditorState extends State<_RouterTextEditor> {
         : _changed
         ? (context) => showConfirmDialog(
             context,
-            title: '放弃修改？',
-            message: '返回后会丢失本次未保存的内容。',
-            confirmLabel: '放弃',
+            title: tr("放弃修改？"),
+            message: tr("返回后会丢失本次未保存的内容。"),
+            confirmLabel: tr("放弃"),
             destructive: true,
           )
         : null,
@@ -591,11 +592,11 @@ class _RouterTextEditorState extends State<_RouterTextEditor> {
         title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         showBack: true,
         accentAction: GlassCircleButton(
-          tooltip: '保存到路由器',
+          tooltip: tr("保存到路由器"),
           isSelected: _changed && !_saving,
           onPressed: _changed && !_saving ? _save : null,
           icon: _saving
-              ? const ui.ActivityIndicator(size: 18, semanticLabel: '正在保存')
+              ? ui.ActivityIndicator(size: 18, semanticLabel: tr("正在保存"))
               : const ui.GlyphIcon(ui.Glyphs.check, size: 21),
         ),
       ),

@@ -12,6 +12,7 @@ import '../../ui/app_icons.dart';
 import '../../ui/dashboard_chrome.dart';
 import '../../ui/perf_utils.dart';
 import 'openclash_sheets.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Tab 2: Zashboard ConnectionsPage built natively in Prism UI.
 class OpenClashConnectionsTab extends StatefulWidget {
@@ -127,12 +128,12 @@ class _OpenClashConnectionsTabState extends State<OpenClashConnectionsTab> {
                       color: cs.onSurfaceVariant,
                     ),
                     Text(
-                      '未连接到控制面板',
+                      tr("未连接到控制面板"),
                       style: ui.AppTextStyle.headline.of(context),
                     ),
                     ui.FilledButton(
                       onPressed: widget.onJumpOverview,
-                      child: const Text('前往概览'),
+                      child: Text(tr("前往概览")),
                     ),
                   ],
                 ),
@@ -168,8 +169,8 @@ class _OpenClashConnectionsTabState extends State<OpenClashConnectionsTab> {
                       value: ctrl.showClosedConnections,
                       onChanged: ctrl.setShowClosedConnections,
                       segments: [
-                        (false, '活动连接 (${ctrl.activeConnections.length})'),
-                        (true, '已关闭 (${ctrl.closedConnections.length})'),
+                        (false, tr("活动连接 ({0})", [ctrl.activeConnections.length])),
+                        (true, tr("已关闭 ({0})", [ctrl.closedConnections.length])),
                       ],
                     ),
                     DashboardBlock(
@@ -181,7 +182,7 @@ class _OpenClashConnectionsTabState extends State<OpenClashConnectionsTab> {
                         spacing: 8,
                         children: [
                           StatusPill(
-                            label: ctrl.connectionsPaused ? '已暂停' : '实时',
+                            label: ctrl.connectionsPaused ? tr("已暂停") : tr("实时"),
                             tone: ctrl.connectionsPaused
                                 ? StatusTone.warning
                                 : StatusTone.success,
@@ -199,7 +200,7 @@ class _OpenClashConnectionsTabState extends State<OpenClashConnectionsTab> {
                             ),
                           ),
                           Text(
-                            '共 ${FormatUtils.formatBytes(ctrl.downloadTotal + ctrl.uploadTotal)}',
+                            tr("共 {0}", [FormatUtils.formatBytes(ctrl.downloadTotal + ctrl.uploadTotal)]),
                             style: ui.AppTextStyle.caption2
                                 .of(context)
                                 .toTabular
@@ -221,7 +222,7 @@ class _OpenClashConnectionsTabState extends State<OpenClashConnectionsTab> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   children: [
                     FlClashFilterPill(
-                      label: '全部',
+                      label: tr("全部"),
                       selected:
                           ctrl.connectionNetworkFilter == 'all' &&
                           ctrl.connectionChainFilter.isEmpty,
@@ -273,7 +274,7 @@ class _OpenClashConnectionsTabState extends State<OpenClashConnectionsTab> {
                     ),
                     child: Center(
                       child: Text(
-                        ctrl.showClosedConnections ? '暂无已关闭连接记录' : '当前无活动连接',
+                        ctrl.showClosedConnections ? tr("暂无已关闭连接记录") : tr("当前无活动连接"),
                         style: ui.AppTextStyle.footnote
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -444,70 +445,70 @@ class _ConnectionDetailSheet extends StatelessWidget {
     final cs = context.colorScheme;
 
     return FlClashSheetScaffold(
-      title: '连接详情',
+      title: tr("连接详情"),
       pillActions: [
         ui.IconButton(
-          tooltip: '复制目标主机',
-          onPressed: () => copyWithToast(context, '主机地址', c.displayHost),
+          tooltip: tr("复制目标主机"),
+          onPressed: () => copyWithToast(context, tr("主机地址"), c.displayHost),
           icon: const ui.GlyphIcon(AppIcons.copy, size: 18),
         ),
       ],
       children: [
         SheetSectionCard(
-          title: '连接信息',
+          title: tr("连接信息"),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           children: [
-            KeyValueRow(label: '目标主机', value: c.displayHost, mono: true),
+            KeyValueRow(label: tr("目标主机"), value: c.displayHost, mono: true),
             if (c.sniffHost.isNotEmpty && c.sniffHost != c.host) ...[
               const ui.Divider(height: 1),
-              KeyValueRow(label: '嗅探域名', value: c.sniffHost, mono: true),
+              KeyValueRow(label: tr("嗅探域名"), value: c.sniffHost, mono: true),
             ],
             const ui.Divider(height: 1),
             KeyValueRow(
-              label: '网络 / 类型',
+              label: tr("网络 / 类型"),
               value: '${c.network.toUpperCase()} ${c.type}'.trim(),
             ),
             const ui.Divider(height: 1),
             KeyValueRow(
-              label: '源地址',
+              label: tr("源地址"),
               value: '${c.sourceIP}:${c.sourcePort}',
               mono: true,
             ),
             if (c.destinationIP.isNotEmpty) ...[
               const ui.Divider(height: 1),
               KeyValueRow(
-                label: '目标 IP',
+                label: tr("目标 IP"),
                 value: '${c.destinationIP}:${c.destinationPort}',
                 mono: true,
               ),
             ],
             if (c.dnsMode.isNotEmpty) ...[
               const ui.Divider(height: 1),
-              KeyValueRow(label: 'DNS 模式', value: c.dnsMode),
+              KeyValueRow(label: tr("DNS 模式"), value: c.dnsMode),
             ],
             if (c.processPath.isNotEmpty) ...[
               const ui.Divider(height: 1),
-              KeyValueRow(label: '进程', value: c.processPath, mono: true),
+              KeyValueRow(label: tr("进程"), value: c.processPath, mono: true),
             ],
           ],
         ),
         const SizedBox(height: 12),
         SheetSectionCard(
-          title: '分流与流量',
+          title: tr("分流与流量"),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           children: [
             KeyValueRow(
-              label: '命中规则',
+              label: tr("命中规则"),
               value: c.ruleSummary.isEmpty ? '—' : c.ruleSummary,
             ),
             const ui.Divider(height: 1),
             KeyValueRow(
-              label: '代理链',
+              label: tr("代理链"),
               value: c.chainSummary.isEmpty ? '—' : c.chainSummary,
             ),
             const ui.Divider(height: 1),
             KeyValueRow(
-              label: '累计下载 / 上传',
+              label: tr("累计下载 / 上传"),
               value:
                   '↓ ${FormatUtils.formatBytes(c.download)} / ↑ ${FormatUtils.formatBytes(c.upload)}',
               mono: true,
@@ -515,14 +516,14 @@ class _ConnectionDetailSheet extends StatelessWidget {
             if (!c.closed) ...[
               const ui.Divider(height: 1),
               KeyValueRow(
-                label: '实时速率',
+                label: tr("实时速率"),
                 value:
                     '↓ ${FormatUtils.formatRate(c.downloadSpeed)} / ↑ ${FormatUtils.formatRate(c.uploadSpeed)}',
                 mono: true,
               ),
             ],
             const ui.Divider(height: 1),
-            KeyValueRow(label: '连接 ID', value: c.id, mono: true),
+            KeyValueRow(label: tr("连接 ID"), value: c.id, mono: true),
           ],
         ),
         if (!c.closed) ...[
@@ -539,7 +540,7 @@ class _ConnectionDetailSheet extends StatelessWidget {
                 Navigator.of(context).pop();
               }
             },
-            child: const Text('断开此连接'),
+            child: Text(tr("断开此连接")),
           ),
         ],
       ],

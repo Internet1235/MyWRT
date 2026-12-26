@@ -11,6 +11,7 @@ import 'proxy_icon_library.dart';
 import 'router_store.dart';
 import 'ssh_service.dart';
 import 'ubus_openclash_ext.dart';
+import 'package:maofan_router/ui/language.dart';
 
 export 'proxy_icon_library.dart';
 
@@ -162,7 +163,7 @@ class OpenClashController {
   String get openClashReleaseBranch =>
       uci.releaseBranch == 'dev' ? 'dev' : 'master';
 
-  String get updateChannelLabel => openClashReleaseBranch == 'dev' ? '测试版' : '正式版';
+  String get updateChannelLabel => openClashReleaseBranch == 'dev' ? tr("测试版") : tr("正式版");
 
   bool get pluginUpdateAvailable => _isRemoteNewer(
         uci.pluginVersion ?? store.openClash.pluginVersion,
@@ -583,11 +584,11 @@ class OpenClashController {
         final isDemo = store.activeDemoBackend != null;
         if (isDemo) {
           usingSshTunnel = false;
-          resolvedEndpointLabel = '测试模拟内核 · ${target.port}';
+          resolvedEndpointLabel = tr("测试模拟内核 · {0}", [target.port]);
         } else if (wantTunnel) {
           final profile = store.activeProfile;
           if (profile == null) {
-            throw const MihomoException('未找到当前路由器配置，无法建立 SSH 隧道');
+            throw MihomoException(tr("未找到当前路由器配置，无法建立 SSH 隧道"));
           }
           SshLocalTunnel? created;
           created = await store.sshService.openLocalTunnel(
@@ -607,7 +608,7 @@ class OpenClashController {
           _tunnelReconnectAttempts = 0;
           usingSshTunnel = true;
           effectiveUrl = 'http://127.0.0.1:${created.localPort}';
-          resolvedEndpointLabel = 'SSH 隧道 → 127.0.0.1:${target.port}';
+          resolvedEndpointLabel = tr("SSH 隧道 → 127.0.0.1:{0}", [target.port]);
         } else {
           usingSshTunnel = false;
           resolvedEndpointLabel = _formatHostPort(target.host, target.port);
@@ -677,7 +678,7 @@ class OpenClashController {
       } else if (candidate.preferSshTunnel) {
         final profile = store.activeProfile;
         if (profile == null) {
-          return (ok: false, message: '缺少路由器 SSH 配置', latencyMs: 0);
+          return (ok: false, message: tr("缺少路由器 SSH 配置"), latencyMs: 0);
         }
         tunnel = await store.sshService.openLocalTunnel(
           profile,
@@ -696,11 +697,11 @@ class OpenClashController {
       final ver = await probe.getVersion();
       sw.stop();
       final via = candidate.preferSshTunnel
-          ? 'SSH 隧道'
+          ? tr("SSH 隧道")
           : _formatHostPort(target.host, target.port);
       return (
         ok: true,
-        message: '连接成功 ($via) · ${ver.version} · ${sw.elapsedMilliseconds}ms',
+        message: tr("连接成功 ({0}) · {1} · {2}ms", [via, ver.version, sw.elapsedMilliseconds]),
         latencyMs: sw.elapsedMilliseconds,
       );
     } catch (e) {
@@ -719,7 +720,7 @@ class OpenClashController {
     _mihomo = null;
     _sshTunnel = null;
     mihomoConnected = false;
-    mihomoError = 'SSH 隧道已断开，正在尝试重连…';
+    mihomoError = tr("SSH 隧道已断开，正在尝试重连…");
     _bumpStatus();
     if (!_appPaused && _tunnelReconnectAttempts < 4) {
       final delaySec = 2 * (1 << _tunnelReconnectAttempts);
@@ -923,7 +924,7 @@ class OpenClashController {
       if (!silent) await refreshUciConfig();
       if (_disposed || store.sessionGen != _boundSessionGen) return;
       if (uciError != null || !uci.installed) {
-        updateCheckError = '无法读取路由器的更新通道';
+        updateCheckError = tr("无法读取路由器的更新通道");
         return;
       }
       final branch = openClashReleaseBranch;
@@ -942,7 +943,7 @@ class OpenClashController {
       latestCoreVersion = rel.coreLatest;
       lastUpdateCheckedAt = DateTime.now();
       if (rel.pluginLatest == null || rel.coreLatest == null) {
-        updateCheckError = '未能获取完整的$updateChannelLabel版本信息，请重新检查';
+        updateCheckError = tr("未能获取完整的{0}版本信息，请重新检查", [updateChannelLabel]);
       }
     } catch (e) {
       if (!silent) updateCheckError = e.toString();
@@ -1568,7 +1569,7 @@ class OpenClashController {
   Future<ActionResult> selectProxy(String groupName, String proxyName) async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     final prevGroup = proxies[groupName];
     if (prevGroup != null) {
@@ -1583,7 +1584,7 @@ class OpenClashController {
       if (store.activeDemoBackend != null) {
         unawaited(store.refreshProxyOutboundIp(force: true));
       }
-      return (ok: true, message: '$groupName 已切换为 $proxyName');
+      return (ok: true, message: tr("{0} 已切换为 {1}", [groupName, proxyName]));
     } catch (e) {
       if (prevGroup != null && !_disposed) {
         final reverted = Map<String, MihomoProxyNode>.of(proxies);
@@ -1591,21 +1592,21 @@ class OpenClashController {
         proxies = reverted;
         _bumpProxies();
       }
-      return (ok: false, message: '切换节点失败：$e');
+      return (ok: false, message: tr("切换节点失败：{0}", [e]));
     }
   }
 
   Future<ActionResult> unfixGroup(String groupName) async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     try {
       await client.unfixProxyGroup(groupName);
       await refreshProxies();
-      return (ok: true, message: '已取消固定 $groupName，恢复自动优选');
+      return (ok: true, message: tr("已取消固定 {0}，恢复自动优选", [groupName]));
     } catch (e) {
-      return (ok: false, message: '取消固定失败：$e');
+      return (ok: false, message: tr("取消固定失败：{0}", [e]));
     }
   }
 
@@ -1786,7 +1787,7 @@ class OpenClashController {
   Future<ActionResult> testSingleProxyDelayAction(String proxyName) async {
     final client = _mihomo;
     if (_disposed || client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     final sw = Stopwatch()..start();
     try {
@@ -1801,26 +1802,26 @@ class OpenClashController {
           sw.elapsedMilliseconds < 1500) {
         return (
           ok: false,
-          message: '$proxyName 内核测速失败：$detail',
+          message: tr("{0} 内核测速失败：{1}", [proxyName, detail]),
         );
       }
-      return (ok: true, message: '$proxyName：超时');
+      return (ok: true, message: tr("{0}：超时", [proxyName]));
     } on MihomoException catch (e) {
-      return (ok: false, message: '$proxyName 测速失败：${e.message}');
+      return (ok: false, message: tr("{0} 测速失败：{1}", [proxyName, e.message]));
     } catch (e) {
-      return (ok: false, message: '$proxyName 测速失败：$e');
+      return (ok: false, message: tr("{0} 测速失败：{1}", [proxyName, e]));
     }
   }
 
   Future<ActionResult> testGroupDelay(String groupName) async {
     final client = _mihomo;
     if (_disposed || client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     final group = proxies[groupName];
-    if (group == null) return (ok: false, message: '未找到策略组 $groupName');
+    if (group == null) return (ok: false, message: tr("未找到策略组 {0}", [groupName]));
     if (testingGroups.value.contains(groupName)) {
-      return (ok: true, message: '正在测速 $groupName…');
+      return (ok: true, message: tr("正在测速 {0}…", [groupName]));
     }
     testingGroups.value = {...testingGroups.value, groupName};
     try {
@@ -1870,7 +1871,7 @@ class OpenClashController {
           if (!hasProviderOnlyChild &&
               targets.isNotEmpty &&
               sw.elapsedMilliseconds >= (delayTimeoutMs * 0.75).round()) {
-            if (_disposed) return (ok: true, message: '测速完成');
+            if (_disposed) return (ok: true, message: tr("测速完成"));
             final updated = Map<String, MihomoProxyNode>.of(proxies);
             for (final child in targets) {
               delayNotifierFor(child).value = 0;
@@ -1883,7 +1884,7 @@ class OpenClashController {
             _bumpProxies();
             return (
               ok: true,
-              message: '$groupName 测速完成（0/${targets.length} 可用）',
+              message: tr("{0} 测速完成（0/{1} 可用）", [groupName, targets.length]),
             );
           }
           results = null;
@@ -1891,13 +1892,13 @@ class OpenClashController {
           return (ok: false, message: e.message);
         }
       } catch (e) {
-        return (ok: false, message: '测速失败：$e');
+        return (ok: false, message: tr("测速失败：{0}", [e]));
       } finally {
         sw.stop();
       }
 
       if (results != null && results.isNotEmpty) {
-        if (_disposed) return (ok: true, message: '测速完成');
+        if (_disposed) return (ok: true, message: tr("测速完成"));
         final updated = Map<String, MihomoProxyNode>.of(proxies);
         // First apply all returned delays directly (including nested leaf nodes).
         results.forEach((name, d) {
@@ -1936,7 +1937,7 @@ class OpenClashController {
         proxies = updated;
         _bumpProxies();
         final denom = testedCount > 0 ? testedCount : group.all.length;
-        return (ok: true, message: '$groupName 测速完成（$okCount/$denom 可用）');
+        return (ok: true, message: tr("{0} 测速完成（{1}/{2} 可用）", [groupName, okCount, denom]));
       }
 
       if (!groupEndpointUnsupported &&
@@ -1957,7 +1958,7 @@ class OpenClashController {
           _bumpProxies();
         }
         final denom = targets.isNotEmpty ? targets.length : group.all.length;
-        return (ok: true, message: '$groupName 测速完成（0/$denom 可用）');
+        return (ok: true, message: tr("{0} 测速完成（0/{1} 可用）", [groupName, denom]));
       }
 
       // Bounded-concurrency fallback (max 6 workers) using provider-aware
@@ -1997,12 +1998,12 @@ class OpenClashController {
         return (ok: false, message: controlPlaneError!.message);
       }
       if (completedCount == 0 && routeError != null) {
-        return (ok: false, message: '$groupName 测速失败：${routeError!.message}');
+        return (ok: false, message: tr("{0} 测速失败：{1}", [groupName, routeError!.message]));
       }
       if (!_disposed) _bumpProxies();
-      return (ok: true, message: '$groupName 测速完成（$okCount/${targets.length} 可用）');
+      return (ok: true, message: tr("{0} 测速完成（{1}/{2} 可用）", [groupName, okCount, targets.length]));
     } catch (e) {
-      return (ok: false, message: '测速失败：$e');
+      return (ok: false, message: tr("测速失败：{0}", [e]));
     } finally {
       if (!_disposed) {
         final s = Set<String>.of(testingGroups.value)..remove(groupName);
@@ -2014,16 +2015,16 @@ class OpenClashController {
   Future<ActionResult> updateProxyProvider(String name) async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     updatingProxyProviders.add(name);
     _bumpProxies();
     try {
       await client.updateProxyProvider(name);
       await refreshProxies();
-      return (ok: true, message: '代理集合 $name 已更新');
+      return (ok: true, message: tr("代理集合 {0} 已更新", [name]));
     } catch (e) {
-      return (ok: false, message: '更新失败：$e');
+      return (ok: false, message: tr("更新失败：{0}", [e]));
     } finally {
       updatingProxyProviders.remove(name);
       _bumpProxies();
@@ -2033,7 +2034,7 @@ class OpenClashController {
   Future<ActionResult> healthcheckProxyProvider(String name) async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     updatingProxyProviders.add(name);
     _bumpProxies();
@@ -2044,9 +2045,9 @@ class OpenClashController {
         timeoutMs: delayTimeoutMs,
       );
       await refreshProxies();
-      return (ok: true, message: '代理集合 $name 健康检查完成');
+      return (ok: true, message: tr("代理集合 {0} 健康检查完成", [name]));
     } catch (e) {
-      return (ok: false, message: '健康检查失败：$e');
+      return (ok: false, message: tr("健康检查失败：{0}", [e]));
     } finally {
       updatingProxyProviders.remove(name);
       _bumpProxies();
@@ -2058,7 +2059,7 @@ class OpenClashController {
         .where((p) => p.vehicleType.toLowerCase() == 'http')
         .toList();
     if (httpProviders.isEmpty) {
-      return (ok: true, message: '当前没有远程代理集合');
+      return (ok: true, message: tr("当前没有远程代理集合"));
     }
     var ok = 0;
     for (final p in httpProviders) {
@@ -2067,7 +2068,7 @@ class OpenClashController {
     }
     return (
       ok: ok > 0,
-      message: '已更新 $ok/${httpProviders.length} 个代理集合',
+      message: tr("已更新 {0}/{1} 个代理集合", [ok, httpProviders.length]),
     );
   }
 
@@ -2168,16 +2169,16 @@ class OpenClashController {
   Future<ActionResult> closeConnection(String id) async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     try {
       await client.closeConnection(id);
       activeConnections = activeConnections.where((c) => c.id != id).toList();
       activeConnectionCount = activeConnections.length;
       _bumpConnections();
-      return (ok: true, message: '已断开连接');
+      return (ok: true, message: tr("已断开连接"));
     } catch (e) {
-      return (ok: false, message: '断开连接失败：$e');
+      return (ok: false, message: tr("断开连接失败：{0}", [e]));
     }
   }
 
@@ -2186,9 +2187,9 @@ class OpenClashController {
   ) async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
-    if (list.isEmpty) return (ok: true, message: '没有可断开的连接');
+    if (list.isEmpty) return (ok: true, message: tr("没有可断开的连接"));
     var closed = 0;
     for (final c in list) {
       try {
@@ -2197,22 +2198,22 @@ class OpenClashController {
       } catch (_) {}
     }
     await _fetchOneShotConnectionsSummary();
-    return (ok: true, message: '已断开 $closed 条连接');
+    return (ok: true, message: tr("已断开 {0} 条连接", [closed]));
   }
 
   Future<ActionResult> closeAllConnections() async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     try {
       await client.closeAllConnections();
       activeConnections = const [];
       activeConnectionCount = 0;
       _bumpConnections();
-      return (ok: true, message: '已断开全部活动连接');
+      return (ok: true, message: tr("已断开全部活动连接"));
     } catch (e) {
-      return (ok: false, message: '断开全部连接失败：$e');
+      return (ok: false, message: tr("断开全部连接失败：{0}", [e]));
     }
   }
 
@@ -2245,16 +2246,16 @@ class OpenClashController {
   Future<ActionResult> updateRuleProvider(String name) async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     updatingRuleProviders.add(name);
     _bumpRules();
     try {
       await client.updateRuleProvider(name);
       await refreshRules(silent: true);
-      return (ok: true, message: '规则集合 $name 已更新');
+      return (ok: true, message: tr("规则集合 {0} 已更新", [name]));
     } catch (e) {
-      return (ok: false, message: '更新规则集失败：$e');
+      return (ok: false, message: tr("更新规则集失败：{0}", [e]));
     } finally {
       updatingRuleProviders.remove(name);
       _bumpRules();
@@ -2265,13 +2266,13 @@ class OpenClashController {
     final remote = ruleProviders
         .where((p) => p.vehicleType.toLowerCase() == 'http')
         .toList();
-    if (remote.isEmpty) return (ok: true, message: '当前没有远程规则集合');
+    if (remote.isEmpty) return (ok: true, message: tr("当前没有远程规则集合"));
     var ok = 0;
     for (final p in remote) {
       final res = await updateRuleProvider(p.name);
       if (res.ok) ok++;
     }
-    return (ok: ok > 0, message: '已更新 $ok/${remote.length} 个规则集合');
+    return (ok: ok > 0, message: tr("已更新 {0}/{1} 个规则集合", [ok, remote.length]));
   }
 
   // ==================== Logs ====================
@@ -2334,9 +2335,9 @@ class OpenClashController {
       await store.client.clearOpenClashRunLog();
       openClashRunLog = const [];
       _bumpLogs();
-      return (ok: true, message: '已清空 OpenClash 运行日志');
+      return (ok: true, message: tr("已清空 OpenClash 运行日志"));
     } catch (e) {
-      return (ok: false, message: '清空日志失败：$e');
+      return (ok: false, message: tr("清空日志失败：{0}", [e]));
     }
   }
 
@@ -2368,9 +2369,9 @@ class OpenClashController {
       try {
         await store.client.saveOpenClashUciOptions({'operation_mode': normalized});
         await refreshUciConfig();
-        return (ok: true, message: '已保存默认出站模式：$normalized');
+        return (ok: true, message: tr("已保存默认出站模式：{0}", [normalized]));
       } catch (e) {
-        return (ok: false, message: '保存模式失败：$e');
+        return (ok: false, message: tr("保存模式失败：{0}", [e]));
       }
     }
     final prev = configs;
@@ -2383,24 +2384,24 @@ class OpenClashController {
       return (
         ok: true,
         message: switch (normalized) {
-          'rule' => '已切换至规则分流 (Rule)',
-          'global' => '已切换至全局代理 (Global)',
-          'direct' => '已切换至全局直连 (Direct)',
-          _ => '已切换至 $normalized 模式',
+          'rule' => tr("已切换至规则分流 (Rule)"),
+          'global' => tr("已切换至全局代理 (Global)"),
+          'direct' => tr("已切换至全局直连 (Direct)"),
+          _ => tr("已切换至 {0} 模式", [normalized]),
         },
       );
     } catch (e) {
       configs = prev;
       _bumpStatus();
       _bumpProxies();
-      return (ok: false, message: '切换出站模式失败：$e');
+      return (ok: false, message: tr("切换出站模式失败：{0}", [e]));
     }
   }
 
   Future<ActionResult> patchCoreConfig(Map<String, dynamic> patch, String label) async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     try {
       await client.patchConfigs(patch);
@@ -2408,14 +2409,14 @@ class OpenClashController {
       _bumpStatus();
       return (ok: true, message: label);
     } catch (e) {
-      return (ok: false, message: '更新内核运行配置失败：$e');
+      return (ok: false, message: tr("更新内核运行配置失败：{0}", [e]));
     }
   }
 
   Future<ActionResult> reloadCoreConfig() async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     _pushBusy(true);
     try {
@@ -2424,9 +2425,9 @@ class OpenClashController {
         refreshProxies(),
         refreshRules(silent: true),
       ]);
-      return (ok: true, message: '已热重载内核配置');
+      return (ok: true, message: tr("已热重载内核配置"));
     } catch (e) {
-      return (ok: false, message: '重载配置失败：$e');
+      return (ok: false, message: tr("重载配置失败：{0}", [e]));
     } finally {
       _pushBusy(false);
     }
@@ -2435,16 +2436,16 @@ class OpenClashController {
   Future<ActionResult> restartCore() async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     _pushBusy(true);
     try {
       await client.restartCore();
       await Future<void>.delayed(const Duration(milliseconds: 900));
       await connectMihomo(forceReconnect: true);
-      return (ok: true, message: '已触发 Mihomo 内核重启');
+      return (ok: true, message: tr("已触发 Mihomo 内核重启"));
     } catch (e) {
-      return (ok: false, message: '重启内核失败：$e');
+      return (ok: false, message: tr("重启内核失败：{0}", [e]));
     } finally {
       _pushBusy(false);
     }
@@ -2453,40 +2454,40 @@ class OpenClashController {
   Future<ActionResult> flushFakeIp() async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     try {
       await client.flushFakeIpCache();
-      return (ok: true, message: '已清空 Fake-IP 缓存');
+      return (ok: true, message: tr("已清空 Fake-IP 缓存"));
     } catch (e) {
-      return (ok: false, message: '清空 Fake-IP 失败：$e');
+      return (ok: false, message: tr("清空 Fake-IP 失败：{0}", [e]));
     }
   }
 
   Future<ActionResult> flushDnsCache() async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     try {
       await client.flushDnsCache();
-      return (ok: true, message: '已清空内核 DNS 缓存');
+      return (ok: true, message: tr("已清空内核 DNS 缓存"));
     } catch (e) {
-      return (ok: false, message: '清空 DNS 缓存失败：$e');
+      return (ok: false, message: tr("清空 DNS 缓存失败：{0}", [e]));
     }
   }
 
   Future<ActionResult> upgradeGeo() async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      return (ok: false, message: '未连接到 Mihomo 控制面板');
+      return (ok: false, message: tr("未连接到 Mihomo 控制面板"));
     }
     _pushBusy(true);
     try {
       await client.upgradeGeo();
-      return (ok: true, message: '已触发 GEO 数据库更新');
+      return (ok: true, message: tr("已触发 GEO 数据库更新"));
     } catch (e) {
-      return (ok: false, message: '更新 GEO 失败：$e');
+      return (ok: false, message: tr("更新 GEO 失败：{0}", [e]));
     } finally {
       _pushBusy(false);
     }
@@ -2495,7 +2496,7 @@ class OpenClashController {
   Future<MihomoDnsResult> queryDns(String domain, String type) async {
     final client = _mihomo;
     if (client == null || !mihomoConnected) {
-      throw const MihomoException('请先启动 OpenClash 并连接控制面板');
+      throw MihomoException(tr("请先启动 OpenClash 并连接控制面板"));
     }
     return client.queryDns(domain, type: type);
   }
@@ -2518,10 +2519,10 @@ class OpenClashController {
       final name = path.split('/').last;
       return (
         ok: true,
-        message: restartService ? '已切换配置 $name 并重启 OpenClash' : '已切换配置为 $name',
+        message: restartService ? tr("已切换配置 {0} 并重启 OpenClash", [name]) : tr("已切换配置为 {0}", [name]),
       );
     } catch (e) {
-      return (ok: false, message: '切换配置失败：$e');
+      return (ok: false, message: tr("切换配置失败：{0}", [e]));
     } finally {
       _pushBusy(false);
     }
@@ -2531,9 +2532,9 @@ class OpenClashController {
     try {
       await store.client.deleteOpenClashConfigYaml(path);
       await refreshUciConfig();
-      return (ok: true, message: '已删除配置文件 ${path.split('/').last}');
+      return (ok: true, message: tr("已删除配置文件 {0}", [path.split('/').last]));
     } catch (e) {
-      return (ok: false, message: '删除配置失败：$e');
+      return (ok: false, message: tr("删除配置失败：{0}", [e]));
     }
   }
 
@@ -2541,9 +2542,9 @@ class OpenClashController {
     try {
       await store.client.saveOpenClashSubscription(sub);
       await refreshUciConfig();
-      return (ok: true, message: '订阅 ${sub.name} 已保存');
+      return (ok: true, message: tr("订阅 {0} 已保存", [sub.name]));
     } catch (e) {
-      return (ok: false, message: '保存订阅失败：$e');
+      return (ok: false, message: tr("保存订阅失败：{0}", [e]));
     }
   }
 
@@ -2551,9 +2552,9 @@ class OpenClashController {
     try {
       await store.client.deleteOpenClashSubscription(section);
       await refreshUciConfig();
-      return (ok: true, message: '已删除订阅 $name');
+      return (ok: true, message: tr("已删除订阅 {0}", [name]));
     } catch (e) {
-      return (ok: false, message: '删除订阅失败：$e');
+      return (ok: false, message: tr("删除订阅失败：{0}", [e]));
     }
   }
 
@@ -2563,14 +2564,14 @@ class OpenClashController {
       final res = await store.client.runOpenClashScript(scriptName);
       await refreshUciConfig();
       if (res.ok) {
-        return (ok: true, message: '$label完成');
+        return (ok: true, message: tr("{0}完成", [label]));
       }
       final detail = res.stderr.trim().isNotEmpty
           ? res.stderr.trim()
-          : (res.stdout.trim().isNotEmpty ? res.stdout.trim() : '退出码 ${res.code}');
-      return (ok: false, message: '$label失败：$detail');
+          : (res.stdout.trim().isNotEmpty ? res.stdout.trim() : tr("退出码 {0}", [res.code]));
+      return (ok: false, message: tr("{0}失败：{1}", [label, detail]));
     } catch (e) {
-      return (ok: false, message: '$label异常：$e');
+      return (ok: false, message: tr("{0}异常：{1}", [label, e]));
     } finally {
       _pushBusy(false);
     }
@@ -2593,10 +2594,10 @@ class OpenClashController {
       }
       return (
         ok: true,
-        message: restartService ? 'OpenClash 设置已保存并重启生效' : 'OpenClash 设置已保存',
+        message: restartService ? tr("OpenClash 设置已保存并重启生效") : tr("OpenClash 设置已保存"),
       );
     } catch (e) {
-      return (ok: false, message: '保存设置失败：$e');
+      return (ok: false, message: tr("保存设置失败：{0}", [e]));
     } finally {
       _pushBusy(false);
     }
@@ -2746,10 +2747,10 @@ class OpenClashController {
     final primaryUri = Uri.tryParse(trimmed);
     if (primaryUri == null ||
         !(primaryUri.scheme == 'http' || primaryUri.scheme == 'https')) {
-      return (ok: false, message: '请输入有效的 HTTP/HTTPS 图标库 JSON 链接');
+      return (ok: false, message: tr("请输入有效的 HTTP/HTTPS 图标库 JSON 链接"));
     }
     if (loadingIconLibrary) {
-      return (ok: false, message: '正在加载图标库，请稍候');
+      return (ok: false, message: tr("正在加载图标库，请稍候"));
     }
     loadingIconLibrary = true;
     _bumpProxies();
@@ -2765,7 +2766,7 @@ class OpenClashController {
         body = await _fetchRemoteText(fbUri);
         effectiveUrl = fb;
       }
-      if (_disposed) return (ok: false, message: '已取消');
+      if (_disposed) return (ok: false, message: tr("已取消"));
       final parsed = ProxyIconLibraryParser.parse(
         body,
         sourceUrl: effectiveUrl,
@@ -2774,7 +2775,7 @@ class OpenClashController {
       if (parsed.isEmpty) {
         return (
           ok: false,
-          message: '未识别到有效图标数据，请确认链接返回标准 JSON 图标库或 Zashboard 映射表',
+          message: tr("未识别到有效图标数据，请确认链接返回标准 JSON 图标库或 Zashboard 映射表"),
         );
       }
       if (parsed.library != null) {
@@ -2800,18 +2801,18 @@ class OpenClashController {
         _bumpProxies();
         final matched = matchedGroupIconCount;
         final suffix = orderedGroups.isNotEmpty
-            ? '，已匹配 $matched/${orderedGroups.length} 个策略组'
+            ? tr("，已匹配 {0}/{1} 个策略组", [matched, orderedGroups.length])
             : '';
         return (
           ok: true,
-          message: '已加载 ${lib.name}（${lib.icons.length} 个图标$suffix）',
+          message: tr("已加载 {0}（{1} 个图标{2}）", [lib.name, lib.icons.length, suffix]),
         );
       }
 
       final added = await _mergeReflectRules(parsed.reflectRules);
-      return (ok: true, message: '已导入 $added 条 Zashboard 图标映射规则');
+      return (ok: true, message: tr("已导入 {0} 条 Zashboard 图标映射规则", [added]));
     } catch (e) {
-      return (ok: false, message: '加载图标库失败：$e');
+      return (ok: false, message: tr("加载图标库失败：{0}", [e]));
     } finally {
       loadingIconLibrary = false;
       _bumpProxies();
@@ -2820,10 +2821,10 @@ class OpenClashController {
 
   Future<ActionResult> refreshIconLibrary(String libraryId) async {
     final idx = iconLibraries.indexWhere((l) => l.id == libraryId);
-    if (idx < 0) return (ok: false, message: '未找到目标图标库');
+    if (idx < 0) return (ok: false, message: tr("未找到目标图标库"));
     final lib = iconLibraries[idx];
     if (lib.url.isEmpty) {
-      return (ok: false, message: '本地导入的图标库不支持在线刷新');
+      return (ok: false, message: tr("本地导入的图标库不支持在线刷新"));
     }
     return loadIconLibraryFromUrl(lib.url, nameOverride: lib.name);
   }
@@ -2859,7 +2860,7 @@ class OpenClashController {
     if (parsed.isEmpty) {
       return (
         ok: false,
-        message: 'JSON 解析失败：请粘贴标准图标库 JSON 或 Zashboard 导出的 icon-reflect-list',
+        message: tr("JSON 解析失败：请粘贴标准图标库 JSON 或 Zashboard 导出的 icon-reflect-list"),
       );
     }
     if (parsed.library != null) {
@@ -2870,10 +2871,10 @@ class OpenClashController {
       await store.prefs.setBool('oc_show_group_icons', true);
       await _persistIconLibraries();
       _bumpProxies();
-      return (ok: true, message: '已导入图标库 ${lib.name}（${lib.icons.length} 个图标）');
+      return (ok: true, message: tr("已导入图标库 {0}（{1} 个图标）", [lib.name, lib.icons.length]));
     }
     final count = await _mergeReflectRules(parsed.reflectRules);
-    return (ok: true, message: '已导入 $count 条节点组图标映射规则');
+    return (ok: true, message: tr("已导入 {0} 条节点组图标映射规则", [count]));
   }
 
   Future<int> _mergeReflectRules(List<ProxyIconReflectRule> incoming) async {

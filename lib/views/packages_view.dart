@@ -12,6 +12,7 @@ import '../data/ubus_openwrt_ext.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
 import '../ui/perf_utils.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Bottom-sheet entry point for OpenWrt Package Manager (triggered from Apps `+`).
 Future<void> showPackageManagerSheet(BuildContext context, RouterStore store) {
@@ -32,7 +33,7 @@ class _PackageManagerSheetPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FlClashSheetScaffold(
-      title: '软件包管理',
+      title: tr("软件包管理"),
       loading: store.busyNotifier,
       pillActions: [
         BarRefreshIconButton(
@@ -60,7 +61,7 @@ class PackagesPage extends StatelessWidget {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('软件包'),
+        title: Text(tr("软件包")),
         loading: store.busyNotifier,
         pillActions: [
           BarRefreshIconButton(
@@ -187,7 +188,7 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
       _showCommandResultDialog(title, res);
     } catch (e) {
       if (mounted) {
-        showToast(context, '执行失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("执行失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _runningCmd = false);
@@ -197,10 +198,10 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
   Future<void> _installNamedOrUrl() async {
     final target = _installNameCtrl.text.trim();
     if (target.isEmpty) {
-      showToast(context, '请输入软件包名或 URL', level: ui.BannerLevel.warning);
+      showToast(context, tr("请输入软件包名或 URL"), level: ui.BannerLevel.warning);
       return;
     }
-    await _runAction('安装 $target', 'install', target);
+    await _runAction(tr("安装 {0}", [target]), 'install', target);
   }
 
   Future<void> _uploadAndInstall() async {
@@ -214,10 +215,10 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
     if (isApk) {
       final confirmed = await showConfirmDialog(
         context,
-        title: '安装本地 APK 软件包',
+        title: tr("安装本地 APK 软件包"),
         message:
-            '本地上传的「${picked.name}」未经远端仓库签名验证，安装时将启用 --allow-untrusted。\n请确认该安装包来源可信后继续。',
-        confirmLabel: '信任并安装',
+            tr("本地上传的「{0}」未经远端仓库签名验证，安装时将启用 --allow-untrusted。\n请确认该安装包来源可信后继续。", [picked.name]),
+        confirmLabel: tr("信任并安装"),
       );
       if (!confirmed || !mounted) return;
       allowUntrusted = true;
@@ -245,10 +246,10 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
       await widget.store.refreshPackages(showIndicator: true);
       unawaited(widget.store.refreshApps());
       if (!mounted || widget.store.sessionGen != targetGen) return;
-      _showCommandResultDialog('安装 ${picked.name}', res);
+      _showCommandResultDialog(tr("安装 {0}", [picked.name]), res);
     } catch (e) {
       if (mounted) {
-        showToast(context, '上传安装失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("上传安装失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _runningCmd = false);
@@ -288,18 +289,18 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
     ui.showFloatingDialog<void>(
       context: context,
       child: ui.AlertDialog(
-        title: '$title（退出码 ${res.code}）',
+        title: tr("{0}（退出码 {1}）", [title, res.code]),
         actions: [
           ui.TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
+            child: Text(tr("关闭")),
           ),
         ],
         child: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
             child: Text(
-              output.isEmpty ? (res.ok ? '执行完成' : '未返回输出') : output,
+              output.isEmpty ? (res.ok ? tr("执行完成") : tr("未返回输出")) : output,
               style: ui.AppTextStyle.caption1
                   .of(context)
                   .toTabular,
@@ -359,7 +360,7 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  '已安装 $installedCount  ·  可升级 $updatesCount  ·  共 ${pkgs.length}',
+                                  tr("已安装 {0}  ·  可升级 {1}  ·  共 {2}", [installedCount, updatesCount, pkgs.length]),
                                   style: ui.AppTextStyle.footnote
                                       .of(context, emphasized: true)
                                       .toTabular,
@@ -394,7 +395,7 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                                   ),
                                 ),
                                 Text(
-                                  '可用 ${FormatUtils.formatBytes(mount.freeBytes)} / ${FormatUtils.formatBytes(mount.sizeBytes)}',
+                                  tr("可用 {0} / {1}", [FormatUtils.formatBytes(mount.freeBytes), FormatUtils.formatBytes(mount.sizeBytes)]),
                                   style: ui.AppTextStyle.caption1
                                       .of(context)
                                       .toTabular,
@@ -407,16 +408,16 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                             children: [
                               _PackageAction(
                                 icon: AppIcons.refresh,
-                                label: _runningCmd ? '处理中' : '更新列表',
+                                label: _runningCmd ? tr("处理中") : tr("更新列表"),
                                 onPressed: _runningCmd
                                     ? null
-                                    : () => _runAction('更新软件包列表', 'update'),
+                                    : () => _runAction(tr("更新软件包列表"), 'update'),
                               ),
                               _PackageAction(
                                 icon: _showInstaller
                                     ? ui.Glyphs.close
                                     : AppIcons.plus,
-                                label: _showInstaller ? '收起安装' : '安装软件包',
+                                label: _showInstaller ? tr("收起安装") : tr("安装软件包"),
                                 onPressed: _runningCmd
                                     ? null
                                     : () {
@@ -429,7 +430,7 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                               ),
                               _PackageAction(
                                 icon: AppIcons.settings,
-                                label: '软件源',
+                                label: tr("软件源"),
                                 onPressed: _openFeedsEditor,
                               ),
                             ],
@@ -439,8 +440,8 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                               borderRadius: ui.AppRadius.all(12),
                               child: ui.TextField(
                                 controller: _installNameCtrl,
-                                decoration: const ui.InputDecoration(
-                                  hintText: '软件包名或 .ipk / .apk 链接',
+                                decoration: ui.InputDecoration(
+                                  hintText: tr("软件包名或 .ipk / .apk 链接"),
                                 ),
                               ),
                             ),
@@ -449,7 +450,7 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                               children: [
                                 Expanded(
                                   child: ui.TonalButton(
-                                    label: '上传安装',
+                                    label: tr("上传安装"),
                                     glyph: AppIcons.backupCloud,
                                     onPressed: _runningCmd
                                         ? null
@@ -461,7 +462,7 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                                     onPressed: _runningCmd
                                         ? null
                                         : _installNamedOrUrl,
-                                    child: const Text('安装'),
+                                    child: Text(tr("安装")),
                                   ),
                                 ),
                               ],
@@ -473,17 +474,17 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                     ),
                     ui.SearchField(
                       focusNode: _searchFocus,
-                      hintText: '搜索软件包名称或描述',
+                      hintText: tr("搜索软件包名称或描述"),
                       fill: ui.SurfaceLevel.card.colorOf(cs),
                       onChanged: (v) => setState(() => _query = v),
                     ),
                     ui.SegmentedControl<String>(
                       value: _filterTab,
-                      segments: const [
-                        ('installed', '已安装'),
-                        ('available', '可安装'),
-                        ('updates', '可升级'),
-                        ('all', '全部'),
+                      segments: [
+                        ('installed', tr("已安装")),
+                        ('available', tr("可安装")),
+                        ('updates', tr("可升级")),
+                        ('all', tr("全部")),
                       ],
                       onChanged: (v) {
                         dismissKeyboardFocus();
@@ -507,7 +508,7 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                 sliver: SliverToBoxAdapter(
                   child: DashboardCard(
                     child: Text(
-                      '读取软件包失败：${store.packagesError}',
+                      tr("读取软件包失败：{0}", [store.packagesError]),
                       style: ui.AppTextStyle.footnote
                           .of(context)
                           .copyWith(color: cs.destructive),
@@ -524,8 +525,8 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                     child: Center(
                       child: Text(
                         _filterTab == 'available'
-                            ? '当前列表为空，请先点击“更新列表”拉取索引'
-                            : '没有匹配的软件包',
+                            ? tr("当前列表为空，请先点击“更新列表”拉取索引")
+                            : tr("没有匹配的软件包"),
                         style: ui.AppTextStyle.footnote
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -603,15 +604,15 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                                   onPressed: _runningCmd
                                       ? null
                                       : () => _runAction(
-                                          '升级 ${pkg.name}',
+                                          tr("升级 {0}", [pkg.name]),
                                           'upgrade',
                                           pkg.name,
                                         ),
-                                  child: const Text('升级'),
+                                  child: Text(tr("升级")),
                                 ),
                               if (pkg.installed)
                                 ui.TonalChip(
-                                  label: '卸载',
+                                  label: tr("卸载"),
                                   color: ui.SurfaceLevel.block.colorOf(cs),
                                   foregroundColor: cs.onSurfaceVariant,
                                   onPressed: _runningCmd
@@ -619,14 +620,14 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                                       : () async {
                                           final ok = await showConfirmDialog(
                                             context,
-                                            title: '确认卸载软件包',
-                                            message: '确定卸载 ${pkg.name}？',
-                                            confirmLabel: '卸载',
+                                            title: tr("确认卸载软件包"),
+                                            message: tr("确定卸载 {0}？", [pkg.name]),
+                                            confirmLabel: tr("卸载"),
                                             destructive: true,
                                           );
                                           if (ok && mounted) {
                                             await _runAction(
-                                              '卸载 ${pkg.name}',
+                                              tr("卸载 {0}", [pkg.name]),
                                               'remove',
                                               pkg.name,
                                             );
@@ -635,13 +636,13 @@ class _PackageManagerContentState extends State<_PackageManagerContent> {
                                 )
                               else
                                 ui.TonalChip(
-                                  label: '安装',
+                                  label: tr("安装"),
                                   color: cs.primaryContainer,
                                   foregroundColor: cs.onPrimaryContainer,
                                   onPressed: _runningCmd
                                       ? null
                                       : () => _runAction(
-                                          '安装 ${pkg.name}',
+                                          tr("安装 {0}", [pkg.name]),
                                           'install',
                                           pkg.name,
                                         ),
@@ -749,7 +750,7 @@ class _FeedsConfigViewState extends State<_FeedsConfigView> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        showToast(context, '读取软件源失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("读取软件源失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -764,11 +765,11 @@ class _FeedsConfigViewState extends State<_FeedsConfigView> {
         customFeeds: _customCtrl.text,
       );
       if (!mounted) return;
-      showToast(context, '软件源配置已保存', level: ui.BannerLevel.success);
+      showToast(context, tr("软件源配置已保存"), level: ui.BannerLevel.success);
       Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
-        showToast(context, '保存失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("保存失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -786,7 +787,7 @@ class _FeedsConfigViewState extends State<_FeedsConfigView> {
         )
       else ...[
         SheetSectionCard(
-          title: '发行版软件源 (${_backend.label})',
+          title: tr("发行版软件源 ({0})", [_backend.label]),
           children: [
             ui.TextField(
               controller: _distCtrl,
@@ -798,7 +799,7 @@ class _FeedsConfigViewState extends State<_FeedsConfigView> {
         ),
         const SizedBox(height: 14),
         SheetSectionCard(
-          title: '自定义软件源',
+          title: tr("自定义软件源"),
           children: [
             ui.TextField(
               controller: _customCtrl,
@@ -811,14 +812,14 @@ class _FeedsConfigViewState extends State<_FeedsConfigView> {
         const SizedBox(height: 16),
         ui.FilledButton(
           onPressed: _saving ? null : _save,
-          child: Text(_saving ? '保存中...' : '保存软件源配置'),
+          child: Text(_saving ? tr("保存中...") : tr("保存软件源配置")),
         ),
       ],
     ];
 
     if (widget.asSheet) {
       return FlClashSheetScaffold(
-        title: '配置软件源',
+        title: tr("配置软件源"),
         showBack: widget.showBack,
         children: children,
       );
@@ -827,7 +828,7 @@ class _FeedsConfigViewState extends State<_FeedsConfigView> {
       backgroundColor: ui.SurfaceLevel.page.colorOf(cs),
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
-        title: const Text('配置软件源'),
+        title: Text(tr("配置软件源")),
         showBack: true,
       ),
       body: Builder(

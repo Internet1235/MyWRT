@@ -12,6 +12,7 @@ import '../data/router_store.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
 import 'router_manager_sheet.dart';
+import 'package:maofan_router/ui/language.dart';
 
 Future<void> _openExternalLink(
   BuildContext context,
@@ -36,13 +37,47 @@ class AppSettingsPage extends StatefulWidget {
 }
 
 class _AppSettingsPageState extends State<AppSettingsPage> {
+  Map<String, String> get languages => {
+    'system': tr('跟随系统'),
+    'zh_CN': '简体中文',
+    'zh_TW': '繁體中文',
+    'ja': '日本語',
+    'en': 'English',
+  };
+
+  Future<void> _chooseLanguage() async {
+    final selected = await ui.showSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              CardSectionTitle(title: tr("语言"), glyph: AppIcons.globe),
+              for (final entry in languages.entries)
+                ui.Chip(
+                  label: entry.value,
+                  selected: widget.store.languageKey == entry.key,
+                  onPressed: () => Navigator.pop(context, entry.key),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (selected != null && mounted) await widget.store.setLanguage(selected);
+  }
+
   Future<void> _confirmLogout() async {
     dismissKeyboardFocus();
     final ok = await showConfirmDialog(
       context,
-      title: '断开当前会话',
-      message: '退出当前登录并返回登录页？',
-      confirmLabel: '退出',
+      title: tr("断开当前会话"),
+      message: tr("退出当前登录并返回登录页？"),
+      confirmLabel: tr("退出"),
     );
     if (!ok || !mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -50,16 +85,16 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
   }
 
   String _themeModeLabel(String key) => switch (key) {
-    'light' => '浅色',
-    'dark' => '深色',
-    _ => '跟随系统',
+    'light' => tr("浅色"),
+    'dark' => tr("深色"),
+    _ => tr("跟随系统"),
   };
 
   String _seedPresetLabel(int argb) {
     for (final (name, value) in themeSeedPresets) {
-      if (value == argb) return name;
+      if (value == argb) return tr(name);
     }
-    return '自定义';
+    return tr("自定义");
   }
 
   Future<void> _exportAppLogs() async {
@@ -79,12 +114,12 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
       } catch (_) {}
       if (!mounted) return;
       if (saved) {
-        showToast(context, '已导出日志 $fileName', level: ui.BannerLevel.success);
+        showToast(context, tr("已导出日志 {0}", [fileName]), level: ui.BannerLevel.success);
         return;
       }
     } catch (_) {}
     if (!mounted) return;
-    await copyWithToast(context, '最近 3 次启动日志', content);
+    await copyWithToast(context, tr("最近 3 次启动日志"), content);
   }
 
   void _openAppLogsSheet() {
@@ -115,7 +150,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('应用设置'),
+        title: Text(tr("应用设置")),
         loading: store.busyNotifier,
       ),
       body: ListenableBuilder(
@@ -138,13 +173,14 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
+        if (store.showMaofanNotice) MaofanMissingBanner(store: store),
         DashboardCard(
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
           child: Column(
             children: [
               _SettingsNavRow(
                 glyph: AppIcons.palette,
-                title: '外观',
+                title: tr("外观"),
                 subtitle: '${_themeModeLabel(store.themeModeKey)} · ${_seedPresetLabel(store.seedArgb)}',
                 onTap: () => Navigator.of(context).push(
                   ui.CardPageRoute<void>(
@@ -157,9 +193,19 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
                 child: ui.Divider(height: 1),
               ),
               _SettingsNavRow(
+                glyph: AppIcons.globe,
+                title: tr("语言"),
+                trailingText: languages[store.languageKey] ?? tr('跟随系统'),
+                onTap: _chooseLanguage,
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: ui.Divider(height: 1),
+              ),
+              _SettingsNavRow(
                 glyph: AppIcons.router,
-                title: '已保存路由器管理',
-                trailingText: '${store.routerProfiles.length} 台',
+                title: tr("已保存路由器管理"),
+                trailingText: tr("{0} 台", [store.routerProfiles.length]),
                 onTap: () => showRouterManagerSheet(context, store),
               ),
               const Padding(
@@ -168,9 +214,9 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
               ),
               _SettingsNavRow(
                 glyph: AppIcons.globe,
-                title: '关于',
-                subtitle: '检查更新 · ${store.appVersionLabel}',
-                trailingText: store.hasAppUpdate ? '有新版本' : '',
+                title: tr("关于"),
+                subtitle: tr("检查更新 · {0}", [store.appVersionLabel]),
+                trailingText: store.hasAppUpdate ? tr("有新版本") : '',
                 onTap: () => Navigator.of(context).push(
                   ui.CardPageRoute<void>(
                     builder: (_) => AboutPage(store: store),
@@ -189,9 +235,9 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
             spacing: 12,
             children: [
               CardSectionTitle(
-                title: '运行日志',
+                title: tr("运行日志"),
                 subtitle:
-                    '保留最近 ${AppLogger.maxSessions} 次启动 · 当前 ${AppLogger.instance.sessionCount} 次 / ${AppLogger.instance.totalEntryCount} 条',
+                    tr("保留最近 {0} 次启动 · 当前 {1} 次 / {2} 条", [AppLogger.maxSessions, AppLogger.instance.sessionCount, AppLogger.instance.totalEntryCount]),
                 glyph: AppIcons.logs,
               ),
               Row(
@@ -199,7 +245,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
                 children: [
                   Expanded(
                     child: ui.TonalButton(
-                      label: '查看日志',
+                      label: tr("查看日志"),
                       glyph: AppIcons.listLines,
                       size: ui.TonalButtonSize.section,
                       onPressed: _openAppLogsSheet,
@@ -208,7 +254,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
                   Expanded(
                     child: ui.FilledButton(
                       onPressed: _exportAppLogs,
-                      child: const Text('导出日志'),
+                      child: Text(tr("导出日志")),
                     ),
                   ),
                 ],
@@ -223,7 +269,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
             height: 46,
             child: ui.OutlinedButton(
               onPressed: _confirmLogout,
-              child: const Text('断开当前会话 / 返回登录页'),
+              child: Text(tr("断开当前会话 / 返回登录页")),
             ),
           ),
         ),
@@ -246,7 +292,7 @@ class AppearanceSettingsPage extends StatelessWidget {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('外观'),
+        title: Text(tr("外观")),
         loading: store.busyNotifier,
       ),
       body: ListenableBuilder(
@@ -262,16 +308,16 @@ class AppearanceSettingsPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 14,
                   children: [
-                    const CardSectionTitle(
-                      title: '主题模式',
+                    CardSectionTitle(
+                      title: tr("主题模式"),
                       glyph: AppIcons.palette,
                     ),
                     ui.SegmentedControl<String>(
                       value: store.themeModeKey,
-                      segments: const [
-                        ('system', '跟随系统'),
-                        ('light', '浅色'),
-                        ('dark', '深色'),
+                      segments: [
+                        ('system', tr("跟随系统")),
+                        ('light', tr("浅色")),
+                        ('dark', tr("深色")),
                       ],
                       onChanged: store.setThemeModeKey,
                     ),
@@ -285,7 +331,7 @@ class AppearanceSettingsPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 14,
                   children: [
-                    const CardSectionTitle(title: '主题配色'),
+                    CardSectionTitle(title: tr("主题配色")),
                     Wrap(
                       spacing: 10,
                       runSpacing: 10,
@@ -304,18 +350,18 @@ class AppearanceSettingsPage extends StatelessWidget {
                       spacing: 6,
                       children: [
                         Text(
-                          '色彩风格',
+                          tr("色彩风格"),
                           style: ui.AppTextStyle.footnote
                               .of(context, emphasized: true)
                               .copyWith(color: cs.onSurfaceVariant),
                         ),
                         ui.SegmentedControl<String>(
                           value: store.colorStyleKey,
-                          segments: const [
-                            ('vivid', '鲜艳'),
-                            ('soft', '柔和'),
-                            ('tinted', '轻染'),
-                            ('monochrome', '单色'),
+                          segments: [
+                            ('vivid', tr("鲜艳")),
+                            ('soft', tr("柔和")),
+                            ('tinted', tr("轻染")),
+                            ('monochrome', tr("单色")),
                           ],
                           onChanged: store.setColorStyleKey,
                         ),
@@ -331,23 +377,23 @@ class AppearanceSettingsPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 14,
                   children: [
-                    const CardSectionTitle(title: '材质与显示'),
+                    CardSectionTitle(title: tr("材质与显示")),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 6,
                       children: [
                         Text(
-                          '液态玻璃',
+                          tr("液态玻璃"),
                           style: ui.AppTextStyle.footnote
                               .of(context, emphasized: true)
                               .copyWith(color: cs.onSurfaceVariant),
                         ),
                         ui.SegmentedControl<String>(
                           value: store.glassQualityKey,
-                          segments: const [
-                            ('standard', '标准'),
-                            ('ultra', '超清'),
-                            ('off', '关闭'),
+                          segments: [
+                            ('standard', tr("标准")),
+                            ('ultra', tr("超清")),
+                            ('off', tr('关闭功能')),
                           ],
                           onChanged: store.setGlassQualityKey,
                         ),
@@ -362,7 +408,7 @@ class AppearanceSettingsPage extends StatelessWidget {
                         children: [
                           Expanded(
                             child: Text(
-                              'OLED 纯黑深色背景',
+                              tr("OLED 纯黑深色背景"),
                               style: ui.AppTextStyle.subheadline.of(
                                 context,
                                 emphasized: true,
@@ -411,14 +457,14 @@ class AboutPage extends StatelessWidget {
     final cs = context.colorScheme;
     final latest = store.latestAppRelease;
     final updateStatusText = store.checkingAppUpdate
-        ? '正在检查最新版本…'
+        ? tr("正在检查最新版本…")
         : store.hasAppUpdate && latest != null
-        ? '发现新版本 v${latest.version}（当前 v${store.appVersionName}）'
+        ? tr("发现新版本 v{0}（当前 v{1}）", [latest.version, store.appVersionName])
         : store.appUpdateCheckError != null
         ? store.appUpdateCheckError!
         : latest != null
-        ? '当前已是最新版本 (v${store.appVersionName})'
-        : '点击检查 GitHub Releases 最新版本';
+        ? tr("当前已是最新版本 (v{0})", [store.appVersionName])
+        : tr("点击检查 GitHub Releases 最新版本");
 
     return DashboardCard(
       padding: const EdgeInsets.all(18),
@@ -427,11 +473,11 @@ class AboutPage extends StatelessWidget {
         spacing: 12,
         children: [
           CardSectionTitle(
-            title: '检查更新',
+            title: tr("检查更新"),
             glyph: AppIcons.download,
             trailing: store.hasAppUpdate && latest != null
                 ? StatusPill(
-                    label: '新版本 v${latest.version}',
+                    label: tr("新版本 v{0}", [latest.version]),
                     tone: StatusTone.success,
                     compact: true,
                   )
@@ -452,14 +498,14 @@ class AboutPage extends StatelessWidget {
                     spacing: 2,
                     children: [
                       Text(
-                        '每次打开自动检查更新',
+                        tr("每次打开自动检查更新"),
                         style: ui.AppTextStyle.subheadline.of(
                           context,
                           emphasized: true,
                         ),
                       ),
                       Text(
-                        '有新版本时在主页顶部提醒',
+                        tr("有新版本时在主页顶部提醒"),
                         style: ui.AppTextStyle.caption1
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -485,7 +531,7 @@ class AboutPage extends StatelessWidget {
                     spacing: 2,
                     children: [
                       Text(
-                        '手动检查更新',
+                        tr("手动检查更新"),
                         style: ui.AppTextStyle.subheadline.of(
                           context,
                           emphasized: true,
@@ -515,7 +561,7 @@ class AboutPage extends StatelessWidget {
                   )
                 else
                   ui.TonalButton(
-                    label: '立即检查',
+                    label: tr("立即检查"),
                     size: ui.TonalButtonSize.compact,
                     onPressed: () => _manualCheckUpdate(context),
                   ),
@@ -579,20 +625,20 @@ class AboutPage extends StatelessWidget {
                               context,
                               store,
                               latest.apkDownloadUrl ?? latest.htmlUrl,
-                              label: '安装包下载链接',
+                              label: tr("安装包下载链接"),
                             ),
                           ),
-                          child: const Text('前往下载'),
+                          child: Text(tr("前往下载")),
                         ),
                       ),
                       ui.TonalButton(
-                        label: '发布页',
+                        label: tr("发布页"),
                         onPressed: () => unawaited(
                           _openExternalLink(
                             context,
                             store,
                             latest.htmlUrl,
-                            label: '发布页链接',
+                            label: tr("发布页链接"),
                           ),
                         ),
                       ),
@@ -648,7 +694,7 @@ class AboutPage extends StatelessWidget {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('关于'),
+        title: Text(tr("关于")),
         loading: store.busyNotifier,
       ),
       body: ListenableBuilder(
@@ -682,13 +728,13 @@ class AboutPage extends StatelessWidget {
                       tone: StatusTone.info,
                       onPressed: () => copyWithToast(
                         context,
-                        '版本号',
+                        tr("版本号"),
                         'MyWRT ${store.appVersionLabel}',
                       ),
                     ),
                     const SizedBox(height: 14),
                     Text(
-                      '全原生 OpenWrt / ImmortalWrt 移动端路由管家。基于 Flutter 与开源 prism_ui 液态玻璃组件库构建，通过 uBus 与原生 SSH 直连路由器，提供状态监控、终端管控、网络配置、系统运维与 OpenClash 完整管理体验。',
+                      tr("全原生 OpenWrt / ImmortalWrt 移动端路由管家。基于 Flutter 与开源 prism_ui 液态玻璃组件库构建，通过 uBus 与原生 SSH 直连路由器，提供状态监控、终端管控、网络配置、系统运维与 OpenClash 完整管理体验。"),
                       textAlign: TextAlign.center,
                       style: ui.AppTextStyle.footnote
                           .of(context)
@@ -709,15 +755,15 @@ class AboutPage extends StatelessWidget {
                   children: [
                     _SettingsNavRow(
                       glyph: AppIcons.globe,
-                      title: '项目主页',
-                      subtitle: 'GitHub 开源仓库与版本发布',
+                      title: tr("项目主页"),
+                      subtitle: tr("GitHub 开源仓库与版本发布"),
                       trailingText: 'GitHub',
                       onTap: () => unawaited(
                         _openExternalLink(
                           context,
                           store,
                           RouterStore.appProjectUrl,
-                          label: '项目主页链接',
+                          label: tr("项目主页链接"),
                         ),
                       ),
                     ),
@@ -727,15 +773,15 @@ class AboutPage extends StatelessWidget {
                     ),
                     _SettingsNavRow(
                       glyph: AppIcons.logs,
-                      title: '反馈（Issues）',
-                      subtitle: '提交问题反馈、兼容报告与功能建议',
+                      title: tr("反馈（Issues）"),
+                      subtitle: tr("提交问题反馈、兼容报告与功能建议"),
                       trailingText: 'Issues',
                       onTap: () => unawaited(
                         _openExternalLink(
                           context,
                           store,
                           RouterStore.appIssuesUrl,
-                          label: 'Issues 反馈链接',
+                          label: tr("Issues 反馈链接"),
                         ),
                       ),
                     ),
@@ -745,15 +791,15 @@ class AboutPage extends StatelessWidget {
                     ),
                     _SettingsNavRow(
                       glyph: AppIcons.link,
-                      title: '开发者主页',
-                      subtitle: '访问作者 GitHub 主页了解更多项目',
+                      title: tr("开发者主页"),
+                      subtitle: tr("访问作者 GitHub 主页了解更多项目"),
                       trailingText: '@liuayueeryuan0313',
                       onTap: () => unawaited(
                         _openExternalLink(
                           context,
                           store,
                           RouterStore.appDeveloperUrl,
-                          label: '开发者主页链接',
+                          label: tr("开发者主页链接"),
                         ),
                       ),
                     ),
@@ -769,9 +815,9 @@ class AboutPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 10,
                   children: [
-                    const CardSectionTitle(
-                      title: '第三方库声明',
-                      subtitle: '感谢以下开源项目与生态支持',
+                    CardSectionTitle(
+                      title: tr("第三方库声明"),
+                      subtitle: tr("感谢以下开源项目与生态支持"),
                       glyph: AppIcons.packageBox,
                     ),
                     for (var i = 0; i < _thirdPartyLibraries.length; i++) ...[
@@ -785,7 +831,7 @@ class AboutPage extends StatelessWidget {
                                 context,
                                 store,
                                 lib.url,
-                                label: '${lib.name} 主页',
+                                label: tr("{0} 主页", [lib.name]),
                               ),
                             ),
                             child: Padding(
@@ -842,7 +888,7 @@ class AboutPage extends StatelessWidget {
                   spacing: 4,
                   children: [
                     Text(
-                      '版权声明',
+                      tr("版权声明"),
                       textAlign: TextAlign.center,
                       style: ui.AppTextStyle.caption1
                           .of(context, emphasized: true)
@@ -856,7 +902,7 @@ class AboutPage extends StatelessWidget {
                           .copyWith(color: cs.onSurfaceVariant),
                     ),
                     Text(
-                      '本软件按“现状”提供，仅用于合法的局域网及自有 OpenWrt 路由器管理；所引用的第三方开源库版权与许可协议均归各自原作者所有。',
+                      tr("本软件按“现状”提供，仅用于合法的局域网及自有 OpenWrt 路由器管理；所引用的第三方开源库版权与许可协议均归各自原作者所有。"),
                       textAlign: TextAlign.center,
                       style: ui.AppTextStyle.caption2
                           .of(context)
@@ -905,19 +951,19 @@ class _AppLaunchLogsSheetState extends State<_AppLaunchLogsSheet> {
         }
         final active = sessions.isNotEmpty ? sessions[_selectedIdx] : null;
         return FlClashSheetScaffold(
-          title: '应用启动日志（最近 ${AppLogger.maxSessions} 次）',
+          title: tr("应用启动日志（最近 {0} 次）", [AppLogger.maxSessions]),
           pillActions: [
             ui.IconButton(
-              tooltip: '复制全部日志',
+              tooltip: tr("复制全部日志"),
               onPressed: () => copyWithToast(
                 context,
-                '启动日志',
+                tr("启动日志"),
                 AppLogger.instance.buildExportText(),
               ),
               icon: const ui.GlyphIcon(ui.Glyphs.copy, size: 18),
             ),
             ui.IconButton(
-              tooltip: '导出日志文件',
+              tooltip: tr("导出日志文件"),
               onPressed: () => unawaited(widget.onExport()),
               icon: const ui.GlyphIcon(AppIcons.download, size: 18),
             ),
@@ -929,17 +975,17 @@ class _AppLaunchLogsSheetState extends State<_AppLaunchLogsSheet> {
                 Expanded(
                   child: ui.FilledButton(
                     onPressed: () => unawaited(widget.onExport()),
-                    child: const Text('导出 .log 文件'),
+                    child: Text(tr("导出 .log 文件")),
                   ),
                 ),
                 ui.TonalButton(
-                  label: '清空日志',
+                  label: tr("清空日志"),
                   onPressed: () async {
                     final ok = await showConfirmDialog(
                       context,
-                      title: '清空运行日志',
-                      message: '确定清空已保留的历史启动日志？',
-                      confirmLabel: '清空',
+                      title: tr("清空运行日志"),
+                      message: tr("确定清空已保留的历史启动日志？"),
+                      confirmLabel: tr("清空"),
                       destructive: true,
                     );
                     if (ok) {
@@ -955,7 +1001,7 @@ class _AppLaunchLogsSheetState extends State<_AppLaunchLogsSheet> {
                 padding: const EdgeInsets.all(20),
                 child: Center(
                   child: Text(
-                    '暂无日志记录',
+                    tr("暂无日志记录"),
                     style: ui.AppTextStyle.footnote
                         .of(context)
                         .copyWith(color: cs.onSurfaceVariant),
@@ -970,8 +1016,8 @@ class _AppLaunchLogsSheetState extends State<_AppLaunchLogsSheet> {
                   for (var i = 0; i < sessions.length; i++)
                     ui.Chip(
                       label: i == 0
-                          ? '本次启动 (${sessions[i].entries.length})'
-                          : '前第 $i 次 (${sessions[i].entries.length})',
+                          ? tr("本次启动 ({0})", [sessions[i].entries.length])
+                          : tr("前第 {0} 次 ({1})", [i, sessions[i].entries.length]),
                       selected: _selectedIdx == i,
                       onPressed: () => setState(() => _selectedIdx = i),
                     ),
@@ -980,7 +1026,7 @@ class _AppLaunchLogsSheetState extends State<_AppLaunchLogsSheet> {
               if (active != null) ...[
                 const SizedBox(height: 10),
                 Text(
-                  '启动时间：${active.startedAt} · ${active.appVersion} (${active.platform})',
+                  tr("启动时间：{0} · {1} ({2})", [active.startedAt, active.appVersion, active.platform]),
                   style: ui.AppTextStyle.caption1
                       .of(context)
                       .toTabular
@@ -1203,7 +1249,7 @@ class _ServicesPageState extends State<ServicesPage> {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('系统服务'),
+        title: Text(tr("系统服务")),
         loading: store.busyNotifier,
         pillActions: [
           BarRefreshIconButton(
@@ -1214,13 +1260,13 @@ class _ServicesPageState extends State<ServicesPage> {
         ],
         menuItemsBuilder: () => [
           ui.PopupMenuItem(
-            label: '状态筛选',
+            label: tr("状态筛选"),
             glyph: AppIcons.filter,
             subItems: [
-              for (final f in const [
-                ('all', '全部服务'),
-                ('running', '仅运行中'),
-                ('stopped', '仅已停止'),
+              for (final f in [
+                ('all', tr("全部服务")),
+                ('running', tr("仅运行中")),
+                ('stopped', tr("仅已停止")),
               ])
                 ui.PopupMenuItem(
                   label: f.$2,
@@ -1256,9 +1302,9 @@ class _ServicesPageState extends State<ServicesPage> {
               .toList();
 
           final buckets = <(String key, String label, List<RouterService> list)>[
-            if (core.isNotEmpty) ('core', '核心服务', core),
-            if (running.isNotEmpty) ('running', '运行中', running),
-            if (stopped.isNotEmpty) ('stopped', '已停止', stopped),
+            if (core.isNotEmpty) ('core', tr("核心服务"), core),
+            if (running.isNotEmpty) ('running', tr("运行中"), running),
+            if (stopped.isNotEmpty) ('stopped', tr("已停止"), stopped),
           ];
 
           return CustomScrollView(
@@ -1270,7 +1316,7 @@ class _ServicesPageState extends State<ServicesPage> {
                     padding: const EdgeInsets.all(10),
                     radius: 22,
                     child: ui.SearchField(
-                      hintText: '搜索服务',
+                      hintText: tr("搜索服务"),
                       fill: ui.SurfaceLevel.block.colorOf(cs),
                       onChanged: (v) => setState(() => _query = v),
                     ),
@@ -1283,7 +1329,7 @@ class _ServicesPageState extends State<ServicesPage> {
                   sliver: SliverToBoxAdapter(
                     child: Center(
                       child: Text(
-                        '暂无匹配服务',
+                        tr("暂无匹配服务"),
                         style: ui.AppTextStyle.footnote
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -1344,7 +1390,7 @@ class _ServicesPageState extends State<ServicesPage> {
                                       ),
                                     ),
                                     Text(
-                                      '${svc.running ? '运行中' : '已停止'} · ${svc.enabled ? '自启' : '手动'}',
+                                      '${svc.running ? tr("运行中") : tr("已停止")} · ${svc.enabled ? tr("自启") : tr("手动")}',
                                       style: ui.AppTextStyle.caption2
                                           .of(context)
                                           .copyWith(color: cs.onSurfaceVariant),
@@ -1360,14 +1406,14 @@ class _ServicesPageState extends State<ServicesPage> {
                               else
                                 ui.PopupAnchor(
                                   targetBuilder: (open) => ui.TonalButton(
-                                    label: svc.running ? '管理' : '启动',
+                                    label: svc.running ? tr("管理") : tr("启动"),
                                     size: ui.TonalButtonSize.compact,
                                     onPressed: open,
                                   ),
                                   popupBuilder: (_) => ui.PopupMenu(
                                     items: [
                                       ui.PopupMenuItem(
-                                        label: svc.running ? '重启' : '启动',
+                                        label: svc.running ? tr("重启") : tr("启动"),
                                         glyph: svc.running
                                             ? AppIcons.refresh
                                             : AppIcons.play,
@@ -1378,14 +1424,14 @@ class _ServicesPageState extends State<ServicesPage> {
                                       ),
                                       if (svc.running)
                                         ui.PopupMenuItem(
-                                          label: '停止',
+                                          label: tr("停止"),
                                           glyph: AppIcons.power,
                                           danger: true,
                                           onPressed: () =>
                                               _control(svc, 'stop'),
                                         ),
                                       ui.PopupMenuItem(
-                                        label: svc.enabled ? '关闭自启' : '开启自启',
+                                        label: svc.enabled ? tr("关闭自启") : tr("开启自启"),
                                         glyph: AppIcons.bolt,
                                         onPressed: () => _control(
                                           svc,
@@ -1444,7 +1490,7 @@ class _SyslogPageState extends State<SyslogPage> {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('系统日志'),
+        title: Text(tr("系统日志")),
         loading: store.busyNotifier,
         pillActions: [
           BarRefreshIconButton(
@@ -1455,15 +1501,15 @@ class _SyslogPageState extends State<SyslogPage> {
         ],
         menuItemsBuilder: () => [
           ui.PopupMenuItem(
-            label: '复制全部日志',
+            label: tr("复制全部日志"),
             glyph: ui.Glyphs.copy,
             onPressed: () {
               final allText = store.syslog.map((e) => e.text).join('\n');
-              unawaited(copyWithToast(context, '系统日志', allText));
+              unawaited(copyWithToast(context, tr("系统日志"), allText));
             },
           ),
           ui.PopupMenuItem(
-            label: '刷新日志',
+            label: tr("刷新日志"),
             glyph: AppIcons.refresh,
             onPressed: () =>
                 unawaited(store.refreshSystem(showIndicator: true)),
@@ -1490,7 +1536,7 @@ class _SyslogPageState extends State<SyslogPage> {
                     padding: const EdgeInsets.all(10),
                     radius: 22,
                     child: ui.SearchField(
-                      hintText: '过滤关键词',
+                      hintText: tr("过滤关键词"),
                       fill: ui.SurfaceLevel.block.colorOf(cs),
                       onChanged: (v) => setState(() => _query = v),
                     ),
@@ -1503,7 +1549,7 @@ class _SyslogPageState extends State<SyslogPage> {
                   sliver: SliverToBoxAdapter(
                     child: Center(
                       child: Text(
-                        store.loadingSystem ? '读取中…' : '暂无日志',
+                        store.loadingSystem ? tr("读取中…") : tr("暂无日志"),
                         style: ui.AppTextStyle.footnote
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -1528,7 +1574,7 @@ class _SyslogPageState extends State<SyslogPage> {
                           vertical: 10,
                         ),
                         onPressed: () =>
-                            copyWithToast(context, '日志', entry.text),
+                            copyWithToast(context, tr("日志"), entry.text),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           spacing: 3,
@@ -1718,14 +1764,14 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
         showToast(
           context,
           st.version.isNotEmpty
-              ? 'MaoFan 已成功升级至 v${st.version}'
-              : 'MaoFan 在线升级已完成',
+              ? tr("MaoFan 已成功升级至 v{0}", [st.version])
+              : tr("MaoFan 在线升级已完成"),
           level: ui.BannerLevel.success,
         );
       } else if (st.isError) {
         showToast(
           context,
-          st.message.isNotEmpty ? st.message : 'MaoFan 在线升级失败',
+          st.message.isNotEmpty ? st.message : tr("MaoFan 在线升级失败"),
           level: ui.BannerLevel.error,
         );
       }
@@ -1742,7 +1788,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
             total: prev?.total ?? 5,
             percent: prev?.percent ?? 85,
             version: prev?.version ?? '',
-            message: '路由器正在重载 rpcd 服务，等待恢复连接（$_pollTransientErrors/8）…',
+            message: tr("路由器正在重载 rpcd 服务，等待恢复连接（{0}/8）…", [_pollTransientErrors]),
             log: prev?.log ?? '',
           );
         });
@@ -1757,7 +1803,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
             total: prev?.total ?? 5,
             percent: prev?.percent ?? 0,
             version: prev?.version ?? '',
-            message: '轮询升级状态超时，请刷新确认路由器状态',
+            message: tr("轮询升级状态超时，请刷新确认路由器状态"),
             log: prev?.log ?? '',
           );
         });
@@ -1771,11 +1817,11 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
     final targetVer = release?.version ?? '';
     final ok = await showConfirmDialog(
       context,
-      title: '在线升级 MaoFan',
+      title: tr("在线升级 MaoFan"),
       message: targetVer.isNotEmpty
-          ? '即将在线升级路由器上的 MaoFan 至 v$targetVer（${_useMirror ? '使用国内加速镜像' : '直连 GitHub'}）。\n升级末尾将自动重启 maofan-collector 并重载 rpcd 服务，耗时约 15–40 秒。'
-          : '即将在线升级路由器上的 MaoFan 插件（${_useMirror ? '使用国内加速镜像' : '直连 GitHub'}）。\n升级末尾将自动重载服务，期间连接可能短暂中断。',
-      confirmLabel: '开始升级',
+          ? tr("即将在线升级路由器上的 MaoFan 至 v{0}（{1}）。\n升级末尾将自动重启 maofan-collector 并重载 rpcd 服务，耗时约 15–40 秒。", [targetVer, _useMirror ? tr("使用国内加速镜像") : tr("直连 GitHub")])
+          : tr("即将在线升级路由器上的 MaoFan 插件（{0}）。\n升级末尾将自动重载服务，期间连接可能短暂中断。", [_useMirror ? tr("使用国内加速镜像") : tr("直连 GitHub")]),
+      confirmLabel: tr("开始升级"),
     );
     if (!ok || !mounted) return;
     final targetGen = widget.store.sessionGen;
@@ -1819,7 +1865,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
     } catch (e) {
       if (mounted) {
         setState(() => _startingUpgrade = false);
-        showToast(context, '启动升级失败：$e', level: ui.BannerLevel.error);
+        showToast(context, tr("启动升级失败：{0}", [e]), level: ui.BannerLevel.error);
       }
     }
   }
@@ -1829,10 +1875,10 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
     final release = widget.store.maofanLatestRelease;
     final ok = await showConfirmDialog(
       context,
-      title: '通过 SSH 一键升级 MaoFan',
+      title: tr("通过 SSH 一键升级 MaoFan"),
       message:
-          '当前路由器尚未包含 MaoFan 1.2.0 在线升级接口，将通过 SSH 执行官方安装脚本（${_useMirror ? '国内镜像' : 'GitHub 源'}）升级至最新版本。',
-      confirmLabel: '执行 SSH 升级',
+          tr("当前路由器尚未包含 MaoFan 1.2.0 在线升级接口，将通过 SSH 执行官方安装脚本（{0}）升级至最新版本。", [_useMirror ? tr("国内镜像") : tr("GitHub 源")]),
+      confirmLabel: tr("执行 SSH 升级"),
     );
     if (!ok || !mounted) return;
     final targetGen = widget.store.sessionGen;
@@ -1875,7 +1921,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
         return;
       }
       if (!widget.store.prefs.isNativeAvailable) {
-        await copyWithToast(context, 'MaoFan 配置备份 JSON', res.jsonText!);
+        await copyWithToast(context, tr("MaoFan 配置备份 JSON"), res.jsonText!);
         return;
       }
       final now = DateTime.now();
@@ -1891,9 +1937,9 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
       );
       if (!mounted) return;
       if (saved) {
-        showToast(context, '已保存 $fileName', level: ui.BannerLevel.success);
+        showToast(context, tr("已保存 {0}", [fileName]), level: ui.BannerLevel.success);
       } else {
-        await copyWithToast(context, 'MaoFan 配置备份 JSON', res.jsonText!);
+        await copyWithToast(context, tr("MaoFan 配置备份 JSON"), res.jsonText!);
       }
     } finally {
       try {
@@ -1916,7 +1962,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
           jsonText = await File(picked.path).readAsString();
         } catch (e) {
           if (mounted) {
-            showToast(context, '读取备份文件失败：$e', level: ui.BannerLevel.error);
+            showToast(context, tr("读取备份文件失败：{0}", [e]), level: ui.BannerLevel.error);
           }
           return;
         }
@@ -1928,16 +1974,16 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
       final pasted = await ui.showFloatingDialog<bool>(
         context: context,
         child: ui.AlertDialog(
-          title: '粘贴备份 JSON',
+          title: tr("粘贴备份 JSON"),
           hasFields: true,
           actions: [
             ui.TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
+              child: Text(tr("取消")),
             ),
             ui.TextButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('下一步'),
+              child: Text(tr("下一步")),
             ),
           ],
           child: ui.TextField(
@@ -1956,9 +2002,9 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
 
     final confirmed = await showConfirmDialog(
       context,
-      title: '确认恢复 MaoFan 配置',
-      message: '将覆盖面板配置并合并/更新备份中的自定义设备名称、图标与接入方式，确定继续吗？',
-      confirmLabel: '确认恢复',
+      title: tr("确认恢复 MaoFan 配置"),
+      message: tr("将覆盖面板配置并合并/更新备份中的自定义设备名称、图标与接入方式，确定继续吗？"),
+      confirmLabel: tr("确认恢复"),
     );
     if (!confirmed || !mounted) return;
 
@@ -2004,7 +2050,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
       } else {
         finalRes = (
           ok: false,
-          message: '基础配置已保存，但无线查询方式保存失败：${wqRes.message}',
+          message: tr("基础配置已保存，但无线查询方式保存失败：{0}", [wqRes.message]),
         );
       }
     }
@@ -2039,9 +2085,9 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
       topBackdrop: const TopThemeGradient(),
       bar: RouterScaffoldBar(
         showBack: true,
-        title: const Text('MaoFan 面板配置'),
+        title: Text(tr("MaoFan 面板配置")),
         accentAction: GlassCircleButton(
-          tooltip: '保存',
+          tooltip: tr("保存"),
           isSelected: true,
           onPressed: _saving ? null : _save,
           icon: const ui.GlyphIcon(ui.Glyphs.check, size: 19),
@@ -2052,7 +2098,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
         child: ListView(
           padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, bottomPad + 28),
           children: [
-            const SheetFieldLabel('监控 WAN 接口'),
+            SheetFieldLabel(tr("监控 WAN 接口")),
             ui.TextField(controller: _wanCtrl),
             if (s.interfaces.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -2079,44 +2125,44 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
               ),
             ],
             const SizedBox(height: 14),
-            const SheetFieldLabel('自定义标题'),
+            SheetFieldLabel(tr("自定义标题")),
             ui.TextField(
               controller: _brandCtrl,
-              decoration: const ui.InputDecoration(hintText: '默认'),
+              decoration: ui.InputDecoration(hintText: tr("默认")),
             ),
             const SizedBox(height: 14),
-            const SheetFieldLabel('Web 导航布局'),
+            SheetFieldLabel(tr("Web 导航布局")),
             ui.SegmentedControl<String>(
               value: _navLayout,
-              segments: const [('side', '侧边栏'), ('top', '顶部栏')],
+              segments: [('side', tr("侧边栏")), ('top', tr("顶部栏"))],
               onChanged: (v) => setState(() => _navLayout = v),
             ),
             const SizedBox(height: 14),
-            const SheetFieldLabel('温度布局'),
+            SheetFieldLabel(tr("温度布局")),
             ui.SegmentedControl<String>(
               value: _tempLayout,
-              segments: const [('grid', '网格'), ('stack', '堆叠')],
+              segments: [('grid', tr("网格")), ('stack', tr("堆叠"))],
               onChanged: (v) => setState(() => _tempLayout = v),
             ),
             const SizedBox(height: 14),
-            const SheetFieldLabel('Web 登录壁纸'),
+            SheetFieldLabel(tr("Web 登录壁纸")),
             ui.SegmentedControl<String>(
               value: const {'bing', 'local', 'gradient'}.contains(_wallpaperMode)
                   ? _wallpaperMode
                   : 'bing',
-              segments: const [
-                ('bing', '必应 4K'),
-                ('local', '本地目录'),
-                ('gradient', '纯渐变'),
+              segments: [
+                ('bing', tr("必应 4K")),
+                ('local', tr("本地目录")),
+                ('gradient', tr("纯渐变")),
               ],
               onChanged: (v) => setState(() => _wallpaperMode = v),
             ),
             const SizedBox(height: 14),
-            const SheetFieldLabel('无线状态查询方式 (Wi-Fi 7 兼容)'),
+            SheetFieldLabel(tr("无线状态查询方式 (Wi-Fi 7 兼容)")),
             ui.SegmentedControl<String>(
               value: _wifiQuery,
-              segments: const [
-                ('auto', '自动识别'),
+              segments: [
+                ('auto', tr("自动识别")),
                 ('ubus', 'uBus'),
                 ('cli', 'iwinfo CLI'),
                 ('mtwifi', 'MTWiFi'),
@@ -2127,8 +2173,8 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
               padding: const EdgeInsets.only(top: 6, left: 4, right: 4),
               child: Text(
                 _wifiQuery == 'mtwifi'
-                  ? '适用于联发科闭源无线驱动，需路由器上的 maofan-data 支持 MTWiFi。'
-                  : '高通 Wi-Fi 7 MLO 机型建议使用自动识别或 CLI，可避免 rpcd 异常掉线',
+                    ? tr("适用于联发科闭源无线驱动，需路由器上的 maofan-data 支持 MTWiFi。")
+                    : tr("高通 Wi-Fi 7 MLO 机型建议使用自动识别或 CLI，可避免 rpcd 异常掉线"),
                 style: ui.AppTextStyle.caption2
                     .of(context)
                     .copyWith(color: cs.onSurfaceVariant),
@@ -2143,7 +2189,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                     children: [
                       Expanded(
                         child: Text(
-                          '自动检查更新',
+                          tr("自动检查更新"),
                           style: ui.AppTextStyle.subheadline.of(context),
                         ),
                       ),
@@ -2160,7 +2206,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
 
             // ---- MaoFan 1.2.0 Online Update Section ----
             SheetSectionCard(
-              title: 'MaoFan 在线更新',
+              title: tr("MaoFan 在线更新"),
               children: [
                 const SizedBox(height: 6),
                 Row(
@@ -2174,16 +2220,16 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                         children: [
                           StatusPill(
                             label: installedVer.isNotEmpty
-                                ? '当前 v$installedVer'
-                                : '当前版本未知',
+                                ? tr("当前 v{0}", [installedVer])
+                                : tr("当前版本未知"),
                             tone: StatusTone.muted,
                             compact: true,
                           ),
                           if (release != null && release.version.isNotEmpty)
                             StatusPill(
                               label: hasNewer
-                                  ? '可更新 v${release.version}'
-                                  : '已是最新 v${release.version}',
+                                  ? tr("可更新 v{0}", [release.version])
+                                  : tr("已是最新 v{0}", [release.version]),
                               tone: hasNewer
                                   ? StatusTone.warning
                                   : StatusTone.success,
@@ -2194,7 +2240,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                       ),
                     ),
                     ui.TonalButton(
-                      label: _checkingUpdate ? '检查中…' : '检查更新',
+                      label: _checkingUpdate ? tr("检查中…") : tr("检查更新"),
                       glyph: AppIcons.refresh,
                       size: ui.TonalButtonSize.compact,
                       onPressed: (_checkingUpdate || isUpgrading)
@@ -2225,7 +2271,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'v${release.version} 更新内容',
+                              tr("v{0} 更新内容", [release.version]),
                               style: ui.AppTextStyle.caption1.of(
                                 context,
                                 emphasized: true,
@@ -2264,11 +2310,11 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                           spacing: 2,
                           children: [
                             Text(
-                              '使用国内加速镜像',
+                              tr("使用国内加速镜像"),
                               style: ui.AppTextStyle.subheadline.of(context),
                             ),
                             Text(
-                              '开启后优先通过 ghfast.top / gh-proxy.com 镜像下载，失败自动回退直连',
+                              tr("开启后优先通过 ghfast.top / gh-proxy.com 镜像下载，失败自动回退直连"),
                               style: ui.AppTextStyle.caption2
                                   .of(context)
                                   .copyWith(color: cs.onSurfaceVariant),
@@ -2300,8 +2346,8 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                           children: [
                             StatusPill(
                               label: upg.isRunning
-                                  ? '升级中'
-                                  : (upg.isDone ? '升级完成' : '升级异常'),
+                                  ? tr("升级中")
+                                  : (upg.isDone ? tr("升级完成") : tr("升级异常")),
                               tone: upg.isRunning
                                   ? StatusTone.info
                                   : (upg.isDone
@@ -2313,7 +2359,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                             Expanded(
                               child: Text(
                                 upg.total > 0
-                                    ? '步骤 ${upg.step}/${upg.total} · ${upg.percent}%'
+                                    ? tr("步骤 {0}/{1} · {2}%", [upg.step, upg.total, upg.percent])
                                     : '${upg.percent}%',
                                 textAlign: TextAlign.end,
                                 style: ui.AppTextStyle.caption1
@@ -2357,16 +2403,16 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                                   () => _showUpgradeLog = !_showUpgradeLog,
                                 ),
                                 child: Text(
-                                  _showUpgradeLog ? '收起实时日志' : '展开实时日志',
+                                  _showUpgradeLog ? tr("收起实时日志") : tr("展开实时日志"),
                                 ),
                               ),
                               ui.TextButton(
                                 onPressed: () => copyWithToast(
                                   context,
-                                  'MaoFan 升级日志',
+                                  tr("MaoFan 升级日志"),
                                   upg.log,
                                 ),
-                                child: const Text('复制日志'),
+                                child: Text(tr("复制日志")),
                               ),
                             ],
                           ),
@@ -2400,7 +2446,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                   DashboardBlock(
                     padding: const EdgeInsets.all(12),
                     child: Text(
-                      '当前路由器 MaoFan 版本低于 1.2.0，尚未内置 uBus 在线升级接口。可使用 SSH 一键升级至 1.2.0+，之后即可直接在线更新。',
+                      tr("当前路由器 MaoFan 版本低于 1.2.0，尚未内置 uBus 在线升级接口。可使用 SSH 一键升级至 1.2.0+，之后即可直接在线更新。"),
                       style: ui.AppTextStyle.caption1
                           .of(context)
                           .copyWith(color: cs.onSurfaceVariant),
@@ -2410,7 +2456,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                   BentoTwoColumn(
                     left: ui.FilledButton(
                       onPressed: _sshUpgrading ? null : _runSshFallbackUpgrade,
-                      child: Text(_sshUpgrading ? 'SSH 升级中…' : 'SSH 一键升级'),
+                      child: Text(_sshUpgrading ? tr("SSH 升级中…") : tr("SSH 一键升级")),
                     ),
                     right: ui.OutlinedButton(
                       onPressed: () {
@@ -2420,9 +2466,9 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                             : (_useMirror
                                   ? MaofanReleaseInfo.defaultInstallCmd
                                   : MaofanReleaseInfo.directInstallCmd);
-                        unawaited(copyWithToast(context, '安装命令', cmd));
+                        unawaited(copyWithToast(context, tr("安装命令"), cmd));
                       },
-                      child: const Text('复制安装命令'),
+                      child: Text(tr("复制安装命令")),
                     ),
                   ),
                 ] else
@@ -2430,10 +2476,10 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                     onPressed: isUpgrading ? null : _startOnlineUpgrade,
                     child: Text(
                       isUpgrading
-                          ? '正在在线升级…'
+                          ? tr("正在在线升级…")
                           : (hasNewer && release.version.isNotEmpty
-                                ? '立即在线升级至 v${release.version}'
-                                : '立即在线升级 / 重新安装'),
+                                ? tr("立即在线升级至 v{0}", [release.version])
+                                : tr("立即在线升级 / 重新安装")),
                     ),
                   ),
                 const SizedBox(height: 8),
@@ -2443,11 +2489,11 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
 
             // ---- MaoFan 1.3.0 Config Backup & Restore ----
             SheetSectionCard(
-              title: '配置备份与恢复 (v1.3.0+)',
+              title: tr("配置备份与恢复 (v1.3.0+)"),
               children: [
                 const SizedBox(height: 4),
                 Text(
-                  '导出或恢复 MaoFan 面板设置以及全部自定义设备名称、图标与接入方式（JSON 格式，便于刷机或换机迁移）。',
+                  tr("导出或恢复 MaoFan 面板设置以及全部自定义设备名称、图标与接入方式（JSON 格式，便于刷机或换机迁移）。"),
                   style: ui.AppTextStyle.caption1
                       .of(context)
                       .copyWith(color: cs.onSurfaceVariant),
@@ -2455,7 +2501,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                 const SizedBox(height: 12),
                 BentoTwoColumn(
                   left: ui.TonalButton(
-                    label: _backupBusy ? '处理中…' : '导出备份',
+                    label: _backupBusy ? tr("处理中…") : tr("导出备份"),
                     glyph: AppIcons.download,
                     size: ui.TonalButtonSize.section,
                     onPressed: _backupBusy
@@ -2463,7 +2509,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                         : () => unawaited(_exportMaofanBackup()),
                   ),
                   right: ui.TonalButton(
-                    label: _backupBusy ? '处理中…' : '恢复备份',
+                    label: _backupBusy ? tr("处理中…") : tr("恢复备份"),
                     glyph: AppIcons.backupCloud,
                     size: ui.TonalButtonSize.section,
                     onPressed: _backupBusy
@@ -2480,7 +2526,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
               height: 48,
               child: ui.FilledButton(
                 onPressed: _saving ? null : _save,
-                child: Text(_saving ? '保存中…' : '保存'),
+                child: Text(_saving ? tr("保存中…") : tr("保存")),
               ),
             ),
           ],

@@ -9,6 +9,7 @@ import '../data/format_utils.dart';
 import '../data/models.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Builds a lightweight bipartite flow graph from a flat list of conntrack
 /// entries when connected to MaoFan `< 1.3.0` (which does not return `graph`).
@@ -68,7 +69,7 @@ ConnectionsGraph buildLocalConnectionsGraphFallback(
     rightLabel[rKey] = (groupBy != 'subnet' && (e.service ?? '').isNotEmpty)
         ? e.service!
         : rKey;
-    rightSub[rKey] = priv ? '内网' : rKey;
+    rightSub[rKey] = priv ? tr("内网") : rKey;
     rightFilter[rKey] = fq;
 
     final ek = '$lid|$rKey';
@@ -192,7 +193,7 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
     if ((widget.weight == 'bytes' || widget.weight == 'rate') && bytes > 0) {
       return FormatUtils.formatBytes(bytes);
     }
-    return '$count 条';
+    return tr("{0} 条", [count]);
   }
 
   double _edgeWeight(ConnectionGraphEdge e) {
@@ -264,29 +265,29 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
           children: [
             Expanded(
               child: _GraphStatPill(
-                label: '设备',
+                label: tr("设备"),
                 value: '${g.meta.totalDevices}',
                 accent: cs.primary,
               ),
             ),
             Expanded(
               child: _GraphStatPill(
-                label: '目标',
+                label: tr("目标"),
                 value: '${g.meta.totalTargets}',
                 accent: cs.success,
               ),
             ),
             Expanded(
               child: _GraphStatPill(
-                label: '流向',
+                label: tr("流向"),
                 value: '${g.meta.totalEdges}',
                 accent: cs.onSurface,
               ),
             ),
             Expanded(
               child: _GraphStatPill(
-                label: '范围',
-                value: widget.scope == 'all' ? '全部' : '外网',
+                label: tr("范围"),
+                value: widget.scope == 'all' ? tr("全部") : tr("外网"),
                 accent: cs.warning,
               ),
             ),
@@ -308,10 +309,10 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
                     flex: 3,
                     child: ui.SegmentedControl<String>(
                       value: widget.groupBy,
-                      segments: const [
-                        ('ip', '按 IP'),
-                        ('ip_port', 'IP:端口'),
-                        ('subnet', '网段'),
+                      segments: [
+                        ('ip', tr("按 IP")),
+                        ('ip_port', tr("IP:端口")),
+                        ('subnet', tr("网段")),
                       ],
                       onChanged: widget.onGroupByChanged,
                     ),
@@ -320,9 +321,9 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
                     flex: 2,
                     child: ui.SegmentedControl<String>(
                       value: widget.scope,
-                      segments: const [
-                        ('external', '外网'),
-                        ('all', '全部'),
+                      segments: [
+                        ('external', tr("外网")),
+                        ('all', tr("全部")),
                       ],
                       onChanged: widget.onScopeChanged,
                     ),
@@ -331,10 +332,10 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
               ),
               ui.SegmentedControl<String>(
                 value: widget.weight,
-                segments: const [
-                  ('rate', '按速率'),
-                  ('bytes', '按流量'),
-                  ('count', '按连接数'),
+                segments: [
+                  ('rate', tr("按速率")),
+                  ('bytes', tr("按流量")),
+                  ('count', tr("按连接数")),
                 ],
                 onChanged: widget.onWeightChanged,
               ),
@@ -358,7 +359,7 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
                         color: cs.onSurfaceVariant,
                       ),
                       Text(
-                        '暂无可展示的连接流向',
+                        tr("暂无可展示的连接流向"),
                         style: ui.AppTextStyle.subheadline
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -374,19 +375,19 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          '局域网设备 (${left.length})',
+                          tr("局域网设备 ({0})", [left.length]),
                           style: ui.AppTextStyle.caption1
                               .of(context, emphasized: true)
                               .copyWith(color: cs.onSurfaceVariant),
                         ),
                         Text(
-                          '点击节点聚焦',
+                          tr("点击节点聚焦"),
                           style: ui.AppTextStyle.caption2
                               .of(context)
                               .copyWith(color: cs.onSurfaceVariant),
                         ),
                         Text(
-                          '远端目标 (${right.length})',
+                          tr("远端目标 ({0})", [right.length]),
                           style: ui.AppTextStyle.caption1
                               .of(context, emphasized: true)
                               .copyWith(color: cs.onSurfaceVariant),
@@ -515,7 +516,7 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
                       _FocusDetailBar(
                         title: focusedLeftNode.name,
                         subtitle:
-                            '${focusedLeftNode.ip} · ${focusedLeftNode.count} 条连接 · ${FormatUtils.formatBytes(focusedLeftNode.bytes)}',
+                            tr("{0} · {1} 条连接 · {2}", [focusedLeftNode.ip, focusedLeftNode.count, FormatUtils.formatBytes(focusedLeftNode.bytes)]),
                         onInspect: () => widget.onInspectDevice(
                           focusedLeftNode!.isRouter
                               ? '__router__'
@@ -526,7 +527,7 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
                       _FocusDetailBar(
                         title: focusedRightNode.label,
                         subtitle:
-                            '${focusedRightNode.sublabel} · ${focusedRightNode.count} 条连接 · ${FormatUtils.formatBytes(focusedRightNode.bytes)}',
+                            tr("{0} · {1} 条连接 · {2}", [focusedRightNode.sublabel, focusedRightNode.count, FormatUtils.formatBytes(focusedRightNode.bytes)]),
                         onInspect: () => widget.onInspectTarget(
                           focusedRightNode!.filterQ.isNotEmpty
                               ? focusedRightNode.filterQ
@@ -540,13 +541,13 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        _LegendDot(color: cs.primary, label: '下行 / 活跃'),
-                        _LegendDot(color: cs.success, label: '上行'),
-                        _LegendDot(color: cs.warning, label: '建连中'),
-                        _LegendDot(color: cs.destructive, label: '关闭中'),
+                        _LegendDot(color: cs.primary, label: tr("下行 / 活跃")),
+                        _LegendDot(color: cs.success, label: tr("上行")),
+                        _LegendDot(color: cs.warning, label: tr("建连中")),
+                        _LegendDot(color: cs.destructive, label: tr("关闭中")),
                         if (g.meta.hiddenDevices > 0 || g.meta.hiddenTargets > 0)
                           Text(
-                            '已折叠 ${g.meta.hiddenDevices + g.meta.hiddenTargets} 个低权重节点',
+                            tr("已折叠 {0} 个低权重节点", [g.meta.hiddenDevices + g.meta.hiddenTargets]),
                             style: ui.AppTextStyle.caption2
                                 .of(context)
                                 .copyWith(color: cs.onSurfaceVariant),
@@ -555,7 +556,7 @@ class _ConnectionsFlowGraphViewState extends State<ConnectionsFlowGraphView> {
                     ),
                     if (g.meta.fromLocalFallback)
                       Text(
-                        '提示：当前路由器为旧版 MaoFan，已基于连接列表本地聚合；升级至 MaoFan v1.3.0+ 可获实时速率流向与网段统计。',
+                        tr("提示：当前路由器为旧版 MaoFan，已基于连接列表本地聚合；升级至 MaoFan v1.3.0+ 可获实时速率流向与网段统计。"),
                         style: ui.AppTextStyle.caption2
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -732,7 +733,7 @@ class _FocusDetailBar extends StatelessWidget {
             ),
           ),
           ui.TonalButton(
-            label: '看列表',
+            label: tr("看列表"),
             size: ui.TonalButtonSize.compact,
             onPressed: onInspect,
           ),

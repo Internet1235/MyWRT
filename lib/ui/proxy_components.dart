@@ -4,6 +4,7 @@ import 'package:prism_ui/prism_ui.dart' as ui;
 
 import 'app_icons.dart';
 import 'dashboard_chrome.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Shared inset hairline divider inside rounded proxy/settings section cards.
 class ProxyInsetDivider extends StatelessWidget {
@@ -201,7 +202,7 @@ class ProxyNodeTile extends StatelessWidget {
       delayBadge = ui.GlyphIcon(AppIcons.bolt, size: 15, color: cs.primary);
     } else if (latencyMs! <= 0) {
       delayBadge = Text(
-        '超时',
+        tr("超时"),
         style: ui.AppTextStyle.caption2
             .of(context, emphasized: true)
             .copyWith(color: cs.destructive),
@@ -367,7 +368,7 @@ class ServiceAppEntryCard extends StatelessWidget {
                             style: ui.AppTextStyle.headline.of(context),
                           ),
                           StatusPill(
-                            label: running ? '运行中' : '已停止',
+                            label: running ? tr("运行中") : tr("已停止"),
                             tone: running
                                 ? StatusTone.success
                                 : StatusTone.muted,
@@ -390,7 +391,7 @@ class ServiceAppEntryCard extends StatelessWidget {
                   if (running)
                     Expanded(
                       child: ui.TonalButton(
-                        label: busy ? '处理中' : restartLabel,
+                        label: busy ? tr("处理中") : restartLabel,
                         glyph: AppIcons.refresh,
                         size: ui.TonalButtonSize.section,
                         onPressed: busy ? null : onRestart,

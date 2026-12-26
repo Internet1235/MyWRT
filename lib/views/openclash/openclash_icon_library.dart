@@ -11,6 +11,7 @@ import '../../data/openclash_controller.dart';
 import '../../data/openclash_models.dart';
 import '../../ui/app_icons.dart';
 import '../../ui/dashboard_chrome.dart';
+import 'package:maofan_router/ui/language.dart';
 
 /// Lightweight in-memory decoded cache for `data:image/...;base64,...` icons.
 final Map<String, Uint8List?> _decodedDataUriCache = <String, Uint8List?>{};
@@ -201,10 +202,10 @@ class _OpenClashIconLibrarySheetState
     await ui.showSheet<void>(
       context: context,
       builder: (sheetCtx) => FlClashSheetScaffold(
-        title: '导入图标库 / Zashboard JSON',
+        title: tr("导入图标库 / Zashboard JSON"),
         children: [
           Text(
-            '支持粘贴或导入 Orz-3 / Qure 图标库 JSON、Zashboard 导出的 icon-reflect-list 或完整设置备份 JSON。',
+            tr("支持粘贴或导入 Orz-3 / Qure 图标库 JSON、Zashboard 导出的 icon-reflect-list 或完整设置备份 JSON。"),
             style: ui.AppTextStyle.footnote
                 .of(sheetCtx)
                 .copyWith(color: sheetCtx.colorScheme.onSurfaceVariant),
@@ -214,8 +215,8 @@ class _OpenClashIconLibrarySheetState
             controller: jsonCtrl,
             minLines: 6,
             maxLines: 12,
-            decoration: const ui.InputDecoration(
-              hintText: '粘贴 JSON 内容…',
+            decoration: ui.InputDecoration(
+              hintText: tr("粘贴 JSON 内容…"),
             ),
           ),
           const SizedBox(height: 12),
@@ -224,7 +225,7 @@ class _OpenClashIconLibrarySheetState
             children: [
               Expanded(
                 child: ui.TonalButton(
-                  label: '选择本地 JSON 文件',
+                  label: tr("选择本地 JSON 文件"),
                   glyph: AppIcons.folderShare,
                   onPressed: () async {
                     final picked = await widget.ctrl.store.prefs.pickFile();
@@ -245,7 +246,7 @@ class _OpenClashIconLibrarySheetState
                       if (sheetCtx.mounted) {
                         showToast(
                           sheetCtx,
-                          '读取文件失败：$e',
+                          tr("读取文件失败：{0}", [e]),
                           level: ui.BannerLevel.error,
                         );
                       }
@@ -261,7 +262,7 @@ class _OpenClashIconLibrarySheetState
                     showActionToast(sheetCtx, res);
                     if (res.ok) Navigator.of(sheetCtx).pop();
                   },
-                  child: const Text('确认导入'),
+                  child: Text(tr("确认导入")),
                 ),
               ),
             ],
@@ -279,7 +280,7 @@ class _OpenClashIconLibrarySheetState
     if (name.isEmpty || !ProxyIconUrlHelper.isValidIconSource(icon)) {
       showToast(
         context,
-        '请填写策略组名/关键词以及有效的图标链接',
+        tr("请填写策略组名/关键词以及有效的图标链接"),
         level: ui.BannerLevel.warning,
       );
       return;
@@ -296,17 +297,17 @@ class _OpenClashIconLibrarySheetState
       _ruleIsRegex = false;
       _showRuleForm = false;
     });
-    showToast(context, '已保存节点组图标映射', level: ui.BannerLevel.success);
+    showToast(context, tr("已保存节点组图标映射"), level: ui.BannerLevel.success);
   }
 
   String _iconSourceLabel(MihomoProxyNode g, String? resolvedUrl) {
-    if (resolvedUrl == null || resolvedUrl.isEmpty) return '未匹配';
+    if (resolvedUrl == null || resolvedUrl.isEmpty) return tr("未匹配");
     final ctrl = widget.ctrl;
     final lowerName = g.name.trim().toLowerCase();
     for (final r in ctrl.iconReflectRules) {
       final rn = r.name.trim();
       if (rn.isEmpty) continue;
-      if (!r.isRegex && rn.toLowerCase() == lowerName) return '自定义';
+      if (!r.isRegex && rn.toLowerCase() == lowerName) return tr("自定义");
       if (r.isRegex || (rn.length >= 3 && rn.startsWith('/') && rn.endsWith('/'))) {
         final pattern =
             (rn.length >= 3 && rn.startsWith('/') && rn.endsWith('/'))
@@ -314,19 +315,19 @@ class _OpenClashIconLibrarySheetState
                 : rn;
         try {
           if (RegExp(pattern, caseSensitive: false).hasMatch(g.name)) {
-            return '自定义';
+            return tr("自定义");
           }
         } catch (_) {}
       } else if (lowerName.contains(rn.toLowerCase())) {
-        return '自定义';
+        return tr("自定义");
       }
     }
     if (!ctrl.preferIconLibraryOverConfig &&
         ProxyIconUrlHelper.isValidIconSource(g.icon)) {
-      return '配置自带';
+      return tr("配置自带");
     }
-    if (ctrl.totalLoadedIcons > 0) return '图标库';
-    return '配置自带';
+    if (ctrl.totalLoadedIcons > 0) return tr("图标库");
+    return tr("配置自带");
   }
 
   @override
@@ -341,7 +342,7 @@ class _OpenClashIconLibrarySheetState
         final matchedCount = ctrl.matchedGroupIconCount;
 
         return FlClashSheetScaffold(
-          title: '节点组图标库',
+          title: tr("节点组图标库"),
           children: [
             // Summary strip
             DashboardBlock(
@@ -370,8 +371,8 @@ class _OpenClashIconLibrarySheetState
                       children: [
                         Text(
                           ctrl.totalLoadedIcons > 0
-                              ? '已加载 ${ctrl.iconLibraries.length} 个图标库 · ${ctrl.totalLoadedIcons} 个图标'
-                              : '加载在线图标库或 Zashboard 映射',
+                              ? tr("已加载 {0} 个图标库 · {1} 个图标", [ctrl.iconLibraries.length, ctrl.totalLoadedIcons])
+                              : tr("加载在线图标库或 Zashboard 映射"),
                           style: ui.AppTextStyle.subheadline.of(
                             context,
                             emphasized: true,
@@ -379,8 +380,8 @@ class _OpenClashIconLibrarySheetState
                         ),
                         Text(
                           groups.isNotEmpty
-                              ? '当前已匹配 $matchedCount / ${groups.length} 个策略组 · ${ctrl.iconReflectRules.length} 条自定义规则'
-                              : '支持 Orz-3、Qure 与 Zashboard icon-reflect-list',
+                              ? tr("当前已匹配 {0} / {1} 个策略组 · {2} 条自定义规则", [matchedCount, groups.length, ctrl.iconReflectRules.length])
+                              : tr("支持 Orz-3、Qure 与 Zashboard icon-reflect-list"),
                           style: ui.AppTextStyle.caption1
                               .of(context)
                               .copyWith(color: cs.onSurfaceVariant),
@@ -395,26 +396,26 @@ class _OpenClashIconLibrarySheetState
 
             // Section 1: Display & Behavior
             SheetSectionCard(
-              title: '显示与加载设置',
+              title: tr("显示与加载设置"),
               children: [
                 _IconToggleRow(
-                  title: '在节点组显示图标',
-                  subtitle: '同时作用于分组列表、顶部胶囊与快速定位',
+                  title: tr("在节点组显示图标"),
+                  subtitle: tr("同时作用于分组列表、顶部胶囊与快速定位"),
                   value: ctrl.showGroupIcons,
                   onChanged: (v) => unawaited(ctrl.setShowGroupIcons(v)),
                 ),
                 const ui.Divider(height: 1),
                 _IconToggleRow(
-                  title: '图标库优先覆盖配置自带图标',
-                  subtitle: '开启后优先使用本地加载的图标库替换订阅中的 icon',
+                  title: tr("图标库优先覆盖配置自带图标"),
+                  subtitle: tr("开启后优先使用本地加载的图标库替换订阅中的 icon"),
                   value: ctrl.preferIconLibraryOverConfig,
                   onChanged: (v) =>
                       unawaited(ctrl.setPreferIconLibraryOverConfig(v)),
                 ),
                 const ui.Divider(height: 1),
                 _IconToggleRow(
-                  title: 'GitHub 图标 CDN 加速',
-                  subtitle: '自动将 raw.githubusercontent.com 转为 jsDelivr 加速',
+                  title: tr("GitHub 图标 CDN 加速"),
+                  subtitle: tr("自动将 raw.githubusercontent.com 转为 jsDelivr 加速"),
                   value: ctrl.iconCdnAcceleration,
                   onChanged: (v) => unawaited(ctrl.setIconCdnAcceleration(v)),
                 ),
@@ -426,7 +427,7 @@ class _OpenClashIconLibrarySheetState
                     spacing: 8,
                     children: [
                       Text(
-                        '图标尺寸',
+                        tr("图标尺寸"),
                         style: ui.AppTextStyle.subheadline.of(
                           context,
                           emphasized: true,
@@ -454,7 +455,7 @@ class _OpenClashIconLibrarySheetState
 
             // Section 2: Load Remote Icon Library or Import JSON
             SheetSectionCard(
-              title: '添加在线图标库',
+              title: tr("添加在线图标库"),
               padding: const EdgeInsets.all(14),
               children: [
                 ui.FilledInputTheme(
@@ -472,8 +473,8 @@ class _OpenClashIconLibrarySheetState
                           keyboardType: TextInputType.url,
                           textInputAction: TextInputAction.done,
                           onSubmitted: (_) => unawaited(_loadUrl()),
-                          decoration: const ui.InputDecoration(
-                            hintText: '输入图标库 JSON 链接（Orz-3 / Qure / Zashboard）',
+                          decoration: ui.InputDecoration(
+                            hintText: tr("输入图标库 JSON 链接（Orz-3 / Qure / Zashboard）"),
                           ),
                         ),
                       ),
@@ -481,14 +482,14 @@ class _OpenClashIconLibrarySheetState
                         onPressed: ctrl.loadingIconLibrary ? null : _loadUrl,
                         child: ctrl.loadingIconLibrary
                             ? const ui.ActivityIndicator(size: 16)
-                            : const Text('加载'),
+                            : Text(tr("加载")),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  '一键加载常用图标库',
+                  tr("一键加载常用图标库"),
                   style: ui.AppTextStyle.caption1
                       .of(context, emphasized: true)
                       .copyWith(color: cs.onSurfaceVariant),
@@ -525,7 +526,7 @@ class _OpenClashIconLibrarySheetState
                   children: [
                     Expanded(
                       child: ui.TonalButton(
-                        label: '导入 JSON / 备份',
+                        label: tr("导入 JSON / 备份"),
                         glyph: AppIcons.download,
                         onPressed: _openImportJsonSheet,
                       ),
@@ -533,11 +534,11 @@ class _OpenClashIconLibrarySheetState
                     if (ctrl.iconReflectRules.isNotEmpty)
                       Expanded(
                         child: ui.TonalButton(
-                          label: '导出 Zashboard 映射',
+                          label: tr("导出 Zashboard 映射"),
                           glyph: AppIcons.copy,
                           onPressed: () => copyWithToast(
                             context,
-                            'Zashboard 图标映射 JSON',
+                            tr("Zashboard 图标映射 JSON"),
                             ctrl.exportZashboardReflectListJson(),
                           ),
                         ),
@@ -551,7 +552,7 @@ class _OpenClashIconLibrarySheetState
             if (ctrl.iconLibraries.isNotEmpty) ...[
               const SizedBox(height: 14),
               SheetSectionCard(
-                title: '已加载图标库 (${ctrl.iconLibraries.length})',
+                title: tr("已加载图标库 ({0})", [ctrl.iconLibraries.length]),
                 children: [
                   for (var i = 0; i < ctrl.iconLibraries.length; i++) ...[
                     if (i > 0) const ui.Divider(height: 1),
@@ -578,7 +579,7 @@ class _OpenClashIconLibrarySheetState
                                       ),
                                     ),
                                     Text(
-                                      '${lib.icons.length} 个图标${lib.url.isEmpty ? ' · 本地导入' : ''}',
+                                      tr("{0} 个图标{1}", [lib.icons.length, lib.url.isEmpty ? tr(" · 本地导入") : '']),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: ui.AppTextStyle.caption1
@@ -590,7 +591,7 @@ class _OpenClashIconLibrarySheetState
                               ),
                               if (lib.url.isNotEmpty)
                                 ui.IconButton(
-                                  tooltip: '更新图标库',
+                                  tooltip: tr("更新图标库"),
                                   onPressed: ctrl.loadingIconLibrary
                                       ? null
                                       : () async {
@@ -606,7 +607,7 @@ class _OpenClashIconLibrarySheetState
                                   ),
                                 ),
                               ui.IconButton(
-                                tooltip: '移除图标库',
+                                tooltip: tr("移除图标库"),
                                 onPressed: () =>
                                     unawaited(ctrl.removeIconLibrary(lib.id)),
                                 icon: ui.GlyphIcon(
@@ -635,7 +636,7 @@ class _OpenClashIconLibrarySheetState
             if (groups.isNotEmpty) ...[
               const SizedBox(height: 14),
               SheetSectionCard(
-                title: '策略组图标绑定（点击从图标库挑选）',
+                title: tr("策略组图标绑定（点击从图标库挑选）"),
                 padding: EdgeInsets.zero,
                 children: [
                   for (var i = 0; i < groups.length; i++) ...[
@@ -714,7 +715,7 @@ class _OpenClashIconLibrarySheetState
             // Section 4: Custom Zashboard icon-reflect-list rules
             const SizedBox(height: 14),
             SheetSectionCard(
-              title: '自定义映射规则 (${ctrl.iconReflectRules.length})',
+              title: tr("自定义映射规则 ({0})", [ctrl.iconReflectRules.length]),
               padding: const EdgeInsets.all(14),
               children: [
                 Row(
@@ -722,7 +723,7 @@ class _OpenClashIconLibrarySheetState
                   children: [
                     Expanded(
                       child: ui.TonalButton(
-                        label: _showRuleForm ? '收起表单' : '添加映射规则',
+                        label: _showRuleForm ? tr("收起表单") : tr("添加映射规则"),
                         glyph: AppIcons.plus,
                         onPressed: () =>
                             setState(() => _showRuleForm = !_showRuleForm),
@@ -730,14 +731,14 @@ class _OpenClashIconLibrarySheetState
                     ),
                     if (ctrl.iconReflectRules.isNotEmpty)
                       ui.TonalButton(
-                        label: '清空',
+                        label: tr("清空"),
                         onPressed: () async {
                           final ok = await showConfirmDialog(
                             context,
-                            title: '清空自定义图标映射',
+                            title: tr("清空自定义图标映射"),
                             message:
-                                '确定移除全部 ${ctrl.iconReflectRules.length} 条自定义映射规则？',
-                            confirmLabel: '清空',
+                                tr("确定移除全部 {0} 条自定义映射规则？", [ctrl.iconReflectRules.length]),
+                            confirmLabel: tr("清空"),
                             destructive: true,
                           );
                           if (ok) await ctrl.clearIconReflectRules();
@@ -759,22 +760,22 @@ class _OpenClashIconLibrarySheetState
                       children: [
                         ui.TextField(
                           controller: _ruleNameCtrl,
-                          decoration: const ui.InputDecoration(
-                            hintText: '策略组名称、关键词或正则（如 香港 / OpenAI）',
+                          decoration: ui.InputDecoration(
+                            hintText: tr("策略组名称、关键词或正则（如 香港 / OpenAI）"),
                           ),
                         ),
                         ui.TextField(
                           controller: _ruleIconCtrl,
                           keyboardType: TextInputType.url,
-                          decoration: const ui.InputDecoration(
-                            hintText: '图标 URL（https://...png 或 data:image/...）',
+                          decoration: ui.InputDecoration(
+                            hintText: tr("图标 URL（https://...png 或 data:image/...）"),
                           ),
                         ),
                         Row(
                           children: [
                             Expanded(
                               child: Text(
-                                '作为正则表达式匹配',
+                                tr("作为正则表达式匹配"),
                                 style: ui.AppTextStyle.footnote.of(context),
                               ),
                             ),
@@ -787,7 +788,7 @@ class _OpenClashIconLibrarySheetState
                         ),
                         ui.FilledButton(
                           onPressed: _addCustomRule,
-                          child: const Text('保存映射规则'),
+                          child: Text(tr("保存映射规则")),
                         ),
                       ],
                     ),
@@ -834,8 +835,8 @@ class _OpenClashIconLibrarySheetState
                                           ),
                                         ),
                                         if (rule.isRegex)
-                                          const StatusPill(
-                                            label: '正则',
+                                          StatusPill(
+                                            label: tr("正则"),
                                             tone: StatusTone.info,
                                             compact: true,
                                           ),
@@ -853,7 +854,7 @@ class _OpenClashIconLibrarySheetState
                                 ),
                               ),
                               ui.IconButton(
-                                tooltip: '删除规则',
+                                tooltip: tr("删除规则"),
                                 onPressed: () => unawaited(
                                   ctrl.removeIconReflectRule(rule.id),
                                 ),
@@ -969,7 +970,7 @@ class _GroupIconPickerSheetState extends State<_GroupIconPickerSheet> {
   Future<void> _applyIcon(String iconUrl) async {
     dismissKeyboardFocus();
     if (!ProxyIconUrlHelper.isValidIconSource(iconUrl)) {
-      showToast(context, '请输入有效的图标链接', level: ui.BannerLevel.warning);
+      showToast(context, tr("请输入有效的图标链接"), level: ui.BannerLevel.warning);
       return;
     }
     await widget.ctrl.upsertIconReflectRule(
@@ -980,7 +981,7 @@ class _GroupIconPickerSheetState extends State<_GroupIconPickerSheet> {
     if (!mounted) return;
     showToast(
       context,
-      '已为「${widget.group.name}」绑定图标',
+      tr("已为「{0}」绑定图标", [widget.group.name]),
       level: ui.BannerLevel.success,
     );
     Navigator.of(context).pop();
@@ -991,7 +992,7 @@ class _GroupIconPickerSheetState extends State<_GroupIconPickerSheet> {
     if (existing == null) return;
     await widget.ctrl.removeIconReflectRule(existing.id);
     if (!mounted) return;
-    showToast(context, '已恢复自动匹配', level: ui.BannerLevel.info);
+    showToast(context, tr("已恢复自动匹配"), level: ui.BannerLevel.info);
     Navigator.of(context).pop();
   }
 
@@ -1014,7 +1015,7 @@ class _GroupIconPickerSheetState extends State<_GroupIconPickerSheet> {
     final existing = _existingExactRule();
 
     return FlClashSheetScaffold(
-      title: '选择图标 · ${widget.group.name}',
+      title: tr("选择图标 · {0}", [widget.group.name]),
       children: [
         ui.FilledInputTheme(
           borderRadius: ui.AppRadius.all(14),
@@ -1029,14 +1030,14 @@ class _GroupIconPickerSheetState extends State<_GroupIconPickerSheet> {
                 child: ui.TextField(
                   controller: _customUrlCtrl,
                   keyboardType: TextInputType.url,
-                  decoration: const ui.InputDecoration(
-                    hintText: '直接填写图标 URL（https://...png）',
+                  decoration: ui.InputDecoration(
+                    hintText: tr("直接填写图标 URL（https://...png）"),
                   ),
                 ),
               ),
               ui.FilledButton(
                 onPressed: () => unawaited(_applyIcon(_customUrlCtrl.text)),
-                child: const Text('应用'),
+                child: Text(tr("应用")),
               ),
             ],
           ),
@@ -1046,7 +1047,7 @@ class _GroupIconPickerSheetState extends State<_GroupIconPickerSheet> {
           Align(
             alignment: Alignment.centerLeft,
             child: ui.TonalButton(
-              label: '清除当前自定义绑定（恢复自动匹配）',
+              label: tr("清除当前自定义绑定（恢复自动匹配）"),
               size: ui.TonalButtonSize.compact,
               onPressed: () => unawaited(_clearBinding()),
             ),
@@ -1057,7 +1058,7 @@ class _GroupIconPickerSheetState extends State<_GroupIconPickerSheet> {
           DashboardBlock(
             padding: const EdgeInsets.all(16),
             child: Text(
-              '当前尚未加载在线图标库，你可以直接在上方输入图标 URL，或返回上一页一键加载 Orz-3 / Qure 图标库后可视化挑选。',
+              tr("当前尚未加载在线图标库，你可以直接在上方输入图标 URL，或返回上一页一键加载 Orz-3 / Qure 图标库后可视化挑选。"),
               style: ui.AppTextStyle.footnote
                   .of(context)
                   .copyWith(color: cs.onSurfaceVariant),
@@ -1066,14 +1067,14 @@ class _GroupIconPickerSheetState extends State<_GroupIconPickerSheet> {
         else ...[
           ui.SearchField(
             controller: _searchCtrl,
-            hintText: '搜索图标名称（如 HK、Netflix、OpenAI、Proxy…）',
+            hintText: tr("搜索图标名称（如 HK、Netflix、OpenAI、Proxy…）"),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 10),
           Text(
             filtered.length > displayIcons.length
-                ? '匹配 ${filtered.length} 个图标（显示前 ${displayIcons.length} 个，可输入关键词缩小范围）'
-                : '共 ${displayIcons.length} 个可选图标',
+                ? tr("匹配 {0} 个图标（显示前 {1} 个，可输入关键词缩小范围）", [filtered.length, displayIcons.length])
+                : tr("共 {0} 个可选图标", [displayIcons.length]),
             style: ui.AppTextStyle.caption1
                 .of(context)
                 .copyWith(color: cs.onSurfaceVariant),

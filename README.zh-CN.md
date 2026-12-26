@@ -1,0 +1,93 @@
+<div align="center">
+
+<img src="assets/images/mywrt_icon_light.png" alt="MyWRT" width="112" height="112" />
+
+# MyWRT
+
+用于管理 OpenWrt 和 ImmortalWrt 路由器的 Android 应用。
+
+[English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
+
+[![Release](https://img.shields.io/github/v/release/liuayueeryuan0313/MyWRT?style=flat-square&color=2563EB&label=Release)](https://github.com/liuayueeryuan0313/MyWRT/releases)
+[![Platform](https://img.shields.io/badge/Android-7.0%2B-10B981?style=flat-square)](https://github.com/liuayueeryuan0313/MyWRT/releases)
+
+</div>
+
+用手机查看哪些设备占用了带宽，分享 Wi-Fi 二维码，或直接打开 SSH 终端。MyWRT 通过 `/ubus` 和 SSH 直连路由器，界面使用 Flutter 和 [prism_ui](https://github.com/chen08209/prism_ui) 构建。
+
+[下载最新版 APK](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) · [功能概览](#功能概览) · [从源码构建](#从源码构建) · [提交反馈](https://github.com/liuayueeryuan0313/MyWRT/issues/new/choose)
+
+## 快速上手
+
+1. 在 Android 7.0 或更高版本的设备上安装 [Releases](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) 中的 APK。大多数手机选择 `arm64-v8a`，兼容的模拟器选择 `x86_64`。
+2. 确认手机能访问路由器。在 OpenWrt 或 ImmortalWrt 上启用 `uhttpd` 和 `rpcd`，确保 `/ubus` 可用。
+3. 输入路由器地址（例如 `http://192.168.1.1`）、用户名和密码。如需使用终端或传输文件，请配置 SSH 密码或私钥。
+
+**离线体验**　登录页提供测试模式，无需输入账号密码即可使用模拟路由器。
+
+### 路由器端依赖
+
+| 组件 | 用途 |
+| --- | --- |
+| [MaoFan](https://github.com/huladabang/luci-theme-maofan) | 未安装时可使用基础管理功能。单设备流量、实时连接、NAT 探测和详细状态数据需要 MaoFan 后端。 |
+| Dropbear 或 OpenSSH | 提供终端和文件管理功能。RPC 权限受限时，部分操作可通过 SSH 执行。 |
+| OpenClash、PassWall 或 HomeProxy | 自动识别已安装的服务。查看 OpenClash 实时数据需要启用 Mihomo 控制接口。 |
+| Samba4、UPnP 与网络唤醒 | 各功能需安装对应服务。已发布的 1.7.0 版通过 `luci.wolultra` 发送唤醒请求。 |
+
+## 功能概览
+
+### 首页与终端管理
+
+![路由器概览与终端管理](docs/images/showcase_overview_clients.png)
+
+- 切换查看实时速率、今日和近七天流量，监控 CPU、内存、存储、温度和运行时长。
+- 查看 WAN 和 LAN 网口速率、流量加速、拥塞控制、IPv4 和 IPv6 地址、DNS 与 UPnP 映射。
+- 按名称、IP 或 MAC 地址搜索设备，查看无线信号与流量历史，修改备注、设置限速或发送唤醒包。
+
+### 网络与系统配置
+
+![网络与系统配置](docs/images/showcase_config_system.png)
+
+- 配置 LAN、WAN、PPPoE、DHCP 和 IPv6，调整无线信道、发射功率与加密方式，使用二维码分享 Wi-Fi。
+- 管理防火墙区域、端口转发、通信规则与定时重启，查看系统日志，设置服务开机自启。
+- 使用 `apk` 或 `opkg` 安装和更新软件包，管理 SSH 密钥，备份、恢复配置或刷写固件。
+
+### 应用与远程管理
+
+![OpenClash、文件共享与 SSH](docs/images/showcase_apps_openclash.png)
+
+- 切换 OpenClash 配置、置顶代理组、测试节点延迟，查看实时连接、规则与日志。
+- 管理 Samba 共享目录及权限，传输文件，使用内置 SSH 终端执行命令。
+
+### 多路由器与外观
+
+![路由器切换与浅色、深色主题](docs/images/showcase_prism_themes.png)
+
+保存、排序和切换多台路由器，自定义首页卡片。提供七种主题色、四种配色风格，以及浅色、深色和纯黑背景。MyWRT 使用 Android Keystore 保护已保存的凭据，并校验 SSH 主机密钥。
+
+## 从源码构建
+
+准备包含 Dart 3.14 或更高版本的 Flutter、JDK 17 和 Android SDK 35，在仓库根目录运行以下命令。
+
+```bash
+flutter pub get
+flutter analyze lib test
+flutter test --timeout=60s
+flutter build apk --release --target-platform android-arm64
+```
+
+ARM64 安装包输出到 `build/app/outputs/flutter-apk/app-release.apk`。
+
+应用入口为 [lib/main.dart](lib/main.dart)。[lib/data](lib/data) 包含 OpenWrt、Mihomo 和 SSH 客户端、后台 JSON 解析与模拟后端。页面位于 [lib/views](lib/views)，通用组件位于 [lib/ui](lib/ui)，测试位于 [test](test)。
+
+## 问题反馈与安全
+
+请先搜索[已有问题](https://github.com/liuayueeryuan0313/MyWRT/issues)，再[提交反馈](https://github.com/liuayueeryuan0313/MyWRT/issues/new/choose)。请附上应用版本、路由器型号、固件版本与复现步骤，详见[反馈指南](CONTRIBUTING.md)。
+
+安全漏洞请通过 [GitHub 私密漏洞报告](https://github.com/liuayueeryuan0313/MyWRT/security/advisories/new) 提交，详见[安全政策](SECURITY.md)。
+
+## 许可证与致谢
+
+MyWRT 自有源码采用 [Apache 2.0](LICENSE)。仓库内的 `prism_ui` 采用 [GPL-3.0](packages/prism_ui/LICENSE)。分发组合构建的应用时，适用 GPL-3.0 对组合发布的要求。详见[第三方声明](packages/prism_ui/NOTICE)。
+
+界面设计参考了 [FlClash](https://github.com/chen08209/FlClash)。感谢 [prism_ui](https://github.com/chen08209/prism_ui)、[OpenWrt](https://openwrt.org/)、[ImmortalWrt](https://immortalwrt.org/)、MaoFan、OpenClash、Mihomo、[dartssh2](https://pub.dev/packages/dartssh2) 和 [xterm.dart](https://pub.dev/packages/xterm) 的开发与维护者。
