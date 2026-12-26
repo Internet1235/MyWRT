@@ -30,7 +30,7 @@ jobs:
         if: (!cancelled())
         shell: bash
         run: |
-          echo "release_tag=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')" >> $GITHUB_OUTPUT
+          echo "release_tag=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([^+]+).*/\1/')" >> $GITHUB_OUTPUT
           touch release.txt
 
       - name: Generate signing keys
