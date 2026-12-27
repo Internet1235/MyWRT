@@ -1659,6 +1659,24 @@ class UbusClient {
     }
   }
 
+  Future<Map<String, dynamic>> _execLuciWol(
+    String path,
+    List<String> args,
+  ) async {
+    final params = {'name': path, 'args': args};
+    final sid = sessionId;
+    try {
+      return await call('luci.wol', 'exec', params);
+    } on UbusException catch (error) {
+      // Some routers return ubus status 9 on the first luci.wol.exec (#7).
+      // Only retry that RPC failure, never a timeout or a command exit code.
+      if (error.code != 9) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (isDisposed || !hasSession || sessionId != sid) rethrow;
+      return call('luci.wol', 'exec', params);
+    }
+  }
+
   Future<void> wakeOnLan(String mac, {String iface = 'br-lan'}) async {
     if (!RegExp(r'^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$').hasMatch(mac)) {
       throw UbusException(tr('MAC 地址无效'));
@@ -1693,7 +1711,7 @@ class UbusClient {
       final args = [if (name == 'etherwake') ...['-i', iface], mac];
       final result = tools == null
           ? await call('file', 'exec', {'command': path, 'params': args})
-          : await call('luci.wol', 'exec', {'name': path, 'args': args});
+          : await _execLuciWol(path, args);
       if (asInt(result['code']) != 0) {
         throw UbusException('$name: ${asStr(result['stderr']) ?? tr("唤醒失败")}');
       }
@@ -2096,9 +2114,8 @@ class UbusClient {
     OpenClashSummary? previous,
     bool forceVersionProbe = false,
   }) async {
-    final svcs = cachedServices != null && cachedServices.isNotEmpty
-        ? cachedServices
-        : await fetchServices().catchError((_) => const <RouterService>[]);
+    final svcs = cachedServices ??
+        await fetchServices().catchError((_) => const <RouterService>[]);
     RouterService? oc;
     for (final s in svcs) {
       if (s.name == 'openclash') {
@@ -2142,9 +2159,8 @@ class UbusClient {
         }
       }
     }
-    if (v.isEmpty && asStr(uciAll['.type']) == 'openclash') {
-      v = uciAll;
-    }
+    // Some rpcd builds return the section's options directly without .type.
+    if (v.isEmpty) v = uciAll;
     final isRunning = oc?.running ?? asBool(v['enable']);
     final isEnabled = oc?.enabled ?? asBool(v['enable']);
     final enMode = asStr(v['en_mode']);

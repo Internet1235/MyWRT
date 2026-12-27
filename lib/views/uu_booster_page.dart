@@ -19,7 +19,18 @@ class UuBoosterPage extends StatefulWidget {
 
 class _UuBoosterPageState extends State<UuBoosterPage> {
   late final original = widget.store.uuBooster;
-  late final options = {...original.options};
+  late final int session;
+
+  @override
+  void initState() {
+    super.initState();
+    session = widget.store.sessionGen;
+  }
+
+  late final options = {
+    ...original.options,
+    'enabled': original.enabled ? '1' : '0',
+  };
   final fields = <String, TextEditingController>{};
   bool saving = false;
 
@@ -87,9 +98,19 @@ class _UuBoosterPageState extends State<UuBoosterPage> {
 
   Future<void> save() async {
     if (saving) return;
+    final current = widget.store.uuBooster;
+    if (session != widget.store.sessionGen ||
+        original.configName != current.configName ||
+        original.section != current.section) {
+      showToast(context, tr('配置已变化，请重新打开'));
+      return;
+    }
     final changes = <String, dynamic>{
       for (final e in options.entries)
-        if (e.value != original.options[e.key]) e.key: e.value,
+        if (e.key != 'enabled' && e.value != original.options[e.key])
+          e.key: e.value,
+      if (options['enabled'] != (original.enabled ? '1' : '0'))
+        'enabled': options['enabled'],
     };
     for (final e in fields.entries) {
       final key = e.key;
@@ -184,7 +205,7 @@ class _UuBoosterPageState extends State<UuBoosterPage> {
               const SizedBox(height: 12),
               group([
                 toggle('enabled', tr("启用加速器")),
-                if (original.isUuPlugin) ...[
+                if (original.isUuPlugin && !original.serviceOnly) ...[
                   field('model', tr("路由器名称")),
                   toggle('addfw', tr("自动配置防火墙")),
                   choice('arch', tr("加速范围"), {
@@ -210,7 +231,7 @@ class _UuBoosterPageState extends State<UuBoosterPage> {
                     }),
                 ],
               ]),
-              if (original.isUuPlugin) ...[
+              if (original.isUuPlugin && !original.serviceOnly) ...[
                 const SizedBox(height: 12),
                 group([
                   CardSectionTitle(title: tr("代理共存")),
@@ -222,14 +243,19 @@ class _UuBoosterPageState extends State<UuBoosterPage> {
                     'ssrplus': 'SSR Plus',
                     'ua3f': 'UA3F',
                   }.entries)
-                    choice('${proxy.key}_mode', proxy.value, {
-                      'off': tr('关闭功能'),
-                      'cooperative': proxy.key == 'passwall'
-                          ? tr("保留 DNS")
-                          : tr("协同分流"),
-                      if (!['passwall', 'ua3f'].contains(proxy.key))
-                        'bypass': tr("整机绕过"),
-                    }, fallback: proxy.key == 'passwall' ? 'off' : 'cooperative'),
+                    choice(
+                      '${proxy.key}_mode',
+                      proxy.value,
+                      {
+                        'off': tr('关闭功能'),
+                        'cooperative': proxy.key == 'passwall'
+                            ? tr("保留 DNS")
+                            : tr("协同分流"),
+                        if (!['passwall', 'ua3f'].contains(proxy.key))
+                          'bypass': tr("整机绕过"),
+                      },
+                      fallback: proxy.key == 'passwall' ? 'off' : 'cooperative',
+                    ),
                   field('oc_interval', tr("检查间隔（1–60 秒）")),
                   field('oc_min_prefix', tr("最小前缀长度（1–32）")),
                 ]),

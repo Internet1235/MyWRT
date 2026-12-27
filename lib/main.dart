@@ -17,6 +17,7 @@ import 'ui/localizations.dart';
 import 'ui/language.dart';
 import 'ui/ios_navigation.dart';
 import 'ui/perf_utils.dart';
+import 'ui/scale_fade_pages.dart';
 import 'views/apps_view.dart';
 import 'views/clients_view.dart';
 import 'views/config_view.dart';
@@ -220,8 +221,9 @@ class RouterShell extends StatefulWidget {
   State<RouterShell> createState() => _RouterShellState();
 }
 
-class _RouterShellState extends State<RouterShell> with WidgetsBindingObserver {
-  final PageController _pageController = PageController();
+class _RouterShellState extends State<RouterShell>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  late final _pageController = ScaleFadePageController(vsync: this);
   final List<ScrollController> _scrolls = List.generate(
     4,
     (_) => PageListController(),
@@ -378,24 +380,15 @@ class _RouterShellState extends State<RouterShell> with WidgetsBindingObserver {
     }
     setState(() => _selected = index);
     _tabNotifier.value = index;
+    unawaited(_switchTab(index));
+  }
+
+  Future<void> _switchTab(int index) async {
     _animatingToPage = true;
-    final distance = (index - (_pageController.page?.round() ?? index)).abs();
-    final future = distance > 1
-        ? (() {
-            _pageController.jumpToPage(index);
-            return Future<void>.value();
-          })()
-        : _pageController.animateToPage(
-            index,
-            duration: const Duration(milliseconds: 280),
-            curve: Curves.easeOutCubic,
-          );
-    unawaited(
-      future.whenComplete(() {
-        _animatingToPage = false;
-        if (mounted) _onTabSettled(index);
-      }),
-    );
+    final settled = await _pageController.switchTo(index);
+    if (!mounted || !settled) return;
+    _animatingToPage = false;
+    if (_selected == index) _onTabSettled(index);
   }
 
   void _onPageChanged(int index) {
@@ -733,11 +726,8 @@ class _RouterShellState extends State<RouterShell> with WidgetsBindingObserver {
         children: [
           NotificationListener<ScrollNotification>(
             onNotification: _dockCollapse.handleScrollNotification,
-            child: PageView(
+            child: ScaleFadePageView(
               controller: _pageController,
-            physics: const PageScrollPhysics(
-              parent: ClampingScrollPhysics(),
-            ),
             onPageChanged: _onPageChanged,
             children: [
               ui.KeepScope(

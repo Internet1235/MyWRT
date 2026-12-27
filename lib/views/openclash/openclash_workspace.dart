@@ -20,6 +20,7 @@ import 'openclash_proxies_tab.dart';
 import 'openclash_rules_tab.dart';
 import 'openclash_sheets.dart';
 import 'package:maofan_router/ui/language.dart';
+import 'package:maofan_router/ui/scale_fade_pages.dart';
 
 /// Full FlClash + Zashboard OpenClash Control Workspace.
 ///
@@ -42,12 +43,12 @@ class OpenClashPage extends StatefulWidget {
 }
 
 class _OpenClashPageState extends State<OpenClashPage>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   late final OpenClashController _ctrl = OpenClashController(
     store: widget.store,
     clientFactory: widget.mihomoClientFactory,
   );
-  late final PageController _pageController = PageController();
+  late final _pageController = ScaleFadePageController(vsync: this);
   final List<ScrollController> _scrolls = List.generate(
     4,
     (_) => PageListController(),
@@ -171,13 +172,7 @@ class _OpenClashPageState extends State<OpenClashPage>
     setState(() => _selected = idx);
     _tabNotifier.value = idx;
     _ctrl.setActiveTab(idx);
-    unawaited(
-      _pageController.animateToPage(
-        idx,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-      ),
-    );
+    unawaited(_pageController.switchTo(idx));
   }
 
   void _onPageChanged(int idx) {
@@ -543,11 +538,8 @@ class _OpenClashPageState extends State<OpenClashPage>
         children: [
           NotificationListener<ScrollNotification>(
             onNotification: _dockCollapse.handleScrollNotification,
-            child: PageView(
+            child: ScaleFadePageView(
               controller: _pageController,
-            physics: const PageScrollPhysics(
-              parent: ClampingScrollPhysics(),
-            ),
             onPageChanged: _onPageChanged,
             children: [
               ui.KeepScope(

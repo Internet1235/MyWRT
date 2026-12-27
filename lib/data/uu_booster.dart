@@ -7,6 +7,7 @@ class UuBooster {
     this.options = const {},
     this.status = const {},
     this.running = false,
+    this.serviceOnly = false,
   });
 
   final String configName;
@@ -14,9 +15,14 @@ class UuBooster {
   final Map<String, dynamic> options;
   final Map<String, dynamic> status;
   final bool running;
-  bool get installed => section.isNotEmpty;
+  final bool serviceOnly;
+  bool get installed => section.isNotEmpty || serviceOnly;
+  String get enableKey =>
+      options.containsKey('enable') && !options.containsKey('enabled')
+      ? 'enable'
+      : 'enabled';
   bool get isUuPlugin => configName == 'uuplugin';
-  bool get enabled => asBool(options['enabled']);
+  bool get enabled => asBool(options[enableKey], fallback: running);
   String get phase => !running
       ? tr('已停止')
       : status['ready'] == true
@@ -31,6 +37,7 @@ class UuBooster {
     'options': options,
     'status': status,
     'running': running,
+    'serviceOnly': serviceOnly,
   };
 
   factory UuBooster.fromJson(Map<String, dynamic> json) => UuBooster(
@@ -39,59 +46,70 @@ class UuBooster {
     options: asMap(json['options']),
     status: asMap(json['status']),
     running: asBool(json['running']),
+    serviceOnly: asBool(json['serviceOnly']),
   );
 }
 
 extension UuBoosterApi on UbusClient {
   static const _candidates = ['uuplugin', 'uugamebooster'];
 
-  Future<UuBooster> fetchUuBooster(List<RouterService> services) async {
+  Future<UuBooster> fetchUuBooster(
+    List<RouterService> services, {
+    String? preferred,
+  }) async {
     if (!hasSession) return const UuBooster();
-    RouterService? service;
-    String? detectedConfig;
-    for (final name in _candidates) {
-      final found = services.where((s) => s.name == name).firstOrNull;
-      if (found != null) {
-        service = found;
-        detectedConfig = name;
-        break;
-      }
-    }
-    final probeOrder = detectedConfig != null ? [detectedConfig] : _candidates;
-    for (final configName in probeOrder) {
+    final matches = {
+      for (final service in services)
+        if (_candidates.contains(service.name)) service.name: service,
+    };
+    // Prefer a running service, then one with a confirmed UCI section.
+    // A leftover init script must not mask the other plugin.
+    final order = <String>{
+      for (final service in matches.values)
+        if (service.running) service.name,
+      if (preferred != null && matches.containsKey(preferred)) preferred,
+      ...matches.keys,
+      if (matches.isEmpty && _candidates.contains(preferred)) preferred!,
+      if (matches.isEmpty) ..._candidates,
+    };
+    for (final name in order) {
+      final service = matches[name];
       try {
-        final config = await call('uci', 'get', {'config': configName});
+        final config = await call('uci', 'get', {'config': name});
         final entry = asMap(config['values']).entries
-            .where((e) {
-              final type = asStr(asMap(e.value)['.type']);
-              return type == configName || _candidates.contains(type);
-            })
+            .where((e) => asMap(e.value)['.type'] == name)
             .firstOrNull;
         if (entry == null) continue;
-        final opts = asMap(entry.value);
-        final status = await fetchUuStatus(configName: configName);
+        final options = asMap(entry.value);
+        final status = await fetchUuStatus(configName: name);
         return UuBooster(
-          configName: configName,
+          configName: name,
           section: entry.key,
-          options: opts,
+          options: options,
           status: status,
           running: asBool(
             status['running'],
-            fallback: service?.running ?? asBool(opts['enabled']),
+            fallback:
+                service?.running ??
+                asBool(options['enabled'] ?? options['enable']),
           ),
         );
-      } catch (_) {
-        // Fall through to next candidate or rc.list fallback.
+      } on UbusException catch (error) {
+        if (isDisposed) rethrow;
+        if (service?.running == true &&
+            !UbusClient.isMissingObjectCode(error.code)) {
+          break;
+        }
       }
     }
-    if (service != null && detectedConfig != null) {
-      final status = await fetchUuStatus(configName: detectedConfig);
+    if (matches.isNotEmpty) {
+      final name = order.first;
+      final status = await fetchUuStatus(configName: name);
       return UuBooster(
-        configName: detectedConfig,
-        section: detectedConfig == 'uugamebooster' ? 'config' : '@uuplugin[0]',
-        options: {'enabled': service.running ? '1' : '0'},
+        configName: name,
+        serviceOnly: true,
         status: status,
-        running: asBool(status['running'], fallback: service.running),
+        running: asBool(status['running'], fallback: matches[name]!.running),
       );
     }
     return const UuBooster();
@@ -136,15 +154,27 @@ extension UuBoosterApi on UbusClient {
   ) async {
     if (!current.installed) throw const UbusException('未安装 UU 加速器');
     final cfg = current.configName;
-    if (changes.isNotEmpty) {
+    final enabled = asBool(changes['enabled'], fallback: current.enabled);
+    if (current.serviceOnly) {
+      await controlService(
+        cfg,
+        enabled ? (current.running ? 'restart' : 'start') : 'stop',
+      );
+      return;
+    }
+    final values = <String, dynamic>{if (current.isUuPlugin) ...changes};
+    if (changes.containsKey('enabled')) {
+      values.remove('enabled');
+      values[current.enableKey] = enabled ? '1' : '0';
+    }
+    if (values.isNotEmpty) {
       await call('uci', 'set', {
         'config': cfg,
         'section': current.section,
-        'values': changes,
+        'values': values,
       });
       await call('uci', 'commit', {'config': cfg});
     }
-    final enabled = asBool(changes['enabled'], fallback: current.enabled);
     await controlService(cfg, enabled ? 'restart' : 'stop');
   }
 }

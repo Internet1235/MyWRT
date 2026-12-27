@@ -106,6 +106,10 @@ class _AppsViewState extends State<AppsView> {
   }
 
   Future<void> _openLuciAppWeb(InstalledRouterApp app) async {
+    if (widget.store.isDemoActive) {
+      showToast(context, tr('测试模式下无法打开路由器网页'));
+      return;
+    }
     final path = app.luciPath;
     final base = widget.store.client.baseUrl.replaceFirst(RegExp(r'/+$'), '');
     if (base.isEmpty || path == null || path.isEmpty) return;
@@ -136,7 +140,7 @@ class _AppsViewState extends State<AppsView> {
   ) {
     final (glyph, accent) = _categoryVisual(app.category, cs);
     final busyKey = 'app:${app.id}';
-    final busy = _busyApps.contains(busyKey);
+    final busy = widget.store.autoConnecting || _busyApps.contains(busyKey);
     final bg = accent.withValues(alpha: app.running || !app.hasService ? 0.16 : 0.09);
 
     return DashboardCard(
@@ -280,7 +284,6 @@ class _AppsViewState extends State<AppsView> {
           children: [
             // Top App Feature: Native SSH Command Line Terminal
             ui.OpenContainer<void>(
-              transition: ui.OpenContainerTransition.zoom,
               closedShape: ui.AppShape.all(DashboardCorner.card),
               closedBuilder: (context, open) => GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -334,7 +337,6 @@ class _AppsViewState extends State<AppsView> {
             ),
             const SizedBox(height: 12),
             ui.OpenContainer<void>(
-              transition: ui.OpenContainerTransition.zoom,
               closedShape: ui.AppShape.all(DashboardCorner.card),
               closedBuilder: (context, open) => DashboardCard(
                 onPressed: open,
@@ -532,9 +534,11 @@ class _AppsViewState extends State<AppsView> {
                 icon: const Text('UU', style: TextStyle(color: Color(0xFFFFFFFF), fontWeight: FontWeight.w800)),
                 title: tr("UU 游戏加速器"),
                 running: uu.running,
-                busy: _busyApps.contains('uu'),
+                busy: store.autoConnecting || _busyApps.contains('uu'),
                 pills: [
-                  StatusPill(label: uu.phase, tone: StatusTone.info, compact: true),
+                  StatusPill(label: uu.configName, tone: StatusTone.info, compact: true),
+                  if (uu.status['ready'] == true || uu.status['phase'] == 'starting')
+                    StatusPill(label: uu.phase, tone: StatusTone.info, compact: true),
                 ],
                 onToggle: (v) => _runAppAction('uu', () => store.saveUuBooster({'enabled': v ? '1' : '0'})),
                 onRestart: () => _runAppAction('uu', () => store.saveUuBooster({'enabled': '1'})),

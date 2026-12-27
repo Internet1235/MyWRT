@@ -324,6 +324,7 @@ class RouterStore extends ChangeNotifier {
   NetworkShareState networkShare = const NetworkShareState();
   List<InstalledRouterApp> installedApps = const [];
   ProxyOutboundIpInfo? proxyOutboundIp;
+  int _appsRequest = 0;
   bool loadingApps = false;
   bool appsEverLoaded = false;
   bool loadingProxyIp = false;
@@ -1617,6 +1618,7 @@ class RouterStore extends ChangeNotifier {
     uuBooster = const UuBooster();
     networkShare = const NetworkShareState();
     installedApps = const [];
+    loadingApps = false;
     proxyOutboundIp = null;
     appsEverLoaded = false;
     _lastProxyIpFetchAt = null;
@@ -2186,6 +2188,8 @@ class RouterStore extends ChangeNotifier {
   }) async {
     if (!loggedIn || autoConnecting || _disposed) return;
     final gen = _sessionGen;
+    final request = ++_appsRequest;
+    bool isCurrent() => !_disposed && gen == _sessionGen && request == _appsRequest;
     final profId = activeProfileId;
     final activeClient = _client;
     loadingApps = true;
@@ -2196,7 +2200,7 @@ class RouterStore extends ChangeNotifier {
       final svcs = await activeClient
           .fetchServices()
           .catchError((_) => const <RouterService>[]);
-      if (_disposed || gen != _sessionGen) return;
+      if (!isCurrent()) return;
       if (svcs.isNotEmpty) {
         services = svcs;
       }
@@ -2218,13 +2222,16 @@ class RouterStore extends ChangeNotifier {
             .fetchNetworkShareState(svcs)
             .catchError((_) => networkShare),
         activeClient
-            .fetchUuBooster(svcs)
+            .fetchUuBooster(
+              svcs,
+              preferred: uuBooster.installed ? uuBooster.configName : null,
+            )
             .catchError((_) => uuBooster),
         activeClient
             .fetchInstalledRouterApps(svcs)
             .catchError((_) => installedApps),
       ]);
-      if (_disposed || gen != _sessionGen) return;
+      if (!isCurrent()) return;
       openClash = res[0] as OpenClashSummary;
       passWall = res[1] as PassWallSummary;
       homeProxy = res[2] as HomeProxySummary;
@@ -2239,11 +2246,11 @@ class RouterStore extends ChangeNotifier {
         unawaited(refreshProxyOutboundIp());
       }
     } catch (e) {
-      if (_disposed || gen != _sessionGen) return;
+      if (!isCurrent()) return;
       appsError = e.toString();
     } finally {
       if (showIndicator) _pushBusy(false);
-      if (!_disposed && gen == _sessionGen) {
+      if (isCurrent()) {
         loadingApps = false;
         _bumpApps();
       }

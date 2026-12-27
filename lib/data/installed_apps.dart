@@ -82,7 +82,6 @@ extension InstalledAppsApi on UbusClient {
     'base',
     'boot',
     'bootcount',
-    'commands',
     'compat',
     'cron',
     'diag',
@@ -105,7 +104,6 @@ extension InstalledAppsApi on UbusClient {
     'network',
     'network_guide',
     'nginx',
-    'nlbwmon',
     'odhcpd',
     'opkg',
     'package-manager',
@@ -134,7 +132,7 @@ extension InstalledAppsApi on UbusClient {
 
   static const _knownCatalog = <String, _KnownAppMeta>{
     'store': _KnownAppMeta(
-      title: 'iStore 应用商店',
+      title: 'iStore',
       luciPath: 'admin/store',
       category: 'store',
     ),
@@ -150,12 +148,12 @@ extension InstalledAppsApi on UbusClient {
       category: 'docker',
     ),
     'diskman': _KnownAppMeta(
-      title: 'DiskMan 磁盘管理',
+      title: 'DiskMan',
       luciPath: 'admin/system/diskman',
       category: 'nas',
     ),
     'unishare': _KnownAppMeta(
-      title: '易共享 (UniShare)',
+      title: 'UniShare',
       luciPath: 'admin/nas/unishare',
       serviceAliases: ['unishare'],
       category: 'nas',
@@ -220,7 +218,7 @@ extension InstalledAppsApi on UbusClient {
       category: 'service',
     ),
     'ddns': _KnownAppMeta(
-      title: '动态 DNS (DDNS)',
+      title: 'DDNS',
       luciPath: 'admin/services/ddns',
       serviceAliases: ['ddns'],
       category: 'dns',
@@ -286,25 +284,25 @@ extension InstalledAppsApi on UbusClient {
       category: 'download',
     ),
     'ttyd': _KnownAppMeta(
-      title: 'TTYD 终端',
+      title: 'TTYD',
       luciPath: 'admin/system/ttyd',
       serviceAliases: ['ttyd'],
       category: 'service',
     ),
     'frpc': _KnownAppMeta(
-      title: 'FRP 客户端',
+      title: 'FRP Client',
       luciPath: 'admin/services/frpc',
       serviceAliases: ['frpc'],
       category: 'vpn',
     ),
     'frps': _KnownAppMeta(
-      title: 'FRP 服务端',
+      title: 'FRP Server',
       luciPath: 'admin/services/frps',
       serviceAliases: ['frps'],
       category: 'vpn',
     ),
     'npc': _KnownAppMeta(
-      title: 'NPC 内网穿透',
+      title: 'NPC',
       luciPath: 'admin/services/npc',
       serviceAliases: ['npc'],
       category: 'vpn',
@@ -322,37 +320,37 @@ extension InstalledAppsApi on UbusClient {
       category: 'vpn',
     ),
     'linkease': _KnownAppMeta(
-      title: '易有云 (LinkEase)',
+      title: 'LinkEase',
       luciPath: 'admin/services/linkease',
       serviceAliases: ['linkease'],
       category: 'nas',
     ),
     'homebox': _KnownAppMeta(
-      title: 'HomeBox 测速',
+      title: 'HomeBox',
       luciPath: 'admin/services/homebox',
       serviceAliases: ['homebox'],
       category: 'service',
     ),
     'turboacc': _KnownAppMeta(
-      title: 'Turbo ACC 加速',
+      title: 'Turbo ACC',
       luciPath: 'admin/network/turboacc',
       serviceAliases: ['turboacc'],
       category: 'service',
     ),
     'socat': _KnownAppMeta(
-      title: 'Socat 端口转发',
+      title: 'Socat',
       luciPath: 'admin/network/socat',
       serviceAliases: ['socat'],
       category: 'service',
     ),
     'wechatpush': _KnownAppMeta(
-      title: '微信推送',
+      title: 'WeChat Push',
       luciPath: 'admin/services/wechatpush',
       serviceAliases: ['wechatpush'],
       category: 'service',
     ),
     'netdata': _KnownAppMeta(
-      title: 'Netdata 监控',
+      title: 'Netdata',
       luciPath: 'admin/status/netdata',
       serviceAliases: ['netdata'],
       category: 'service',
@@ -400,112 +398,119 @@ extension InstalledAppsApi on UbusClient {
   static String _formatFallbackTitle(String id) {
     final parts = id.split(RegExp(r'[-_]+')).where((p) => p.isNotEmpty);
     return parts
-        .map((p) => p.length <= 2 ? p.toUpperCase() : '${p[0].toUpperCase()}${p.substring(1)}')
+        .map(
+          (p) => p.length <= 2
+              ? p.toUpperCase()
+              : '${p[0].toUpperCase()}${p.substring(1)}',
+        )
         .join(' ');
   }
 
-  /// Discovers installed LuCI / iStoreOS apps beyond the 5 dedicated cards by
-  /// combining `/usr/share/luci/menu.d`, `/usr/lib/lua/luci/controller`, and
-  /// `rc.list` services.
+  static const _menus = '/usr/share/luci/menu.d';
+  static const _controllers = '/usr/lib/lua/luci/controller';
+  static final _filename = RegExp(r'^[a-zA-Z0-9_+.-]+$');
+  static final _menuPath = RegExp(r'^admin(?:/[\w+.-]+)+$');
+  static final _luaEntry = RegExp(r'entry\s*\(\s*\{([^}]+)\}');
+  static final _segment = RegExp(r'''["']([\w+.-]+)["']''');
+
+  // Read menu declarations without executing controller code.
+  Future<({String path, String? title})?> _readAppRoute(String file) async {
+    final response = await call('file', 'read', {
+      'path': file,
+      'base64': false,
+    });
+    final raw = asStr(response['data']);
+    if (raw == null) return null;
+    if (file.endsWith('.lua')) {
+      for (final match in _luaEntry.allMatches(raw)) {
+        final parts = _segment.allMatches(match[1]!).map((m) => m[1]!).toList();
+        if (parts.length >= 3 &&
+            parts.first == 'admin' &&
+            !parts.contains('..')) {
+          return (path: parts.join('/'), title: null);
+        }
+      }
+      return null;
+    }
+    final menu = asMap(jsonDecode(raw));
+    String? path;
+    String? title;
+    for (final entry in menu.entries) {
+      final candidate = entry.key;
+      if (!_menuPath.hasMatch(candidate) || candidate.contains('..')) continue;
+      final node = asMap(entry.value);
+      final label = asStr(node['title']);
+      if (label == null || label.isEmpty) continue;
+      if (path == null || candidate.length < path.length) {
+        path = candidate;
+        title = label;
+      }
+    }
+    return path == null ? null : (path: path, title: title);
+  }
+
   Future<List<InstalledRouterApp>> fetchInstalledRouterApps(
     List<RouterService> services,
   ) async {
     if (!hasSession) return const [];
-
-    final svcByLower = <String, RouterService>{
-      for (final s in services) s.name.toLowerCase(): s,
-    };
-
-    final dirResults = await Future.wait<Map<String, dynamic>>([
-      call('file', 'list', {'path': '/usr/share/luci/menu.d'})
-          .catchError((_) => const <String, dynamic>{}),
-      call('file', 'list', {'path': '/usr/lib/lua/luci/controller'})
-          .catchError((_) => const <String, dynamic>{}),
-    ]);
-
-    // Map canonical app ID -> menu.d JSON filename (when available) for route lookup.
-    final discoveredIds = <String>{};
-    final menuFileById = <String, String>{};
-
-    for (final raw in asList(dirResults[0]['entries'])) {
-      final m = asMap(raw);
-      final name = asStr(m['name']) ?? '';
-      if (!name.toLowerCase().endsWith('.json')) continue;
-      if (!name.toLowerCase().contains('luci-app-')) continue;
-      final id = _canonicalAppId(name);
-      if (id.isEmpty ||
-          _dedicatedAppIds.contains(id) ||
-          _ignoredSystemIds.contains(id)) {
-        continue;
-      }
-      discoveredIds.add(id);
-      menuFileById.putIfAbsent(id, () => name);
-    }
-
-    for (final raw in asList(dirResults[1]['entries'])) {
-      final m = asMap(raw);
-      final name = asStr(m['name']) ?? '';
-      if (!name.toLowerCase().endsWith('.lua')) continue;
-      final id = _canonicalAppId(name);
-      if (id.isEmpty ||
-          _dedicatedAppIds.contains(id) ||
-          _ignoredSystemIds.contains(id)) {
-        continue;
-      }
-      discoveredIds.add(id);
-    }
-
-    // Also include known catalog services present in `rc.list` even if rpcd ACL
-    // blocked `file.list` on menu/controller directories.
-    for (final entry in _knownCatalog.entries) {
-      if (_dedicatedAppIds.contains(entry.key)) continue;
-      for (final alias in entry.value.serviceAliases) {
-        if (svcByLower.containsKey(alias.toLowerCase())) {
-          discoveredIds.add(entry.key);
-          break;
+    final svcByLower = {for (final s in services) s.name.toLowerCase(): s};
+    final files = <String, String>{};
+    final routes = <String, ({String path, String? title})>{};
+    if (_hasUbusMethodAcl('file', 'list')) {
+      final dirs = await Future.wait([
+        for (final dir in [_menus, _controllers])
+          call('file', 'list', {
+            'path': dir,
+          }).catchError((_) => const <String, dynamic>{}),
+      ]);
+      for (final (index, dir) in dirs.indexed) {
+        final folder = index == 0 ? _menus : _controllers;
+        for (final raw in asList(dir['entries'])) {
+          final name = asStr(asMap(raw)['name']) ?? '';
+          if (!_filename.hasMatch(name)) continue;
+          if (index == 0) {
+            if (!name.endsWith('.json') || !name.contains('luci-app-')) {
+              continue;
+            }
+          } else if (!name.endsWith('.lua')) {
+            continue;
+          }
+          final id = _canonicalAppId(name);
+          if (id.isEmpty ||
+              _dedicatedAppIds.contains(id) ||
+              _ignoredSystemIds.contains(id)) {
+            continue;
+          }
+          files.putIfAbsent(id, () => '$folder/$name');
         }
       }
     }
-
-    // Read small menu.d JSON descriptors (bounded to 24) to obtain exact
-    // firmware-specific LuCI route paths and titles.
-    final menuIdsToRead = discoveredIds
-        .where(menuFileById.containsKey)
-        .take(24)
-        .toList();
-    final parsedMenuMeta = <String, ({String? title, String? path})>{};
-    if (menuIdsToRead.isNotEmpty) {
-      await Future.wait(
-        menuIdsToRead.map((id) async {
-          final file = menuFileById[id]!;
-          try {
-            final res = await call('file', 'read', {
-              'path': '/usr/share/luci/menu.d/$file',
-              'base64': false,
-            });
-            final raw = res['data']?.toString() ?? '';
-            if (raw.trim().isEmpty) return;
-            final decoded = asMap(jsonDecode(raw));
-            String? bestPath;
-            String? bestTitle;
-            for (final e in decoded.entries) {
-              if (!e.key.startsWith('admin/')) continue;
-              final node = asMap(e.value);
-              final t = asStr(node['title'])?.trim();
-              if (t == null || t.isEmpty) continue;
-              if (bestPath == null || e.key.length < bestPath.length) {
-                bestPath = e.key;
-                bestTitle = t;
-              }
+    // Limit parallel RPCs on small routers. A bad descriptor must not hide other apps.
+    if (_hasUbusMethodAcl('file', 'read')) {
+      final entries = files.entries.toList();
+      for (var i = 0; i < entries.length && !isDisposed; i += 4) {
+        await Future.wait(
+          entries.skip(i).take(4).map((entry) async {
+            try {
+              final route = await _readAppRoute(entry.value);
+              if (route != null) routes[entry.key] = route;
+            } on UbusException {
+              // Use the known route when file access is restricted.
+            } on FormatException {
+              // Some vendor menu files contain non-standard JSON.
             }
-            if (bestPath != null || bestTitle != null) {
-              parsedMenuMeta[id] = (title: bestTitle, path: bestPath);
-            }
-          } catch (_) {}
-        }),
-      );
+          }),
+        );
+      }
     }
-
+    final discoveredIds = files.keys.toSet();
+    for (final entry in _knownCatalog.entries) {
+      if (entry.value.serviceAliases.any(
+        (alias) => svcByLower.containsKey(alias.toLowerCase()),
+      )) {
+        discoveredIds.add(entry.key);
+      }
+    }
     final apps = <InstalledRouterApp>[];
     for (final id in discoveredIds) {
       final known = _knownCatalog[id];
@@ -521,7 +526,7 @@ extension InstalledAppsApi on UbusClient {
       }
       matchedSvc ??= svcByLower[id];
 
-      final meta = parsedMenuMeta[id];
+      final meta = routes[id];
       final title = known?.title ?? meta?.title ?? _formatFallbackTitle(id);
       final luciPath = meta?.path ?? known?.luciPath ?? 'admin/services/$id';
       apps.add(
