@@ -62,6 +62,8 @@ extension RunnerTests {
     cover.show(in: window)
     #expect(window.subviews.count == original.count + 1)
     #expect(window.subviews.last?.frame == window.bounds)
+    #expect((window.subviews.last as? UIVisualEffectView)?.effect is UIBlurEffect)
+    #expect(window.subviews.last?.accessibilityElementsHidden == true)
     cover.hide()
     cover.hide()
     #expect(window.subviews == original)

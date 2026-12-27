@@ -986,7 +986,13 @@ class _RenderCardTransition extends RenderProxyBox {
     if (child == null) {
       return;
     }
-    if (!_moving) {
+    // A push can change status before the covering page moves. At zero
+    // progress the corner clips would expose the unpainted iOS surface.
+    if (!_moving ||
+        (IOSControl.enabled &&
+            _animation.isCompleted &&
+            _covered == 0 &&
+            _overdrag.value == 0)) {
       _visibleClipLayer.layer = null;
       _clipLayer.layer = null;
       _transformLayer.layer = null;

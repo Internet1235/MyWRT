@@ -75,6 +75,14 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
     WidgetsBinding.instance.addObserver(this);
     _ensureThemes();
     if (IOSControl.enabled) {
+      // Prepare the four masks alongside startup so UIKit never needs to
+      // lay out a label-only home bar before its icons arrive.
+      unawaited(IOSGlyphs.masks(const [
+        (AppIcons.dashboard, 1.0),
+        (AppIcons.devices, 1.0),
+        (AppIcons.apps, 1.0),
+        (AppIcons.config, 1.0),
+      ]));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_readDisplayRadius());
       });
@@ -238,6 +246,7 @@ class _RouterShellState extends State<RouterShell> with WidgetsBindingObserver {
   String _lastRouterTitle = '';
   int _selected = 0;
   bool _animatingToPage = false;
+  int _tabTransition = 0;
   bool _appsLoaded = false;
   bool _configLoaded = false;
   IOSNavigation? _iosNavigation;
@@ -379,6 +388,7 @@ class _RouterShellState extends State<RouterShell> with WidgetsBindingObserver {
     setState(() => _selected = index);
     _tabNotifier.value = index;
     _animatingToPage = true;
+    final transition = ++_tabTransition;
     final distance = (index - (_pageController.page?.round() ?? index)).abs();
     final future = distance > 1
         ? (() {
@@ -392,8 +402,11 @@ class _RouterShellState extends State<RouterShell> with WidgetsBindingObserver {
           );
     unawaited(
       future.whenComplete(() {
+        // An interrupted page animation also completes. Only the latest
+        // tap may release the selection lock or start loading its page.
+        if (!mounted || transition != _tabTransition) return;
         _animatingToPage = false;
-        if (mounted) _onTabSettled(index);
+        _onTabSettled(index);
       }),
     );
   }

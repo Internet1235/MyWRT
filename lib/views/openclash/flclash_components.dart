@@ -491,7 +491,6 @@ class _BouncySearchAppBarRowState extends State<_BouncySearchAppBarRow>
         children: [
           if (widget.showBack)
             GlassCircleButton(
-              nativeToolbar: true,
               tooltip: tr("返回"),
               onPressed: () {
                 dismissKeyboardFocus();
@@ -511,7 +510,6 @@ class _BouncySearchAppBarRowState extends State<_BouncySearchAppBarRow>
             ),
           ),
           GlassBarActions(
-            nativeToolbar: true,
             pillActions: widget.pillActions,
             menuItemsBuilder: widget.menuItemsBuilder,
             extraActions: widget.extraActions,
@@ -603,7 +601,6 @@ class _BouncySearchAppBarRowState extends State<_BouncySearchAppBarRow>
                             Transform.scale(
                               scale: (0.72 + 0.28 * t).clamp(0.6, 1.06),
                               child: GlassCircleButton(
-                                nativeToolbar: true,
                                 tooltip: tr("关闭搜索"),
                                 onPressed: widget.onCloseSearch,
                                 icon: const ui.GlyphIcon(

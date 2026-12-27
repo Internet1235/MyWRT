@@ -722,7 +722,6 @@ class RouterScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
             (showBack
                 ? Center(
                     child: GlassCircleButton(
-                      nativeToolbar: !compact,
                       tooltip: tr("返回"),
                       onPressed: () => Navigator.of(context).maybePop(),
                       icon: ui.GlyphIcon(
@@ -750,7 +749,6 @@ class RouterScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
               ? const []
               : [
                   GlassBarActions(
-                    nativeToolbar: !compact,
                     pillActions: resolvedPills,
                     menuItemsBuilder: resolvedMenu,
                     accentAction: resolvedAccent,

@@ -124,7 +124,14 @@ class FloatingHeader extends StatelessWidget {
           bottom: -overhang,
           child: IgnorePointer(
             child: IOSControl.enabled
-                ? _HeaderBlur(scrim: overhang > 0 ? _scrimOf : null)
+                ? _HeaderBlur(
+                    scrim:
+                        overhang > 0 ||
+                            SheetProvider.of(context)?.nativePresentation ==
+                                true
+                        ? _scrimOf
+                        : null,
+                  )
                 : LayoutBuilder(
                     builder: (_, constraints) => DecoratedBox(
                       decoration: BoxDecoration(
@@ -269,7 +276,7 @@ class FloatingHeaderBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
+    final frame = Stack(
       children: [
         RepaintBoundary(
           child: ScrollConfiguration(
@@ -303,6 +310,11 @@ class FloatingHeaderBody extends StatelessWidget {
           ),
       ],
     );
+    // Compact sheets bypass the page's scroll observer. Keep the same
+    // title protection when QR codes and live switches scroll underneath.
+    return SheetProvider.of(context)?.nativePresentation == true
+        ? ScrollNotificationObserver(child: frame)
+        : frame;
   }
 }
 

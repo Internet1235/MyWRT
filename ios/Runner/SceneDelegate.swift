@@ -61,7 +61,7 @@ final class RouterViewController: FlutterViewController {
 /// entire presentation. UIKit clips that canvas and owns the sheet motion;
 /// only the Flutter content viewport changes with the actual detent. This
 /// avoids reallocating/stretching the Metal drawable on every finger frame.
-private final class RouterSheetContent: UIViewController {
+private final class RouterSheetContent: UIViewController, UIGestureRecognizerDelegate {
   private let flutter: RouterViewController
   private let canvasSize: CGSize
   private let viewport: FlutterMethodChannel
@@ -87,6 +87,37 @@ private final class RouterSheetContent: UIViewController {
     flutter.view.frame = CGRect(origin: .zero, size: canvasSize)
     view.addSubview(flutter.view)
     flutter.didMove(toParent: self)
+
+    // Flutter scrollables aren't UIScrollViews. Reserve body pans for the
+    // engine without cancelling its raw touches or consuming button taps.
+    let bodyPan = UIPanGestureRecognizer()
+    bodyPan.cancelsTouchesInView = false
+    bodyPan.delaysTouchesEnded = false
+    bodyPan.delegate = self
+    view.addGestureRecognizer(bodyPan)
+  }
+
+  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+    // Let horizontal controls (especially UISwitch) track their own drags.
+    let velocity = pan.velocity(in: view)
+    return abs(velocity.y) > abs(velocity.x)
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                         shouldReceive touch: UITouch) -> Bool {
+    // Match Prism's sheetAppBarHeight. Latch ownership at touch-down so a
+    // drag crossing the header never changes owner midway through a scroll.
+    touch.location(in: view).y >= 68
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                         shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+    guard other is UIPanGestureRecognizer, !(other is UIScreenEdgePanGestureRecognizer),
+          let ancestor = other.view, let container = presentationController?.containerView else {
+      return false
+    }
+    return view.isDescendant(of: ancestor) && ancestor.isDescendant(of: container)
   }
 
   override func viewDidLayoutSubviews() {
@@ -144,8 +175,13 @@ final class RouterSheetRoot: UIViewController, UISheetPresentationControllerDele
 
   override func viewDidLoad() {
     super.viewDidLoad()
+    view.backgroundColor = .systemBackground
+    flutter.view.backgroundColor = .systemBackground
     embedFlutter()
   }
+
+  @available(iOS 26.0, *)
+  override var prefersInterfaceOrientationLocked: Bool { true }
 
   override var childForStatusBarStyle: UIViewController? { flutter.parent === self ? flutter : nil }
   override var childForStatusBarHidden: UIViewController? { flutter.parent === self ? flutter : nil }
@@ -243,23 +279,27 @@ final class RouterSheetRoot: UIViewController, UISheetPresentationControllerDele
   }
 }
 
-/// Reuse the launch screen so the app switcher never needs a live router view.
+/// Obscure the entire window, including any presented router sheet, only
+/// while backgrounded. UIKit handles appearance and Reduce Transparency.
 @MainActor final class RouterSnapshotCover {
-  private var screen: UIViewController?
+  private var cover: UIVisualEffectView?
 
   func show(in window: UIWindow) {
-    guard screen == nil,
-          let controller = UIStoryboard(name: "LaunchScreen", bundle: nil)
-            .instantiateInitialViewController() else { return }
-    controller.view.frame = window.bounds
-    controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    window.addSubview(controller.view)
-    screen = controller
+    guard cover == nil else { return }
+    let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+    blur.frame = window.bounds
+    blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    blur.accessibilityElementsHidden = true
+    UIView.performWithoutAnimation {
+      window.addSubview(blur)
+      blur.layoutIfNeeded()
+    }
+    cover = blur
   }
 
   func hide() {
-    screen?.view.removeFromSuperview()
-    screen = nil
+    cover?.removeFromSuperview()
+    cover = nil
   }
 }
 
@@ -267,8 +307,8 @@ class SceneDelegate: FlutterSceneDelegate {
   private let cover = RouterSnapshotCover()
 
   override func sceneDidEnterBackground(_ scene: UIScene) {
-    super.sceneDidEnterBackground(scene)
     if let window { cover.show(in: window) }
+    super.sceneDidEnterBackground(scene)
   }
 
   override func sceneWillEnterForeground(_ scene: UIScene) {
