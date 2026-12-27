@@ -15,7 +15,6 @@ import '../openclash/flclash_components.dart';
 import '../openclash/openclash_sheets.dart';
 import 'homeproxy_groups_sheets.dart';
 import 'package:maofan_router/ui/language.dart';
-import 'package:maofan_router/ui/scale_fade_pages.dart';
 
 /// Streamlined FlClash + PrismUI HomeProxy (`immortalwrt/homeproxy`) Workspace.
 ///
@@ -32,9 +31,8 @@ class HomeProxyPage extends StatefulWidget {
   State<HomeProxyPage> createState() => _HomeProxyPageState();
 }
 
-class _HomeProxyPageState extends State<HomeProxyPage>
-    with SingleTickerProviderStateMixin {
-  late final _pageController = ScaleFadePageController(vsync: this);
+class _HomeProxyPageState extends State<HomeProxyPage> {
+  final PageController _pageController = PageController();
   final List<ScrollController> _scrolls = [
     PageListController(),
     PageListController(),
@@ -239,7 +237,13 @@ class _HomeProxyPageState extends State<HomeProxyPage>
     }
     setState(() => _selected = idx);
     _rev.value++;
-    unawaited(_pageController.switchTo(idx));
+    unawaited(
+      _pageController.animateToPage(
+        idx,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      ),
+    );
   }
 
   void _onPageChanged(int idx) {
@@ -886,8 +890,11 @@ class _HomeProxyPageState extends State<HomeProxyPage>
           children: [
             NotificationListener<ScrollNotification>(
               onNotification: _dockCollapse.handleScrollNotification,
-              child: ScaleFadePageView(
+              child: PageView(
                 controller: _pageController,
+                physics: const PageScrollPhysics(
+                  parent: ClampingScrollPhysics(),
+                ),
                 onPageChanged: _onPageChanged,
                 children: [
                   ui.KeepScope(

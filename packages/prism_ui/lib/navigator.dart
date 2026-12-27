@@ -269,9 +269,6 @@ class CardPageRoute<T> extends PageRoute<T>
 
   CardPageRoute({required this.builder, super.settings});
 
-  @override
-  bool get scaleFade => true;
-
   // HeroController would hold the first frame offstage. Painted at rest off
   // screen instead, the page takes its costly first paint and snapshots there
   // rather than in the first frames it moves in.

@@ -284,6 +284,7 @@ class _AppsViewState extends State<AppsView> {
           children: [
             // Top App Feature: Native SSH Command Line Terminal
             ui.OpenContainer<void>(
+              transition: ui.OpenContainerTransition.zoom,
               closedShape: ui.AppShape.all(DashboardCorner.card),
               closedBuilder: (context, open) => GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -337,6 +338,7 @@ class _AppsViewState extends State<AppsView> {
             ),
             const SizedBox(height: 12),
             ui.OpenContainer<void>(
+              transition: ui.OpenContainerTransition.zoom,
               closedShape: ui.AppShape.all(DashboardCorner.card),
               closedBuilder: (context, open) => DashboardCard(
                 onPressed: open,

@@ -62,34 +62,33 @@ void main() {
     expect(swipes, [2]);
   });
 
-  testWidgets('cards fade around the center and still dismiss downward', (
+  testWidgets('detail routes slide on push and pop without scaling', (
     tester,
   ) async {
+    final nav = GlobalKey<NavigatorState>();
     const detail = ValueKey('detail');
     await tester.pumpWidget(
-      ui.PrismApp(
-        home: Center(
-          child: ui.OpenContainer<void>(
-            closedBuilder: (_, open) =>
-                GestureDetector(onTap: open, child: const Text('open')),
-            openBuilder: (_, close) => const SizedBox.expand(key: detail),
-          ),
-        ),
-      ),
+      ui.PrismApp(navigatorKey: nav, home: const SizedBox.expand()),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('open'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 70));
-    expectCenteredFade(tester, find.byKey(detail));
-    await tester.pumpAndSettle();
-    await tester.timedDragFrom(
-      const Offset(380, 150),
-      const Offset(0, 240),
-      const Duration(milliseconds: 300),
+    nav.currentState!.push<void>(
+      ui.CardPageRoute(builder: (_) => const SizedBox.expand(key: detail)),
     );
-    await tester.pumpAndSettle();
+    Future<void> expectSlide() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      final page = find.byKey(detail);
+      final left = tester.getTopLeft(page);
+      expect(left.dx, inExclusiveRange(0, 800));
+      expect(left.dy, 0);
+      expect(tester.getTopRight(page).dx - left.dx, closeTo(800, 0.1));
+      await tester.pumpAndSettle();
+    }
+
+    await expectSlide();
+    expect(tester.getTopLeft(find.byKey(detail)), Offset.zero);
+    nav.currentState!.pop();
+    await expectSlide();
     expect(find.byKey(detail), findsNothing);
-    expect(find.text('open'), findsOneWidget);
   });
 }

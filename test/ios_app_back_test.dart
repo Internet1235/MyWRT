@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:maofan_router/data/prefs_store.dart';
 import 'package:maofan_router/data/router_store.dart';
 import 'package:maofan_router/main.dart';
+import 'package:maofan_router/ui/scale_fade_pages.dart';
 import 'package:maofan_router/views/apps_view.dart';
 import 'package:maofan_router/views/ssh_terminal_page.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
@@ -34,7 +35,17 @@ void main() {
         .widget<ui.NavigationDock>(find.byType(ui.NavigationDock))
         .onSelected(2);
     await settle();
+    final dockPages = tester.widget<ScaleFadePageView>(
+      find.byType(ScaleFadePageView),
+    );
+    expect(dockPages.children, hasLength(4));
     final ssh = find.text('SSH 命令行');
+    final sshCard = tester.widget<ui.OpenContainer<void>>(
+      find
+          .ancestor(of: ssh, matching: find.byType(ui.OpenContainer<void>))
+          .first,
+    );
+    expect(sshCard.transition, ui.OpenContainerTransition.zoom);
     expect(ui.pageToolbarHeight, 44);
     expect(tester.getTopLeft(ssh).dy, inInclusiveRange(114, 146));
     await tester.tap(ssh);
@@ -64,6 +75,7 @@ void main() {
               .first,
         )
         .controller!;
+    expect(pages, isNot(isA<ScaleFadePageController>()));
     await tester.flingFrom(const Offset(305, 410), const Offset(-235, 0), 950);
     await settle();
     expect(pages.page, 1);

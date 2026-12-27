@@ -331,6 +331,7 @@ class ServiceAppEntryCard extends StatelessWidget {
             ? cs.primaryContainer.withValues(alpha: 0.45)
             : ui.SurfaceLevel.block.colorOf(cs));
     return ui.OpenContainer<void>(
+      transition: ui.OpenContainerTransition.zoom,
       closedShape: ui.AppShape.all(DashboardCorner.card),
       closedBuilder: (context, open) => DashboardCard(
         padding: const EdgeInsets.all(18),

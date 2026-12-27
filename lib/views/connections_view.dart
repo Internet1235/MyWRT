@@ -46,7 +46,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
       widget.store.connectionsRevision,
       _searchVisible,
     ]);
-    // Defer initial poll slightly so the page transition finishes at 120fps.
+    // Defer initial poll slightly so the OpenContainer zoom animation finishes at 120fps.
     Future<void>.delayed(const Duration(milliseconds: 220), () {
       if (mounted) widget.store.setConnectionsTabActive(true);
     });
