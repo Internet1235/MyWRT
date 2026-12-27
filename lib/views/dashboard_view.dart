@@ -314,7 +314,6 @@ class _DashboardViewState extends State<DashboardView> {
       ),
       DashboardCardId.traffic => _buildTrafficCard(context, store, snap),
       DashboardCardId.clients => ui.OpenContainer<void>(
-        transition: ui.OpenContainerTransition.zoom,
         closedShape: ui.AppShape.all(DashboardCorner.card),
         closedBuilder: (context, open) => DashboardCard(
           padding: const EdgeInsets.all(16),
@@ -378,7 +377,6 @@ class _DashboardViewState extends State<DashboardView> {
         openBuilder: (_, _) => ClientsPage(store: store),
       ),
       DashboardCardId.connections => ui.OpenContainer<void>(
-        transition: ui.OpenContainerTransition.zoom,
         closedShape: ui.AppShape.all(DashboardCorner.card),
         closedBuilder: (context, open) => DashboardCard(
           padding: const EdgeInsets.all(16),
@@ -630,7 +628,6 @@ class _DashboardViewState extends State<DashboardView> {
     const rowGap = 8.0;
     final cong = FormatUtils.describeCongestion(snap.features.congestion);
     return ui.OpenContainer<void>(
-      transition: ui.OpenContainerTransition.zoom,
       closedShape: ui.AppShape.all(DashboardCorner.card),
       closedBuilder: (context, open) => DashboardCard(
         // The 48pt control has its own vertical inset around the 32pt
@@ -772,7 +769,6 @@ class _DashboardViewState extends State<DashboardView> {
         : null;
 
     return ui.OpenContainer<void>(
-      transition: ui.OpenContainerTransition.zoom,
       closedShape: ui.AppShape.all(DashboardCorner.card),
       closedBuilder: (context, open) => FlClashHeroDecorationCard(
         running: oc.running,
@@ -1572,7 +1568,6 @@ class _DashboardViewState extends State<DashboardView> {
     final isPub = FormatUtils.isPublicIpv4(ip);
 
     return ui.OpenContainer<void>(
-      transition: ui.OpenContainerTransition.zoom,
       closedShape: ui.AppShape.all(DashboardCorner.card),
       closedBuilder: (context, open) => DashboardCard(
         padding: const EdgeInsets.all(18),
@@ -1693,7 +1688,6 @@ class _DashboardViewState extends State<DashboardView> {
     }
 
     return ui.OpenContainer<void>(
-      transition: ui.OpenContainerTransition.zoom,
       closedShape: ui.AppShape.all(DashboardCorner.card),
       closedBuilder: (context, open) => DashboardCard(
         padding: const EdgeInsets.all(18),
@@ -2574,7 +2568,6 @@ class _NodeProxyMiniCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     return ui.OpenContainer<void>(
-      transition: ui.OpenContainerTransition.zoom,
       closedShape: ui.AppShape.all(DashboardCorner.card),
       closedBuilder: (context, open) => FlClashHeroDecorationCard(
         running: running,

@@ -15,6 +15,7 @@ import 'ssh_service.dart';
 
 part 'openwrt_fallback.dart';
 part 'uu_booster.dart';
+part 'installed_apps.dart';
 
 class UbusException implements Exception {
   final String message;
@@ -1658,6 +1659,24 @@ class UbusClient {
     }
   }
 
+  Future<Map<String, dynamic>> _execLuciWol(
+    String path,
+    List<String> args,
+  ) async {
+    final params = {'name': path, 'args': args};
+    final sid = sessionId;
+    try {
+      return await call('luci.wol', 'exec', params);
+    } on UbusException catch (error) {
+      // Some routers return ubus status 9 on the first luci.wol.exec (#7).
+      // Only retry that RPC failure, never a timeout or a command exit code.
+      if (error.code != 9) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (isDisposed || !hasSession || sessionId != sid) rethrow;
+      return call('luci.wol', 'exec', params);
+    }
+  }
+
   Future<void> wakeOnLan(String mac, {String iface = 'br-lan'}) async {
     if (!RegExp(r'^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$').hasMatch(mac)) {
       throw UbusException(tr('MAC 地址无效'));
@@ -1692,7 +1711,7 @@ class UbusClient {
       final args = [if (name == 'etherwake') ...['-i', iface], mac];
       final result = tools == null
           ? await call('file', 'exec', {'command': path, 'params': args})
-          : await call('luci.wol', 'exec', {'name': path, 'args': args});
+          : await _execLuciWol(path, args);
       if (asInt(result['code']) != 0) {
         throw UbusException('$name: ${asStr(result['stderr']) ?? tr("唤醒失败")}');
       }
@@ -2095,9 +2114,8 @@ class UbusClient {
     OpenClashSummary? previous,
     bool forceVersionProbe = false,
   }) async {
-    final svcs = cachedServices != null && cachedServices.isNotEmpty
-        ? cachedServices
-        : await fetchServices().catchError((_) => const <RouterService>[]);
+    final svcs = cachedServices ??
+        await fetchServices().catchError((_) => const <RouterService>[]);
     RouterService? oc;
     for (final s in svcs) {
       if (s.name == 'openclash') {
@@ -2105,14 +2123,21 @@ class UbusClient {
         break;
       }
     }
+    Map<String, dynamic> uciRes = const <String, dynamic>{};
     if (oc == null) {
-      return const OpenClashSummary(installed: false);
+      uciRes = await call('uci', 'get', {'config': 'openclash'})
+          .catchError((_) => const <String, dynamic>{});
+      if (asMap(uciRes['values']).isEmpty) {
+        return const OpenClashSummary(installed: false);
+      }
     }
 
     // Fetch UCI config and lightweight version files in parallel (~40ms total).
     final fastBatch = await Future.wait<Map<String, dynamic>>([
-      call('uci', 'get', {'config': 'openclash', 'section': 'config'})
-          .catchError((_) => const <String, dynamic>{}),
+      oc == null
+          ? Future.value(uciRes)
+          : call('uci', 'get', {'config': 'openclash'})
+                .catchError((_) => const <String, dynamic>{}),
       call('file', 'read', {
         'path': '/etc/openclash/openclash_version',
         'base64': false,
@@ -2123,7 +2148,21 @@ class UbusClient {
       }).catchError((_) => const <String, dynamic>{}),
     ]);
 
-    final v = asMap(fastBatch[0]['values']);
+    final uciAll = asMap(fastBatch[0]['values']);
+    var v = asMap(uciAll['config']);
+    if (v.isEmpty) {
+      for (final entry in uciAll.entries) {
+        final m = asMap(entry.value);
+        if (asStr(m['.type']) == 'openclash') {
+          v = m;
+          break;
+        }
+      }
+    }
+    // Some rpcd builds return the section's options directly without .type.
+    if (v.isEmpty) v = uciAll;
+    final isRunning = oc?.running ?? asBool(v['enable']);
+    final isEnabled = oc?.enabled ?? asBool(v['enable']);
     final enMode = asStr(v['en_mode']);
     final opMode = asStr(v['operation_mode']);
     final dashPort = asStr(v['cn_port']);
@@ -2146,7 +2185,7 @@ class UbusClient {
 
     // Prefer ultra-fast LAN Mihomo `/version` HTTP endpoint (~5ms) over
     // spawning the heavy `clash_meta -v` Go binary on router CPU!
-    if (oc.running &&
+    if (isRunning &&
         !isMocked &&
         (coreVersion == null || forceVersionProbe) &&
         (dashPort ?? '').isNotEmpty) {
@@ -2168,7 +2207,7 @@ class UbusClient {
         } catch (_) {}
       }());
     }
-    if (oc.running && coreVersion == null) {
+    if (isRunning && coreVersion == null) {
       slowProbes.add(() async {
         try {
           final res = await call('file', 'exec', {
@@ -2194,8 +2233,8 @@ class UbusClient {
 
     return OpenClashSummary(
       installed: true,
-      running: oc.running,
-      enabled: oc.enabled,
+      running: isRunning,
+      enabled: isEnabled,
       enMode: enMode,
       operationMode: opMode,
       dashboardPort: dashPort,

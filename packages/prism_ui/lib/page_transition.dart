@@ -134,6 +134,11 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
   @protected
   double get closeLaunchSpeed => _pushSpeed;
 
+  /// Full-screen navigation uses a centered fade. Sheet pages and shared
+  /// element transitions keep their own geometry.
+  @protected
+  bool get scaleFade => false;
+
   /// Whether this route shrinks the page it covers, as iOS's zoom does,
   /// rather than sliding it back.
   @protected
@@ -497,24 +502,83 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final transition = _CardTransition(
-      animation: animation,
-      secondaryAnimation: secondaryAnimation,
-      overdrag: _overdrag,
-      coveringOverdrag: _coveringOverdrag,
-      radius: cardRadiusOf(context),
-      settledFill: settledFillOf(
-        SurfaceLevel.page.colorOf(ColorScheme.of(context)),
-      ),
-      receding: _coveredByZoom,
-      coveredByOpaque: _coveredByOpaque,
-      glass: LiquidGlassScope.of(context),
-      child: _snapshotWhileMoving(context, child),
-    );
+    final surface = SurfaceLevel.page.colorOf(ColorScheme.of(context));
+    final page = _snapshotWhileMoving(context, child);
+    final transition = scaleFade
+        ? _ScaleFadeTransition(
+            animation: animation,
+            secondaryAnimation: secondaryAnimation,
+            surface: surface,
+            coveredByZoom: _coveredByZoom,
+            child: page,
+          )
+        : _CardTransition(
+            animation: animation,
+            secondaryAnimation: secondaryAnimation,
+            overdrag: _overdrag,
+            coveringOverdrag: _coveringOverdrag,
+            radius: cardRadiusOf(context),
+            settledFill: settledFillOf(surface),
+            receding: _coveredByZoom,
+            coveredByOpaque: _coveredByOpaque,
+            glass: LiquidGlassScope.of(context),
+            child: page,
+          );
     return switch (this) {
       final DragBackRouteMixin<T> route => route.dragBackDetector(transition),
       _ => transition,
     };
+  }
+}
+
+/// The route's spring supplies eased progress in both directions, including
+/// interactive back gestures. Fade the previous page into its own surface so
+/// the navigator background never flashes through the scaled edges.
+class _ScaleFadeTransition extends StatelessWidget {
+  const _ScaleFadeTransition({
+    required this.animation,
+    required this.secondaryAnimation,
+    required this.surface,
+    required this.coveredByZoom,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final Animation<double> secondaryAnimation;
+  final Color surface;
+  final ValueListenable<bool> coveredByZoom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final size = MediaQuery.sizeOf(context);
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        animation,
+        secondaryAnimation,
+        coveredByZoom,
+      ]),
+      child: child,
+      builder: (_, page) {
+        final entered = animation.value.clamp(0.0, 1.0);
+        final covered = secondaryAnimation.value.clamp(0.0, 1.0);
+        final zoom = coveredByZoom.value;
+        final shrink = zoom ? _recededShrinkOf(size) : 0.025;
+        return Opacity(
+          opacity: entered,
+          child: ColoredBox(
+            color: surface,
+            child: Transform.scale(
+              scale: reduceMotion
+                  ? 1
+                  : 1 - 0.055 * (1 - entered) - shrink * covered,
+              child: Opacity(opacity: zoom ? 1 : 1 - covered, child: page),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 

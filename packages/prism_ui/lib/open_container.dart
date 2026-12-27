@@ -62,7 +62,7 @@ class _OpenContainerState<T> extends State<OpenContainer<T?>> {
   final GlobalKey _closedBuilderKey = GlobalKey();
 
   Route<T> _route() => switch (widget.transition) {
-    OpenContainerTransition.push => CardPageRoute<T>(
+    OpenContainerTransition.push => _ContainerPageRoute<T>(
       builder: (context) => widget.openBuilder(
         context,
         ({T? returnValue}) => Navigator.of(context).pop(returnValue),
@@ -105,6 +105,50 @@ class _OpenContainerState<T> extends State<OpenContainer<T?>> {
       ),
     );
   }
+}
+
+/// A full-screen card still accepts both dismissal directions. The regular
+/// page spring measures travel and release speed in horizontal pixels.
+class _ContainerPageRoute<T> extends CardPageRoute<T> {
+  _ContainerPageRoute({required super.builder});
+
+  @override
+  bool get dragBackDownward => true;
+
+  @override
+  double dragBackSlopOf(
+    PointerDeviceKind kind,
+    DeviceGestureSettings? settings,
+  ) => _dismissSlop;
+
+  Offset _horizontal(Offset value) {
+    if (dragBackAxis == Axis.horizontal) return value;
+    final size = dragBackExtent;
+    return Offset(
+      size.height == 0 ? 0 : value.dy * size.width / size.height,
+      0,
+    );
+  }
+
+  @override
+  Offset dragBackTargetOf(Offset translation) =>
+      super.dragBackTargetOf(_horizontal(translation));
+
+  @override
+  bool dragBackPops(Offset translation, Offset velocity) =>
+      _shouldDismiss(dragBackAxis, translation, velocity);
+
+  @override
+  Future<void>? settleDragBack({
+    required bool pops,
+    required Offset velocity,
+  }) => super.settleDragBack(pops: pops, velocity: _horizontal(velocity));
+}
+
+bool _shouldDismiss(Axis axis, Offset translation, Offset velocity) {
+  final projected = translation + velocity * _dismissLead;
+  return (axis == Axis.horizontal ? projected.dx : projected.dy) >=
+      _dismissDistance;
 }
 
 class _Hideable extends StatefulWidget {
@@ -489,13 +533,8 @@ class _OpenContainerRoute<T> extends ModalRoute<T>
   void didFollowDragBack(Offset followed) => _dragged.value = followed;
 
   @override
-  bool dragBackPops(Offset translation, Offset velocity) {
-    return switch (dragBackAxis) {
-          Axis.horizontal => translation.dx + _dismissLead * velocity.dx,
-          Axis.vertical => translation.dy + _dismissLead * velocity.dy,
-        } >=
-        _dismissDistance;
-  }
+  bool dragBackPops(Offset translation, Offset velocity) =>
+      _shouldDismiss(dragBackAxis, translation, velocity);
 
   @override
   Future<void>? settleDragBack({required bool pops, required Offset velocity}) {

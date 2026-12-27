@@ -1,5 +1,11 @@
 // Simplified Chinese source strings and localized UI messages.
 const catalog = <String, ({String tw, String en, String ja})>{
+  "网页管理": (tw: "網頁管理", en: "Web UI", ja: "ウェブ管理"),
+  "打开网页": (tw: "開啟網頁", en: "Open LuCI", ja: "LuCI を開く"),
+  "其他已装应用": (tw: "其他已安裝的應用程式", en: "Other installed apps", ja: "その他のインストール済みアプリ"),
+  "共 {0} 个": (tw: "共 {0} 個", en: "{0} total", ja: "全{0}件"),
+  "配置已变化，请重新打开": (tw: "設定已變更，請重新開啟", en: "Settings changed. Reopen this page.", ja: "設定が変更されました。画面を開き直してください。"),
+  "测试模式下无法打开路由器网页": (tw: "測試模式下無法開啟路由器網頁", en: "The router web interface is unavailable in demo mode.", ja: "デモモードではルーターの管理画面を開けません。"),
   "\r\n\u001b[31m连接失败：{0}\u001b[0m\r\n": (tw: "\r\n\u001b[31m連線失敗：{0}\u001b[0m\r\n", en: "\r\n\u001b[31mConnection failed: {0}\u001b[0m\r\n", ja: "\r\n\u001b[31m接続失敗：{0}\u001b[0m\r\n"),
   "\r\n\u001b[31m连接异常：{0}\u001b[0m\r\n": (tw: "\r\n\u001b[31m連線異常：{0}\u001b[0m\r\n", en: "\r\n\u001b[31mConnection error: {0}\u001b[0m\r\n", ja: "\r\n\u001b[31m接続エラー：{0}\u001b[0m\r\n"),
   "\r\n\u001b[33m[SSH 会话已关闭]\u001b[0m\r\n": (tw: "\r\n\u001b[33m[SSH 會話已關閉]\u001b[0m\r\n", en: "\r\n\u001b[33m[SSH session closed]\u001b[0m\r\n", ja: "\r\n\u001b[33m[SSH セッション終了]\u001b[0m\r\n"),
@@ -261,7 +267,7 @@ const catalog = <String, ({String tw, String en, String ja})>{
   "{0} 天 {1} 时 {2} 分": (tw: "{0} 天 {1} 時 {2} 分", en: "{0}d {1}h {2}m", ja: "{0}日{1}時間{2}分"),
   "{0} 天前": (tw: "{0} 天前", en: "{0} days ago", ja: "{0}日前"),
   "{0} 小时前": (tw: "{0} 小時前", en: "{0} h ago", ja: "{0}時間前"),
-  "{0} 已{1}": (tw: "{0} 已{1}", en: "{0} Already {1}", ja: "{0}フィードバック{1}"),
+  "{0} 已{1}": (tw: "{0} 已{1}", en: "{0} · {1} completed", ja: "{0} の操作が完了しました（{1}）"),
   "{0} 已切换为 {1}": (tw: "{0} 已切換為 {1}", en: "{0} Switched to {1}", ja: "{0}に転換される{1}"),
   "{0} 已重启": (tw: "{0} 已重啟", en: "{0} Restarted", ja: "{0}再始動"),
   "{0} 操作失败：{1}": (tw: "{0} 操作失敗：{1}", en: "{0} Operation failed: {1}", ja: "{0}操作は失敗しました:{1}"),
