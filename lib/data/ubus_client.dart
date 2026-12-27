@@ -15,6 +15,7 @@ import 'ssh_service.dart';
 
 part 'openwrt_fallback.dart';
 part 'uu_booster.dart';
+part 'installed_apps.dart';
 
 class UbusException implements Exception {
   final String message;
@@ -2105,14 +2106,21 @@ class UbusClient {
         break;
       }
     }
+    Map<String, dynamic> uciRes = const <String, dynamic>{};
     if (oc == null) {
-      return const OpenClashSummary(installed: false);
+      uciRes = await call('uci', 'get', {'config': 'openclash'})
+          .catchError((_) => const <String, dynamic>{});
+      if (asMap(uciRes['values']).isEmpty) {
+        return const OpenClashSummary(installed: false);
+      }
     }
 
     // Fetch UCI config and lightweight version files in parallel (~40ms total).
     final fastBatch = await Future.wait<Map<String, dynamic>>([
-      call('uci', 'get', {'config': 'openclash', 'section': 'config'})
-          .catchError((_) => const <String, dynamic>{}),
+      oc == null
+          ? Future.value(uciRes)
+          : call('uci', 'get', {'config': 'openclash'})
+                .catchError((_) => const <String, dynamic>{}),
       call('file', 'read', {
         'path': '/etc/openclash/openclash_version',
         'base64': false,
@@ -2123,7 +2131,22 @@ class UbusClient {
       }).catchError((_) => const <String, dynamic>{}),
     ]);
 
-    final v = asMap(fastBatch[0]['values']);
+    final uciAll = asMap(fastBatch[0]['values']);
+    var v = asMap(uciAll['config']);
+    if (v.isEmpty) {
+      for (final entry in uciAll.entries) {
+        final m = asMap(entry.value);
+        if (asStr(m['.type']) == 'openclash') {
+          v = m;
+          break;
+        }
+      }
+    }
+    if (v.isEmpty && asStr(uciAll['.type']) == 'openclash') {
+      v = uciAll;
+    }
+    final isRunning = oc?.running ?? asBool(v['enable']);
+    final isEnabled = oc?.enabled ?? asBool(v['enable']);
     final enMode = asStr(v['en_mode']);
     final opMode = asStr(v['operation_mode']);
     final dashPort = asStr(v['cn_port']);
@@ -2146,7 +2169,7 @@ class UbusClient {
 
     // Prefer ultra-fast LAN Mihomo `/version` HTTP endpoint (~5ms) over
     // spawning the heavy `clash_meta -v` Go binary on router CPU!
-    if (oc.running &&
+    if (isRunning &&
         !isMocked &&
         (coreVersion == null || forceVersionProbe) &&
         (dashPort ?? '').isNotEmpty) {
@@ -2168,7 +2191,7 @@ class UbusClient {
         } catch (_) {}
       }());
     }
-    if (oc.running && coreVersion == null) {
+    if (isRunning && coreVersion == null) {
       slowProbes.add(() async {
         try {
           final res = await call('file', 'exec', {
@@ -2194,8 +2217,8 @@ class UbusClient {
 
     return OpenClashSummary(
       installed: true,
-      running: oc.running,
-      enabled: oc.enabled,
+      running: isRunning,
+      enabled: isEnabled,
       enMode: enMode,
       operationMode: opMode,
       dashboardPort: dashPort,

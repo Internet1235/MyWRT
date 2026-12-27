@@ -184,67 +184,71 @@ class _UuBoosterPageState extends State<UuBoosterPage> {
               const SizedBox(height: 12),
               group([
                 toggle('enabled', tr("启用加速器")),
-                field('model', tr("路由器名称")),
-                toggle('addfw', tr("自动配置防火墙")),
-                choice('arch', tr("加速范围"), {
-                  'auto': tr("游戏主机"),
-                  'oem': tr("主机、电脑和手机"),
-                }),
-                if (options['arch'] == 'oem')
-                  choice('oem_model', tr("厂商机型"), {
-                    'h3c-nx30pro': 'H3C NX30 Pro',
-                    'h3c-bx54': 'H3C BX54',
-                  })
-                else
-                  choice('arch_force', tr("CPU 架构"), {
-                    '': tr("自动"),
-                    for (final arch in [
-                      'x86_64',
-                      'aarch64',
-                      'arm',
-                      'mipsel',
-                      'mipseb',
-                    ])
-                      arch: arch,
+                if (original.isUuPlugin) ...[
+                  field('model', tr("路由器名称")),
+                  toggle('addfw', tr("自动配置防火墙")),
+                  choice('arch', tr("加速范围"), {
+                    'auto': tr("游戏主机"),
+                    'oem': tr("主机、电脑和手机"),
                   }),
-              ]),
-              const SizedBox(height: 12),
-              group([
-                CardSectionTitle(title: tr("代理共存")),
-                for (final proxy in {
-                  'openclash': 'OpenClash',
-                  'passwall': 'PassWall',
-                  'homeproxy': 'HomeProxy',
-                  'nikki': 'Nikki',
-                  'ssrplus': 'SSR Plus',
-                  'ua3f': 'UA3F',
-                }.entries)
-                  choice('${proxy.key}_mode', proxy.value, {
-                    'off': tr('关闭功能'),
-                    'cooperative': proxy.key == 'passwall'
-                        ? tr("保留 DNS")
-                        : tr("协同分流"),
-                    if (!['passwall', 'ua3f'].contains(proxy.key))
-                      'bypass': tr("整机绕过"),
-                  }, fallback: proxy.key == 'passwall' ? 'off' : 'cooperative'),
-                field('oc_interval', tr("检查间隔（1–60 秒）")),
-                field('oc_min_prefix', tr("最小前缀长度（1–32）")),
-              ]),
-              const SizedBox(height: 12),
-              group([
-                choice('device_mode', tr("设备可见范围"), {
-                  'all': tr("全部"),
-                  'blacklist': tr("黑名单"),
-                  'whitelist': tr("白名单"),
-                }),
-                if ([
-                  'whitelist',
-                  'blacklist',
-                ].contains(options['device_mode'])) ...[
-                  field('device_ip', tr("IP 地址（空格分隔）")),
-                  field('device_mac', tr("MAC 地址（空格分隔）")),
+                  if (options['arch'] == 'oem')
+                    choice('oem_model', tr("厂商机型"), {
+                      'h3c-nx30pro': 'H3C NX30 Pro',
+                      'h3c-bx54': 'H3C BX54',
+                    })
+                  else
+                    choice('arch_force', tr("CPU 架构"), {
+                      '': tr("自动"),
+                      for (final arch in [
+                        'x86_64',
+                        'aarch64',
+                        'arm',
+                        'mipsel',
+                        'mipseb',
+                      ])
+                        arch: arch,
+                    }),
                 ],
               ]),
+              if (original.isUuPlugin) ...[
+                const SizedBox(height: 12),
+                group([
+                  CardSectionTitle(title: tr("代理共存")),
+                  for (final proxy in {
+                    'openclash': 'OpenClash',
+                    'passwall': 'PassWall',
+                    'homeproxy': 'HomeProxy',
+                    'nikki': 'Nikki',
+                    'ssrplus': 'SSR Plus',
+                    'ua3f': 'UA3F',
+                  }.entries)
+                    choice('${proxy.key}_mode', proxy.value, {
+                      'off': tr('关闭功能'),
+                      'cooperative': proxy.key == 'passwall'
+                          ? tr("保留 DNS")
+                          : tr("协同分流"),
+                      if (!['passwall', 'ua3f'].contains(proxy.key))
+                        'bypass': tr("整机绕过"),
+                    }, fallback: proxy.key == 'passwall' ? 'off' : 'cooperative'),
+                  field('oc_interval', tr("检查间隔（1–60 秒）")),
+                  field('oc_min_prefix', tr("最小前缀长度（1–32）")),
+                ]),
+                const SizedBox(height: 12),
+                group([
+                  choice('device_mode', tr("设备可见范围"), {
+                    'all': tr("全部"),
+                    'blacklist': tr("黑名单"),
+                    'whitelist': tr("白名单"),
+                  }),
+                  if ([
+                    'whitelist',
+                    'blacklist',
+                  ].contains(options['device_mode'])) ...[
+                    field('device_ip', tr("IP 地址（空格分隔）")),
+                    field('device_mac', tr("MAC 地址（空格分隔）")),
+                  ],
+                ]),
+              ],
               const SizedBox(height: 16),
               ui.TonalButton(
                 label: tr("保存并应用"),

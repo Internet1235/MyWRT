@@ -105,6 +105,160 @@ class _AppsViewState extends State<AppsView> {
     return raw.trim().replaceFirst(RegExp(r'^v'), '');
   }
 
+  Future<void> _openLuciAppWeb(InstalledRouterApp app) async {
+    final path = app.luciPath;
+    final base = widget.store.client.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    if (base.isEmpty || path == null || path.isEmpty) return;
+    final url = '$base/cgi-bin/luci/$path';
+    final opened = await widget.store.prefs.openUrl(url);
+    if (!opened && mounted) {
+      await copyWithToast(context, app.title, url);
+    }
+  }
+
+  (ui.Glyph, Color) _categoryVisual(String category, ui.ColorScheme cs) {
+    return switch (category) {
+      'store' => (AppIcons.packageBox, const Color(0xFF0EA5E9)),
+      'docker' => (AppIcons.docker, const Color(0xFF2563EB)),
+      'proxy' => (AppIcons.shield, const Color(0xFF7C3AED)),
+      'dns' => (AppIcons.globe, const Color(0xFF14B8A6)),
+      'vpn' => (AppIcons.keyShield, const Color(0xFF6366F1)),
+      'nas' => (AppIcons.nas, const Color(0xFF10B981)),
+      'download' => (AppIcons.download, const Color(0xFFF59E0B)),
+      _ => (AppIcons.apps, cs.primary),
+    };
+  }
+
+  Widget _buildDiscoveredAppCard(
+    BuildContext context,
+    InstalledRouterApp app,
+    ui.ColorScheme cs,
+  ) {
+    final (glyph, accent) = _categoryVisual(app.category, cs);
+    final busyKey = 'app:${app.id}';
+    final busy = _busyApps.contains(busyKey);
+    final bg = accent.withValues(alpha: app.running || !app.hasService ? 0.16 : 0.09);
+
+    return DashboardCard(
+      padding: const EdgeInsets.all(18),
+      onPressed: app.luciPath != null ? () => unawaited(_openLuciAppWeb(app)) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: ShapeDecoration(
+                  color: bg,
+                  shape: ui.AppShape.all(16),
+                ),
+                alignment: Alignment.center,
+                child: ui.GlyphIcon(
+                  glyph,
+                  size: 24,
+                  color: app.running || !app.hasService
+                      ? accent
+                      : cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 6,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          app.title,
+                          style: ui.AppTextStyle.headline.of(context),
+                        ),
+                        if (app.hasService)
+                          StatusPill(
+                            label: app.running ? tr("运行中") : tr("已停止"),
+                            tone: app.running
+                                ? StatusTone.success
+                                : StatusTone.muted,
+                            showDot: true,
+                          )
+                        else
+                          StatusPill(
+                            label: tr("网页管理"),
+                            tone: StatusTone.info,
+                            compact: true,
+                          ),
+                      ],
+                    ),
+                    if (app.serviceName != null && app.serviceName != app.title)
+                      Text(
+                        app.serviceName!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ui.AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(color: cs.onSurfaceVariant),
+                      ),
+                  ],
+                ),
+              ),
+              if (app.hasService)
+                ui.Switch(
+                  value: app.running,
+                  onChanged: busy
+                      ? null
+                      : (v) => _runAppAction(
+                          busyKey,
+                          () => widget.store.controlInstalledApp(
+                            app.serviceName!,
+                            v ? 'start' : 'stop',
+                          ),
+                        ),
+                ),
+            ],
+          ),
+          if ((app.hasService && app.running) || app.luciPath != null)
+            Row(
+              spacing: 8,
+              children: [
+                if (app.hasService && app.running)
+                  Expanded(
+                    child: ui.TonalButton(
+                      label: busy ? tr("处理中") : tr("重启服务"),
+                      glyph: AppIcons.refresh,
+                      size: ui.TonalButtonSize.section,
+                      onPressed: busy
+                          ? null
+                          : () => _runAppAction(
+                              busyKey,
+                              () => widget.store.controlInstalledApp(
+                                app.serviceName!,
+                                'restart',
+                              ),
+                            ),
+                    ),
+                  ),
+                if (app.luciPath != null)
+                  Expanded(
+                    child: ui.TonalButton(
+                      label: tr("打开网页"),
+                      glyph: AppIcons.globe,
+                      size: ui.TonalButtonSize.section,
+                      onPressed: () => unawaited(_openLuciAppWeb(app)),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
@@ -118,6 +272,7 @@ class _AppsViewState extends State<AppsView> {
         final hp = store.homeProxy;
         final ns = store.networkShare;
         final uu = store.uuBooster;
+        final otherApps = store.installedApps;
 
         return ListView(
           controller: widget.controller,
@@ -389,11 +544,26 @@ class _AppsViewState extends State<AppsView> {
                 openBuilder: (_, _) => UuBoosterPage(store: store),
               ),
             ],
+            if (otherApps.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: CardSectionTitle(
+                  title: tr("其他已装应用"),
+                  subtitle: tr("共 {0} 个", [otherApps.length]),
+                ),
+              ),
+              for (final app in otherApps) ...[
+                const SizedBox(height: 12),
+                _buildDiscoveredAppCard(context, app, cs),
+              ],
+            ],
             if (!uu.installed &&
                 !oc.installed &&
                 !pw.installed &&
                 !hp.installed &&
                 !ns.installed &&
+                otherApps.isEmpty &&
                 (store.loadingApps || !store.appsEverLoaded)) ...[
               const SizedBox(height: 44),
               const Center(child: ui.ActivityIndicator.page()),

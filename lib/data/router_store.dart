@@ -23,6 +23,7 @@ import 'package:maofan_router/ui/language.dart';
 
 export 'homeproxy_models.dart';
 export 'passwall_models.dart';
+export 'ubus_client.dart' show InstalledRouterApp;
 
 typedef ActionResult = ({bool ok, String message});
 
@@ -321,6 +322,7 @@ class RouterStore extends ChangeNotifier {
   HomeProxySummary homeProxy = const HomeProxySummary();
   UuBooster uuBooster = const UuBooster();
   NetworkShareState networkShare = const NetworkShareState();
+  List<InstalledRouterApp> installedApps = const [];
   ProxyOutboundIpInfo? proxyOutboundIp;
   bool loadingApps = false;
   bool appsEverLoaded = false;
@@ -814,6 +816,16 @@ class RouterStore extends ChangeNotifier {
           if (m['networkShare'] is Map) {
             networkShare = NetworkShareState.fromJson(asMap(m['networkShare']));
           }
+          if (m['uuBooster'] is Map) {
+            uuBooster = UuBooster.fromJson(asMap(m['uuBooster']));
+          }
+          if (m['installedApps'] is List) {
+            installedApps = [
+              for (final raw in asList(m['installedApps']))
+                if (raw is Map)
+                  InstalledRouterApp.fromJson(asMap(raw)),
+            ].where((a) => a.id.isNotEmpty).toList(growable: false);
+          }
           if (m['proxyOutboundIp'] is Map) {
             final p = ProxyOutboundIpInfo.fromJson(asMap(m['proxyOutboundIp']));
             if (p.ip.isNotEmpty) proxyOutboundIp = p;
@@ -856,6 +868,8 @@ class RouterStore extends ChangeNotifier {
           'passWall': passWall.toJson(),
           'homeProxy': homeProxy.toJson(),
           'networkShare': networkShare.toJson(),
+          'uuBooster': uuBooster.toJson(),
+          'installedApps': [for (final a in installedApps) a.toJson()],
           if (proxyOutboundIp != null)
             'proxyOutboundIp': proxyOutboundIp!.toJson(),
         }),
@@ -1602,6 +1616,7 @@ class RouterStore extends ChangeNotifier {
     homeProxy = const HomeProxySummary();
     uuBooster = const UuBooster();
     networkShare = const NetworkShareState();
+    installedApps = const [];
     proxyOutboundIp = null;
     appsEverLoaded = false;
     _lastProxyIpFetchAt = null;
@@ -2178,19 +2193,36 @@ class RouterStore extends ChangeNotifier {
     if (showIndicator) _pushBusy(true);
     _bumpApps();
     try {
-      final svcs = await activeClient.fetchServices();
+      final svcs = await activeClient
+          .fetchServices()
+          .catchError((_) => const <RouterService>[]);
       if (_disposed || gen != _sessionGen) return;
-      services = svcs;
+      if (svcs.isNotEmpty) {
+        services = svcs;
+      }
       final res = await Future.wait<Object>([
-        activeClient.fetchOpenClashSummary(
-          svcs,
-          previous: openClash,
-          forceVersionProbe: forceVersionProbe,
-        ),
-        activeClient.fetchPassWallSummary(svcs, previous: passWall),
-        activeClient.fetchHomeProxySummary(svcs, previous: homeProxy),
-        activeClient.fetchNetworkShareState(svcs),
-        activeClient.fetchUuBooster(svcs),
+        activeClient
+            .fetchOpenClashSummary(
+              svcs,
+              previous: openClash,
+              forceVersionProbe: forceVersionProbe,
+            )
+            .catchError((_) => openClash),
+        activeClient
+            .fetchPassWallSummary(svcs, previous: passWall)
+            .catchError((_) => passWall),
+        activeClient
+            .fetchHomeProxySummary(svcs, previous: homeProxy)
+            .catchError((_) => homeProxy),
+        activeClient
+            .fetchNetworkShareState(svcs)
+            .catchError((_) => networkShare),
+        activeClient
+            .fetchUuBooster(svcs)
+            .catchError((_) => uuBooster),
+        activeClient
+            .fetchInstalledRouterApps(svcs)
+            .catchError((_) => installedApps),
       ]);
       if (_disposed || gen != _sessionGen) return;
       openClash = res[0] as OpenClashSummary;
@@ -2198,6 +2230,7 @@ class RouterStore extends ChangeNotifier {
       homeProxy = res[2] as HomeProxySummary;
       networkShare = res[3] as NetworkShareState;
       uuBooster = res[4] as UuBooster;
+      installedApps = res[5] as List<InstalledRouterApp>;
       appsEverLoaded = true;
       unawaited(_persistAppsCache(profileId: profId));
       if (openClash.running &&
@@ -2344,6 +2377,25 @@ class RouterStore extends ChangeNotifier {
       return (ok: true, message: tr("已应用 UU 加速器设置"));
     } catch (e) {
       return (ok: false, message: tr("UU 加速器操作失败：{0}", [e]));
+    } finally {
+      if (!_disposed && active == client) await refreshApps();
+    }
+  }
+
+  Future<ActionResult> controlInstalledApp(
+    String serviceName,
+    String action,
+  ) async {
+    final active = client;
+    try {
+      await active.controlService(serviceName, action);
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      return (
+        ok: true,
+        message: tr("{0} 已{1}", [serviceName, _serviceActionLabel(action)]),
+      );
+    } catch (e) {
+      return (ok: false, message: tr("{0} 操作失败：{1}", [serviceName, e]));
     } finally {
       if (!_disposed && active == client) await refreshApps();
     }
