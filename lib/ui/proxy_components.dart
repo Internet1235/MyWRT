@@ -381,7 +381,11 @@ class ServiceAppEntryCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                ui.Switch(value: running, onChanged: busy ? null : onToggle),
+                ui.Switch(
+                  value: running,
+                  onChanged: busy ? null : onToggle,
+                  zoomSource: true,
+                ),
               ],
             ),
             if (running || showOpenWhenStopped)

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
 
@@ -22,6 +23,7 @@ import 'package:maofan_router/ui/language.dart';
 
 export 'homeproxy_models.dart';
 export 'passwall_models.dart';
+export 'ubus_client.dart' show InstalledRouterApp;
 
 typedef ActionResult = ({bool ok, String message});
 
@@ -39,7 +41,7 @@ const themeSeedPresets = <(String name, int argb)>[
 typedef ProxyIpFetcher = Future<ProxyOutboundIpInfo?> Function();
 typedef AppReleaseFetcher = Future<AppReleaseInfo?> Function();
 
-/// Latest MyWRT Android release metadata fetched from GitHub Releases.
+/// Latest shared MyWRT release metadata fetched from GitHub Releases.
 class AppReleaseInfo {
   const AppReleaseInfo({
     required this.version,
@@ -48,6 +50,7 @@ class AppReleaseInfo {
     this.notes = const [],
     this.htmlUrl = RouterStore.appReleasesUrl,
     this.apkDownloadUrl,
+    this.ipaDownloadUrl,
     this.publishedDate = '',
   });
 
@@ -57,8 +60,62 @@ class AppReleaseInfo {
   final List<String> notes;
   final String htmlUrl;
   final String? apkDownloadUrl;
+  final String? ipaDownloadUrl;
   final String publishedDate;
+
+  /// A release can exist before an installation package for iOS is published.
+  static AppReleaseInfo? fromGithubJson(Map<String, dynamic> json) {
+    final tagName = (asStr(json['tag_name']) ?? '').trim();
+    final version = tagName.replaceFirst(RegExp(r'^[vV]'), '').trim();
+    if (version.isEmpty || _commonAppVersion(version) == null) return null;
+    final notes = (asStr(json['body']) ?? '')
+        .split('\n')
+        .map((l) => l.trim().replaceFirst(RegExp(r'^[-*•#]+\s*'), ''))
+        .where((l) => l.isNotEmpty)
+        .take(8)
+        .toList();
+
+    String? apkUrl;
+    String? ipaUrl;
+    var ipaRank = -1;
+    for (final asset in asList(json['assets'])) {
+      if (asset is! Map) continue;
+      final am = asMap(asset);
+      final name = (asStr(am['name']) ?? '').toLowerCase();
+      final url = asStr(am['browser_download_url']) ?? '';
+      if (url.isEmpty) continue;
+      if (name.endsWith('.apk')) apkUrl ??= url;
+      if (name.endsWith('.ipa') && !name.contains('simulator')) {
+        // Do not prefer a device-specific development build over a
+        // generally distributable package when both are attached.
+        final rank = name.contains('development') ? 0 : 1;
+        if (rank > ipaRank) {
+          ipaUrl = url;
+          ipaRank = rank;
+        }
+      }
+    }
+    final htmlUrl = asStr(json['html_url']);
+    return AppReleaseInfo(
+      version: version,
+      tagName: tagName,
+      name: asStr(json['name']) ?? tagName,
+      notes: notes,
+      htmlUrl: htmlUrl == null || htmlUrl.isEmpty
+          ? RouterStore.appReleasesUrl
+          : htmlUrl,
+      apkDownloadUrl: apkUrl,
+      ipaDownloadUrl: ipaUrl,
+      publishedDate: (asStr(json['published_at']) ?? '').split('T').first,
+    );
+  }
 }
+
+/// Legacy tags such as 1.7.1.261224.3 encode Android build details.
+/// A shared iOS marketing version only compares the three release components.
+String? _commonAppVersion(String value) => RegExp(
+  r'^([0-9]+\.[0-9]+\.[0-9]+)(?:[.+(\-].*)?$',
+).firstMatch(value.trim().replaceFirst(RegExp(r'^[vV]'), ''))?.group(1);
 
 class RouterStore extends ChangeNotifier {
   static const String appProjectUrl =
@@ -145,7 +202,13 @@ class RouterStore extends ChangeNotifier {
       ? 'v$appVersionName'
       : 'v$appVersionName ($appBuildNumber)';
 
-  // MyWRT App Update state
+  // Android and iOS share one GitHub Releases feed.
+  bool get supportsAppUpdates =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+  bool get isIOSAppUpdate => defaultTargetPlatform == TargetPlatform.iOS;
+  bool get latestAppReleaseHasIOSPackage =>
+      latestAppRelease?.ipaDownloadUrl?.isNotEmpty == true;
   bool autoCheckAppUpdate = true;
   bool checkingAppUpdate = false;
   AppReleaseInfo? latestAppRelease;
@@ -156,7 +219,11 @@ class RouterStore extends ChangeNotifier {
   bool get hasAppUpdate =>
       latestAppRelease != null &&
       latestAppRelease!.version.isNotEmpty &&
-      compareSemver(latestAppRelease!.version, appVersionName) > 0;
+      compareAppReleaseVersions(
+        latestAppRelease!.version,
+        appVersionName,
+        platform: defaultTargetPlatform,
+      ) > 0;
 
   // Dashboard card layout (FlClash-style add / delete / drag-reorder)
   List<DashboardCardId> dashboardCards = List<DashboardCardId>.of(
@@ -255,7 +322,9 @@ class RouterStore extends ChangeNotifier {
   HomeProxySummary homeProxy = const HomeProxySummary();
   UuBooster uuBooster = const UuBooster();
   NetworkShareState networkShare = const NetworkShareState();
+  List<InstalledRouterApp> installedApps = const [];
   ProxyOutboundIpInfo? proxyOutboundIp;
+  int _appsRequest = 0;
   bool loadingApps = false;
   bool appsEverLoaded = false;
   bool loadingProxyIp = false;
@@ -606,7 +675,8 @@ class RouterStore extends ChangeNotifier {
     final pkgInfo = await prefs.getPackageInfo();
     appVersionName = pkgInfo.versionName;
     appBuildNumber = pkgInfo.versionCode;
-    autoCheckAppUpdate = prefs.getBool('autoCheckAppUpdate', fallback: true);
+    autoCheckAppUpdate = supportsAppUpdates &&
+        prefs.getBool('autoCheckAppUpdate', fallback: true);
     await AppLogger.instance.init(prefs, appVersion: appVersionLabel);
 
     host = prefs.getString('host', fallback: 'http://10.0.0.1');
@@ -747,6 +817,16 @@ class RouterStore extends ChangeNotifier {
           if (m['networkShare'] is Map) {
             networkShare = NetworkShareState.fromJson(asMap(m['networkShare']));
           }
+          if (m['uuBooster'] is Map) {
+            uuBooster = UuBooster.fromJson(asMap(m['uuBooster']));
+          }
+          if (m['installedApps'] is List) {
+            installedApps = [
+              for (final raw in asList(m['installedApps']))
+                if (raw is Map)
+                  InstalledRouterApp.fromJson(asMap(raw)),
+            ].where((a) => a.id.isNotEmpty).toList(growable: false);
+          }
           if (m['proxyOutboundIp'] is Map) {
             final p = ProxyOutboundIpInfo.fromJson(asMap(m['proxyOutboundIp']));
             if (p.ip.isNotEmpty) proxyOutboundIp = p;
@@ -789,6 +869,8 @@ class RouterStore extends ChangeNotifier {
           'passWall': passWall.toJson(),
           'homeProxy': homeProxy.toJson(),
           'networkShare': networkShare.toJson(),
+          'uuBooster': uuBooster.toJson(),
+          'installedApps': [for (final a in installedApps) a.toJson()],
           if (proxyOutboundIp != null)
             'proxyOutboundIp': proxyOutboundIp!.toJson(),
         }),
@@ -802,7 +884,7 @@ class RouterStore extends ChangeNotifier {
   }
 
   /// Loads saved profiles while isolating any malformed JSON items and merging
-  /// secrets stored in Android Keystore. Returns true when legacy plaintext
+  /// secrets stored in platform secure storage. Returns true when legacy plaintext
   /// secrets were detected and need migration.
   bool _loadSavedProfiles() {
     final rawJson = prefs.getString('routerProfilesJson');
@@ -911,7 +993,7 @@ class RouterStore extends ChangeNotifier {
       }
     }
     await prefs.setString('activeProfileId', activeProfileId);
-    // Scrub legacy plaintext password from SharedPreferences and store only in Keystore.
+    // Scrub legacy plaintext password from preferences and use platform secure storage.
     await prefs.remove('password');
     if (rememberPassword && savedPassword.isNotEmpty) {
       await prefs.setSecret('fallback_password', savedPassword);
@@ -1535,6 +1617,8 @@ class RouterStore extends ChangeNotifier {
     homeProxy = const HomeProxySummary();
     uuBooster = const UuBooster();
     networkShare = const NetworkShareState();
+    installedApps = const [];
+    loadingApps = false;
     proxyOutboundIp = null;
     appsEverLoaded = false;
     _lastProxyIpFetchAt = null;
@@ -2109,6 +2193,8 @@ class RouterStore extends ChangeNotifier {
   }) async {
     if (!loggedIn || autoConnecting || _disposed) return;
     final gen = _sessionGen;
+    final request = ++_appsRequest;
+    bool isCurrent() => !_disposed && gen == _sessionGen && request == _appsRequest;
     final profId = activeProfileId;
     final activeClient = _client;
     loadingApps = true;
@@ -2116,26 +2202,47 @@ class RouterStore extends ChangeNotifier {
     if (showIndicator) _pushBusy(true);
     _bumpApps();
     try {
-      final svcs = await activeClient.fetchServices();
-      if (_disposed || gen != _sessionGen) return;
-      services = svcs;
+      final svcs = await activeClient
+          .fetchServices()
+          .catchError((_) => const <RouterService>[]);
+      if (!isCurrent()) return;
+      if (svcs.isNotEmpty) {
+        services = svcs;
+      }
       final res = await Future.wait<Object>([
-        activeClient.fetchOpenClashSummary(
-          svcs,
-          previous: openClash,
-          forceVersionProbe: forceVersionProbe,
-        ),
-        activeClient.fetchPassWallSummary(svcs, previous: passWall),
-        activeClient.fetchHomeProxySummary(svcs, previous: homeProxy),
-        activeClient.fetchNetworkShareState(svcs),
-        activeClient.fetchUuBooster(svcs),
+        activeClient
+            .fetchOpenClashSummary(
+              svcs,
+              previous: openClash,
+              forceVersionProbe: forceVersionProbe,
+            )
+            .catchError((_) => openClash),
+        activeClient
+            .fetchPassWallSummary(svcs, previous: passWall)
+            .catchError((_) => passWall),
+        activeClient
+            .fetchHomeProxySummary(svcs, previous: homeProxy)
+            .catchError((_) => homeProxy),
+        activeClient
+            .fetchNetworkShareState(svcs)
+            .catchError((_) => networkShare),
+        activeClient
+            .fetchUuBooster(
+              svcs,
+              preferred: uuBooster.installed ? uuBooster.configName : null,
+            )
+            .catchError((_) => uuBooster),
+        activeClient
+            .fetchInstalledRouterApps(svcs)
+            .catchError((_) => installedApps),
       ]);
-      if (_disposed || gen != _sessionGen) return;
+      if (!isCurrent()) return;
       openClash = res[0] as OpenClashSummary;
       passWall = res[1] as PassWallSummary;
       homeProxy = res[2] as HomeProxySummary;
       networkShare = res[3] as NetworkShareState;
       uuBooster = res[4] as UuBooster;
+      installedApps = res[5] as List<InstalledRouterApp>;
       appsEverLoaded = true;
       unawaited(_persistAppsCache(profileId: profId));
       if (openClash.running &&
@@ -2144,11 +2251,11 @@ class RouterStore extends ChangeNotifier {
         unawaited(refreshProxyOutboundIp());
       }
     } catch (e) {
-      if (_disposed || gen != _sessionGen) return;
+      if (!isCurrent()) return;
       appsError = e.toString();
     } finally {
       if (showIndicator) _pushBusy(false);
-      if (!_disposed && gen == _sessionGen) {
+      if (isCurrent()) {
         loadingApps = false;
         _bumpApps();
       }
@@ -2282,6 +2389,25 @@ class RouterStore extends ChangeNotifier {
       return (ok: true, message: tr("已应用 UU 加速器设置"));
     } catch (e) {
       return (ok: false, message: tr("UU 加速器操作失败：{0}", [e]));
+    } finally {
+      if (!_disposed && active == client) await refreshApps();
+    }
+  }
+
+  Future<ActionResult> controlInstalledApp(
+    String serviceName,
+    String action,
+  ) async {
+    final active = client;
+    try {
+      await active.controlService(serviceName, action);
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      return (
+        ok: true,
+        message: tr("{0} 已{1}", [serviceName, _serviceActionLabel(action)]),
+      );
+    } catch (e) {
+      return (ok: false, message: tr("{0} 操作失败：{1}", [serviceName, e]));
     } finally {
       if (!_disposed && active == client) await refreshApps();
     }
@@ -2936,9 +3062,10 @@ class RouterStore extends ChangeNotifier {
     final gen = _sessionGen;
     final activeClient = _client;
     loadingRealtimeStats = true;
+    final hadError = realtimeStatsError != null;
     realtimeStatsError = null;
     if (showIndicator) _pushBusy(true);
-    _bumpRealtime();
+    if (hadError) _bumpRealtime();
     try {
       final nextStats = await activeClient.fetchRealtimeStatsSnapshot(
         ifaceDevice: ifaceDevice ?? realtimeStats.selectedInterface,
@@ -3017,6 +3144,22 @@ class RouterStore extends ChangeNotifier {
       if (va != vb) return va.compareTo(vb);
     }
     return 0;
+  }
+
+  /// Compare the shared release number on iOS, leaving the older Android
+  /// date/build tag comparison (and router firmware comparison) unchanged.
+  static int compareAppReleaseVersions(
+    String release,
+    String installed, {
+    required TargetPlatform platform,
+  }) {
+    if (platform == TargetPlatform.iOS) {
+      final releaseVersion = _commonAppVersion(release);
+      final installedVersion = _commonAppVersion(installed);
+      if (releaseVersion == null || installedVersion == null) return 0;
+      return compareSemver(releaseVersion, installedVersion);
+    }
+    return compareSemver(release, installed);
   }
 
   /// Checks both the installed MaoFan version on the router and the latest
@@ -3120,7 +3263,7 @@ class RouterStore extends ChangeNotifier {
   // ==================== MyWRT App Update Check ====================
 
   Future<void> setAutoCheckAppUpdate(bool value) async {
-    if (autoCheckAppUpdate == value) return;
+    if (!supportsAppUpdates || autoCheckAppUpdate == value) return;
     autoCheckAppUpdate = value;
     _bumpApp();
     await prefs.setBool('autoCheckAppUpdate', value);
@@ -3135,6 +3278,9 @@ class RouterStore extends ChangeNotifier {
     AppReleaseInfo? release,
     String message,
   })> checkAppUpdate({bool silent = false}) async {
+    if (!supportsAppUpdates) {
+      return (ok: false, hasUpdate: false, release: null, message: '');
+    }
     if (_disposed) {
       return (
         ok: false,
@@ -3179,13 +3325,15 @@ class RouterStore extends ChangeNotifier {
       latestAppRelease = release;
       appUpdateCheckError = null;
       lastAppUpdateCheckedAt = DateTime.now();
-      final update = compareSemver(release.version, appVersionName) > 0;
+      final update = hasAppUpdate;
       return (
         ok: true,
         hasUpdate: update,
         release: release,
         message: update
-            ? tr("发现新版本 v{0}", [release.version])
+            ? (isIOSAppUpdate && !latestAppReleaseHasIOSPackage
+                ? tr("发现新版本 v{0}，暂未提供 iOS 安装包", [release.version])
+                : tr("发现新版本 v{0}", [release.version]))
             : tr("当前已是最新版本 (v{0})", [appVersionName]),
       );
     } catch (e) {
@@ -3227,37 +3375,7 @@ class RouterStore extends ChangeNotifier {
           .transform(utf8.decoder)
           .join()
           .timeout(const Duration(seconds: 10));
-      final m = asMap(jsonDecode(body));
-      final tagName = (asStr(m['tag_name']) ?? '').trim();
-      final version = tagName.replaceFirst(RegExp(r'^[vV]'), '').trim();
-      if (version.isEmpty) return null;
-      final rawBody = asStr(m['body']) ?? '';
-      final notes = rawBody
-          .split('\n')
-          .map((l) => l.trim().replaceFirst(RegExp(r'^[-*•#]+\s*'), ''))
-          .where((l) => l.isNotEmpty)
-          .take(8)
-          .toList();
-      String? apkUrl;
-      for (final asset in asList(m['assets'])) {
-        if (asset is! Map) continue;
-        final am = asMap(asset);
-        final aName = (asStr(am['name']) ?? '').toLowerCase();
-        final aUrl = asStr(am['browser_download_url']) ?? '';
-        if (aName.endsWith('.apk') && aUrl.isNotEmpty) {
-          apkUrl = aUrl;
-          break;
-        }
-      }
-      return AppReleaseInfo(
-        version: version,
-        tagName: tagName,
-        name: asStr(m['name']) ?? tagName,
-        notes: notes,
-        htmlUrl: asStr(m['html_url']) ?? appReleasesUrl,
-        apkDownloadUrl: apkUrl,
-        publishedDate: (asStr(m['published_at']) ?? '').split('T').first,
-      );
+      return AppReleaseInfo.fromGithubJson(asMap(jsonDecode(body)));
     } finally {
       http.close(force: true);
     }

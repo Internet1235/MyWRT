@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/ios_scroll.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
@@ -49,7 +50,7 @@ class _OpenClashPageState extends State<OpenClashPage>
   late final PageController _pageController = PageController();
   final List<ScrollController> _scrolls = List.generate(
     4,
-    (_) => ScrollController(),
+    (_) => PageListController(),
   );
 
   // Per-tab search state (tabs 1, 2, 3) driving FlClashSearchScaffoldBar.

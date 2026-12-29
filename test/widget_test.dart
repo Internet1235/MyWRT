@@ -1304,6 +1304,48 @@ void main() {
     expect(calls.last,'luci.wolultra.wake');
   });
 
+  test('WoL retries only the first luci.wol.exec status 9', () async {
+    const mac = '00:11:22:33:44:55';
+    final executions = <Object?>[];
+    final replies = <List<Object?>>[];
+    final client = UbusClient(postOverride: (_, body) async {
+      final request = jsonDecode(body);
+      final params = request['params'];
+      final method = '${params[1]}.${params[2]}';
+      if (method == 'luci.wol.exec') executions.add(params[3]);
+      final result = switch (method) {
+        'session.login' => [0, {'ubus_rpc_session': 'sid'}],
+        'luci.wolultra.wake' => [4],
+        'luci.wol.stat' => [0, {'etherwake': true}],
+        'luci.wol.exec' => replies.removeAt(0),
+        _ => [4],
+      };
+      return jsonEncode({'id': request['id'], 'result': result});
+    });
+    addTearDown(client.dispose);
+    await client.login(baseUrl: 'http://router', username: 'root', password: 'test');
+    replies.addAll([
+      [9],
+      [0, {'code': 0}],
+    ]);
+    await client.wakeOnLan(mac, iface: 'br-guest');
+    expect(executions, hasLength(2));
+    expect(executions.last, executions.first);
+    expect((executions.last as Map)['args'], ['-i', 'br-guest', mac]);
+
+    for (final failures in [
+      [[9], [9]],
+      [[7]],
+      [[2]],
+      [[0, {'code': 9}]],
+    ]) {
+      executions.clear();
+      replies.addAll(failures);
+      await expectLater(client.wakeOnLan(mac), throwsA(isA<UbusException>()));
+      expect(executions, hasLength(failures.length));
+    }
+  });
+
   test('UU reads the anonymous section and commits before restarting', () async {
     final calls = <String>[];
     final client = UbusClient(postOverride: (_, body) async {
@@ -2554,7 +2596,10 @@ void main() {
         await tester.scrollUntilVisible(
           find.text('重启内核'),
           240,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: find.descendant(
+            of: find.byType(DashboardView),
+            matching: find.byType(Scrollable),
+          ).first,
         );
         expect(find.text('OpenClash'), findsOneWidget);
         expect(find.text('SG'), findsOneWidget);
@@ -4536,7 +4581,11 @@ void main() {
         expect(store.dashboardEditing, isFalse);
 
         // Scroll back up so "网络流量" card is visible, then long-press to enter edit mode
-        await tester.ensureVisible(find.text('网络流量'));
+        await tester.scrollUntilVisible(
+          find.text('网络流量'),
+          -300,
+          scrollable: homeScrollable,
+        );
         await tester.pump(const Duration(milliseconds: 120));
         await tester.longPress(find.text('网络流量'));
         await tester.pump(const Duration(milliseconds: 220));

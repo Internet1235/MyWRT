@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'ios_control.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/lens_content.dart';
 import 'package:prism_ui/liquid_glass.dart';
@@ -9,21 +12,25 @@ import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
 
-/// The M3 switch's track and thumb, drawn here so no ripple or overlay rings
-/// it, and filled solid while off rather than outlined. A press lifts the
-/// thumb out past the track, white as iOS's solid thumb is; on Liquid Glass
-/// the lifted thumb turns into a clear lens over the track, as iOS's does.
-class Switch extends StatefulWidget {
+/// On iOS the system UISwitch alone owns the visual appearance and tracking.
+/// The original Prism drawing remains on platforms without that control.
+class Switch extends StatelessWidget {
   const Switch({
     super.key,
     required this.value,
     required this.onChanged,
     this.semanticLabel,
+    this.zoomSource = false,
   });
 
   final bool value;
-  final ValueChanged<bool>? onChanged;
+  final FutureOr<void> Function(bool)? onChanged;
   final String? semanticLabel;
+
+  /// A source card reparented into a zoom animation must use the real UIKit
+  /// control's still frame while that separately composited view cannot move.
+  /// All ordinary rows and native sheet switches remain live UIKit throughout.
+  final bool zoomSource;
 
   static const trackWidth = 52.0;
   static const trackHeight = 32.0;
@@ -32,10 +39,186 @@ class Switch extends StatefulWidget {
   static const edgeInset = 4.0;
 
   @override
-  State<Switch> createState() => _SwitchState();
+  Widget build(BuildContext context) => IOSControl.enabled
+      ? _UIKitSwitch(
+          value: value,
+          onChanged: onChanged,
+          semanticLabel: semanticLabel,
+          zoomSource: zoomSource,
+        )
+      : _PrismSwitch(
+          value: value,
+          onChanged: onChanged,
+          semanticLabel: semanticLabel,
+        );
 }
 
-class _SwitchState extends State<Switch> with TickerProviderStateMixin {
+/// No custom switch drawing or Flutter animation controller is used on iOS.
+/// The predicted value stays until the owner finishes applying it, rather than
+/// sending the old router value back over an in-progress UIKit transition.
+class _UIKitSwitch extends StatefulWidget {
+  const _UIKitSwitch({
+    required this.value,
+    required this.onChanged,
+    this.semanticLabel,
+    required this.zoomSource,
+  });
+
+  final bool value;
+  final FutureOr<void> Function(bool)? onChanged;
+  final String? semanticLabel;
+  final bool zoomSource;
+
+  @override
+  State<_UIKitSwitch> createState() => _UIKitSwitchState();
+}
+
+class _UIKitSwitchState extends State<_UIKitSwitch> {
+  bool? _requested;
+  bool _finished = false;
+  int _request = 0;
+  ui.Image? _restFrame;
+  int _imageRequest = 0;
+
+  Future<void> _rememberRestFrame(Uint8List data) async {
+    final request = ++_imageRequest;
+    ui.Codec? codec;
+    try {
+      codec = await ui.instantiateImageCodec(data);
+      final image = (await codec.getNextFrame()).image;
+      if (!mounted || request != _imageRequest) {
+        image.dispose();
+        return;
+      }
+      final old = _restFrame;
+      setState(() => _restFrame = image);
+      if (old != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      }
+    } catch (_) {
+      // Keep the last real UIKit frame if a compositor capture disappears.
+      // Never manufacture a replacement switch appearance.
+    } finally {
+      codec?.dispose();
+    }
+  }
+
+  @override
+  void dispose() {
+    _restFrame?.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(_UIKitSwitch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_requested != null &&
+        (widget.value == _requested ||
+            (_finished && widget.onChanged != null))) {
+      _requested = null;
+    }
+  }
+
+  Future<void> _change(bool value) async {
+    final action = widget.onChanged;
+    if (action == null || value == (_requested ?? widget.value)) return;
+    final request = ++_request;
+    setState(() {
+      _requested = value;
+      _finished = false;
+    });
+    var waitedForOperation = false;
+    try {
+      // A router operation can return a Future even from ValueChanged<bool>.
+      // Preserve the native switch's accepted gesture until that operation has
+      // completed and its resulting model has had a chance to rebuild.
+      final result = action(value);
+      waitedForOperation = result is Future;
+      await result;
+    } finally {
+      if (mounted && request == _request) {
+        WidgetsBinding.instance.ensureVisualUpdate();
+        await WidgetsBinding.instance.endOfFrame;
+        if (mounted && request == _request) {
+          setState(() {
+            _finished = true;
+            if (waitedForOperation || widget.onChanged != null) {
+              _requested = null;
+            }
+          });
+        }
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final height = switch (Theme.of(context).tapTargetSize) {
+      TapTargetSize.padded => kMinInteractiveDimension,
+      TapTargetSize.shrinkWrap => kMinInteractiveDimension - 8,
+    };
+    Widget native(BuildContext context) => IOSControl(
+      'switch',
+      {
+        'label': widget.semanticLabel,
+        'value': _requested ?? widget.value,
+        'enabled': widget.onChanged != null,
+        'tint': context.colorScheme.primary.toARGB32(),
+        if (widget.zoomSource) 'captureRest': true,
+      },
+      horizontal: true,
+      onEvent: (event, value) {
+        if (event == 'change' && value is bool) unawaited(_change(value));
+        if (event == 'restImage' && value is Uint8List) {
+          unawaited(_rememberRestFrame(value));
+        }
+      },
+    );
+    return SizedBox(
+      width: Switch.trackWidth + Switch.edgeInset * 2,
+      height: height,
+      // Extra compositor room for UIKit's own system lens, without scaling the
+      // switch or changing its row's original layout slot.
+      child: OverflowBox(
+        minWidth: 80,
+        maxWidth: 80,
+        minHeight: height,
+        maxHeight: height,
+        child: widget.zoomSource
+            ? IOSRouteControl(
+                zoomOnly: true,
+                native: native,
+                // This is the actual UIKit renderer's pixels, not a second
+                // drawing of the switch. It is never interactive or animated.
+                inPage: (_) => RawImage(
+                  image: _restFrame,
+                  width: 80,
+                  height: height,
+                  fit: BoxFit.contain,
+                ),
+              )
+            : native(context),
+      ),
+    );
+  }
+}
+
+class _PrismSwitch extends StatefulWidget {
+  const _PrismSwitch({
+    required this.value,
+    required this.onChanged,
+    this.semanticLabel,
+  });
+
+  final bool value;
+  final FutureOr<void> Function(bool)? onChanged;
+  final String? semanticLabel;
+
+  @override
+  State<_PrismSwitch> createState() => _SwitchState();
+}
+
+class _SwitchState extends State<_PrismSwitch> with TickerProviderStateMixin {
   static const _inset = Switch.edgeInset;
   static const _thumb = 24.0;
   static const _midThumb = Size(34, 22);
@@ -77,7 +260,7 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
   }
 
   @override
-  void didUpdateWidget(Switch oldWidget) {
+  void didUpdateWidget(_PrismSwitch oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.value != widget.value) {
       if (_toggle.isDismissed || _toggle.isCompleted) {
@@ -106,7 +289,11 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
 
   void _settle() => widget.value ? _toggle.forward() : _toggle.reverse();
 
-  void _flip() => widget.onChanged?.call(!widget.value);
+  void _flip() {
+    final change = widget.onChanged;
+    if (change == null) return;
+    change(!widget.value);
+  }
 
   void _handlePress() {
     _tapLiftTimer?.cancel();

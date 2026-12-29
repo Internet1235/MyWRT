@@ -7,6 +7,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/motion.dart';
+import 'package:prism_ui/ios_control.dart';
 
 /// iOS 27's interactive pop, as measured on the simulator: the page trails
 /// the finger on a stiff spring, pops when the distance dragged plus the
@@ -43,6 +44,7 @@ const Animation<Offset> _noSlide = AlwaysStoppedAnimation(Offset.zero);
 mixin DragBackRouteMixin<T> on ModalRoute<T> {
   bool _dragBackActive = false;
   bool _dragBackHeld = false;
+  bool _gestureReported = false;
   Offset _dragBackOrigin = Offset.zero;
   Size _dragBackExtent = Size.zero;
   Axis _dragBackAxis = Axis.horizontal;
@@ -262,6 +264,7 @@ mixin DragBackRouteMixin<T> on ModalRoute<T> {
   // a pop still running under the drag.
   bool get _canDragBack =>
       isCurrent &&
+      !_dragBackActive &&
       popGestureEnabled &&
       secondaryAnimation!.isDismissed &&
       !popGestureInProgress;
@@ -278,6 +281,7 @@ mixin DragBackRouteMixin<T> on ModalRoute<T> {
         ? FocusManager.instance.primaryFocus
         : null;
     didStartDragBack();
+    _gestureReported = true;
     navigator!.didStartUserGesture();
   }
 
@@ -293,6 +297,12 @@ mixin DragBackRouteMixin<T> on ModalRoute<T> {
     );
   }
 
+  void _stopReportingGesture(NavigatorState navigator) {
+    if (!_gestureReported) return;
+    _gestureReported = false;
+    navigator.didStopUserGesture();
+  }
+
   void _endDragBack(Offset velocity) {
     final navigator = this.navigator!;
     _dragBackHeld = false;
@@ -301,11 +311,12 @@ mixin DragBackRouteMixin<T> on ModalRoute<T> {
         ? dragBackPops(_dragBackTranslation, velocity)
         : _popped;
     final settled = settleDragBack(pops: pops, velocity: velocity);
-    // A route that has left, popped or replaced, no longer stands between the
-    // pointers and the page to take them; one that springs back still does.
+    // ModalRoute ignores every pointer while a user gesture is reported.
+    // After a cancelled iOS card drag, UIKit buttons are already visible
+    // and track the moving page. Release input while the spring finishes.
     final left = !isActive;
-    if (left) {
-      navigator.didStopUserGesture();
+    if (left || (!pops && dragBackDownward && IOSControl.enabled)) {
+      _stopReportingGesture(navigator);
     }
     void finish() {
       final follower = _follower;
@@ -315,9 +326,7 @@ mixin DragBackRouteMixin<T> on ModalRoute<T> {
         return;
       }
       _finishDragBack();
-      if (!left) {
-        navigator.didStopUserGesture();
-      }
+      _stopReportingGesture(navigator);
     }
 
     if (settled == null) {
@@ -364,6 +373,8 @@ mixin DragBackRouteMixin<T> on ModalRoute<T> {
     _dragBackOverdrag.value = 0;
     _focusBeforeDragBack = null;
     didEndDragBack();
+    if (!_gestureReported) return;
+    _gestureReported = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (navigator.mounted) {
         navigator.didStopUserGesture();
@@ -383,6 +394,8 @@ class _DragBackDetector extends StatefulWidget {
 }
 
 class _DragBackDetectorState extends State<_DragBackDetector> {
+  static const _edgeWidth = 24.0;
+  _DragBackGestureRecognizer? _edge;
   late final DragGestureRecognizer _recognizer;
   late final _DragBackRecognizer _directed;
   bool _dragging = false;
@@ -406,10 +419,20 @@ class _DragBackDetectorState extends State<_DragBackDetector> {
       ..onUpdate = _handleDragUpdate
       ..onEnd = _handleDragEnd
       ..onCancel = _handleDragCancel;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      _edge =
+          _DragBackGestureRecognizer(route: route, debugOwner: this, edge: true)
+            ..dragStartBehavior = DragStartBehavior.down
+            ..onStart = ((details) => _start(details, Axis.horizontal))
+            ..onUpdate = _handleDragUpdate
+            ..onEnd = _handleDragEnd
+            ..onCancel = _handleDragCancel;
+    }
   }
 
   @override
   void dispose() {
+    _edge?.dispose();
     _recognizer.dispose();
     if (_dragging) {
       widget.route._abortDragBack();
@@ -425,19 +448,23 @@ class _DragBackDetectorState extends State<_DragBackDetector> {
   Offset _toLogical(Offset value) => Offset(value.dx * _towardEnd, value.dy);
 
   void _handlePointerDown(PointerDownEvent event) {
+    if (_edge != null) {
+      final x = event.localPosition.dx;
+      if ((_towardEnd > 0 ? x : context.size!.width - x) < _edgeWidth) return;
+    }
     if (widget.route._canDragBack) {
       _directed.towardEnd = _towardEnd;
       _recognizer.addPointer(event);
     }
   }
 
-  void _handleDragStart(DragStartDetails details) {
+  void _handleDragStart(DragStartDetails details) =>
+      _start(details, _directed.axis!);
+
+  void _start(DragStartDetails details, Axis axis) {
+    if (_dragging || !widget.route._canDragBack) return;
     _dragging = true;
-    widget.route._startDragBack(
-      details.localPosition,
-      context.size!,
-      _directed.axis!,
-    );
+    widget.route._startDragBack(details.localPosition, context.size!, axis);
   }
 
   void _handleDragUpdate(DragUpdateDetails details) {
@@ -465,10 +492,34 @@ class _DragBackDetectorState extends State<_DragBackDetector> {
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
+    final page = Listener(
       onPointerDown: _handlePointerDown,
       behavior: HitTestBehavior.translucent,
       child: widget.child,
+    );
+    final edge = _edge;
+    if (edge == null) return page;
+    // Enter the gesture arena before a nested PageView. A translucent
+    // listener without a child still lets taps and vertical drags through.
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        page,
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          width: _edgeWidth,
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (event) {
+              if (!widget.route._canDragBack) return;
+              edge.towardEnd = _towardEnd;
+              edge.addPointer(event);
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -482,12 +533,17 @@ mixin _DragBackRecognizer on GestureRecognizer {
 // Desktop text fields select with a pan, which accepts past the pan slop.
 class _DragBackGestureRecognizer extends HorizontalDragGestureRecognizer
     with _DragBackRecognizer {
-  _DragBackGestureRecognizer({required this.route, super.debugOwner}) {
+  _DragBackGestureRecognizer({
+    required this.route,
+    this.edge = false,
+    super.debugOwner,
+  }) {
     // Alone in the arena, it would win by default and start at once.
     onlyAcceptDragOnThreshold = true;
   }
 
   final DragBackRouteMixin<dynamic> route;
+  final bool edge;
 
   @override
   Axis get axis => Axis.horizontal;
@@ -498,7 +554,7 @@ class _DragBackGestureRecognizer extends HorizontalDragGestureRecognizer
     double? deviceTouchSlop,
   ) {
     return globalDistanceMoved * towardEnd >
-        route.dragBackSlopOf(pointerDeviceKind, gestureSettings);
+        (edge ? 8 : route.dragBackSlopOf(pointerDeviceKind, gestureSettings));
   }
 }
 
@@ -526,6 +582,11 @@ class _DismissGestureRecognizer extends PanGestureRecognizer
 
   Axis? _lockOf(Offset moved) {
     final along = moved.dx * towardEnd;
+    if (defaultTargetPlatform == TargetPlatform.iOS &&
+        along > 0 &&
+        moved.dy.abs() <= along * _lockSlope) {
+      return Axis.horizontal;
+    }
     if (moved.dy < 0) {
       return null;
     }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
 
 import '../data/format_utils.dart';
@@ -21,6 +22,7 @@ Future<void> showWirelessSheet(BuildContext context, RouterStore store) {
   dismissKeyboardFocus();
   return ui.showSnapSheet<void>(
     context,
+    nativePresentation: true,
     builder: (_, _) => ui.NestedPagedSheet(
       builder: (_) => _WirelessSheetRoot(store: store),
     ),
@@ -42,8 +44,18 @@ class _WirelessSheetRootState extends State<_WirelessSheetRoot> {
   @override
   void initState() {
     super.initState();
-    if (widget.store.wifiConfigs.isEmpty) {
-      unawaited(widget.store.refreshNetwork(showIndicator: true));
+    void loadIfNeeded() {
+      if (mounted && widget.store.wifiConfigs.isEmpty) {
+        unawaited(widget.store.refreshNetwork(showIndicator: true));
+      }
+    }
+
+    if (IOSControl.enabled) {
+      // The initial notifications also rebuild the dashboard underneath
+      // the native sheet. Let both trees finish mounting first.
+      WidgetsBinding.instance.addPostFrameCallback((_) => loadIfNeeded());
+    } else {
+      loadIfNeeded();
     }
   }
 
@@ -179,6 +191,8 @@ class _WirelessPageState extends State<WirelessPage> {
     dismissKeyboardFocus();
     ui.showSnapSheet<void>(
       context,
+      // Keep the editor and its save action above the list's live switches.
+      nativePresentation: IOSControl.enabled,
       builder: (_, _) => ui.NestedPagedSheet(
         builder: (_) => _WifiEditorSheet(store: widget.store, item: item),
       ),
@@ -372,6 +386,8 @@ class _WifiItemCard extends StatelessWidget {
                   ),
                 ),
                 ui.Switch(
+                  zoomSource:
+                      ui.SheetProvider.of(context)?.nativePresentation == true,
                   value: !item.disabled,
                   onChanged: busy ? null : onToggle,
                 ),
@@ -1746,6 +1762,7 @@ Future<void> showNatUpnpSheet(BuildContext context, RouterStore store) {
   unawaited(store.refreshUpnpOnly());
   return ui.showSheet<void>(
     context: context,
+    nativePresentation: true,
     props: ui.nestedPagedSheetProps,
     builder: (_) => ui.NestedPagedSheet(
       builder: (_) => _NatUpnpRootSheet(store: store),

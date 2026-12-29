@@ -5,4 +5,4 @@ contact_links:
     about: 私下报告 MyWRT 的安全漏洞，避免在公开 Issue 贴出细节。
   - name: 运行环境与依赖说明
     url: https://github.com/liuayueeryuan0313/MyWRT#%E8%BF%90%E8%A1%8C%E7%8E%AF%E5%A2%83%E4%B8%8E%E4%BE%9D%E8%B5%96%E8%AF%B4%E6%98%8E
-    about: 查看 Android、OpenWrt、MaoFan、SSH 和 OpenClash 的运行要求。
+    about: 查看 Android、iOS、OpenWrt、MaoFan、SSH 和 OpenClash 的运行要求。

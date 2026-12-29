@@ -50,3 +50,39 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+
+# Local builds and platform tooling (never publish generated output)
+**/build/
+**/.gradle/
+**/DerivedData/
+**/Pods/
+**/.symlinks/
+**/xcuserdata/
+**/*.xcuserstate
+**/*.xcarchive/
+*.apk
+*.aab
+*.ipa
+*.dSYM/
+*.xcresult/
+
+# Device signing, local environment, and secrets
+local.properties
+key.properties
+.env
+.env.*
+!.env.example
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.p8
+*.pfx
+*.pem
+*.key
+*.keystore
+*.jks
+*.cer
+*.der
+*.xcconfig.local
+*Secrets.xcconfig

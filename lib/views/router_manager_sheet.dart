@@ -20,6 +20,7 @@ Future<void> showRouterManagerSheet(BuildContext context, RouterStore store) {
   dismissKeyboardFocus();
   return ui.showSnapSheet<void>(
     context,
+    nativePresentation: true,
     builder: (_, _) => ui.NestedPagedSheet(
       builder: (_) => _RouterListPage(store: store),
     ),
@@ -585,9 +586,11 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
   Future<void> _importPrivateKeyFile() async {
     dismissKeyboardFocus();
     final picked = await widget.store.prefs.pickFile();
-    if (picked == null || !mounted) return;
+    if (picked == null) return;
+    final copy = File(picked.path);
     try {
-      final text = await File(picked.path).readAsString();
+      if (!mounted) return;
+      final text = await copy.readAsString();
       if (!mounted) return;
       _keyCtrl.text = text.trim();
       setState(() => _testResult = null);
@@ -599,6 +602,12 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
     } catch (e) {
       if (mounted) {
         showToast(context, tr("读取私钥文件失败：{0}", [e]), level: ui.BannerLevel.error);
+      }
+    } finally {
+      try {
+        await copy.delete();
+      } on FileSystemException {
+        // The OS may already have removed the temporary import.
       }
     }
   }

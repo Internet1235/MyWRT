@@ -483,11 +483,11 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
                                       ],
                                     ),
                                   ),
-                                  ui.IconButton(
+                                  RowIconButton(
+                                    key: ValueKey(s.section),
                                     tooltip: tr("删除目录"),
-                                    onPressed: _busy
-                                        ? null
-                                        : () => _deleteShare(s),
+                                    enabled: !_busy,
+                                    onPressed: () => _deleteShare(s),
                                     icon: ui.GlyphIcon(
                                       AppIcons.trash,
                                       size: 17,

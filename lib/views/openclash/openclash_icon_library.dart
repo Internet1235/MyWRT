@@ -402,22 +402,21 @@ class _OpenClashIconLibrarySheetState
                   title: tr("在节点组显示图标"),
                   subtitle: tr("同时作用于分组列表、顶部胶囊与快速定位"),
                   value: ctrl.showGroupIcons,
-                  onChanged: (v) => unawaited(ctrl.setShowGroupIcons(v)),
+                  onChanged: ctrl.setShowGroupIcons,
                 ),
                 const ui.Divider(height: 1),
                 _IconToggleRow(
                   title: tr("图标库优先覆盖配置自带图标"),
                   subtitle: tr("开启后优先使用本地加载的图标库替换订阅中的 icon"),
                   value: ctrl.preferIconLibraryOverConfig,
-                  onChanged: (v) =>
-                      unawaited(ctrl.setPreferIconLibraryOverConfig(v)),
+                  onChanged: ctrl.setPreferIconLibraryOverConfig,
                 ),
                 const ui.Divider(height: 1),
                 _IconToggleRow(
                   title: tr("GitHub 图标 CDN 加速"),
                   subtitle: tr("自动将 raw.githubusercontent.com 转为 jsDelivr 加速"),
                   value: ctrl.iconCdnAcceleration,
-                  onChanged: (v) => unawaited(ctrl.setIconCdnAcceleration(v)),
+                  onChanged: ctrl.setIconCdnAcceleration,
                 ),
                 const ui.Divider(height: 1),
                 Padding(
@@ -618,9 +617,8 @@ class _OpenClashIconLibrarySheetState
                               ),
                               ui.Switch(
                                 value: lib.enabled,
-                                onChanged: (v) => unawaited(
-                                  ctrl.toggleIconLibraryEnabled(lib.id, v),
-                                ),
+                                onChanged: (v) =>
+                                    ctrl.toggleIconLibraryEnabled(lib.id, v),
                               ),
                             ],
                           ),

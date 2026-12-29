@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/ios_scroll.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
@@ -33,8 +34,8 @@ class HomeProxyPage extends StatefulWidget {
 class _HomeProxyPageState extends State<HomeProxyPage> {
   final PageController _pageController = PageController();
   final List<ScrollController> _scrolls = [
-    ScrollController(),
-    ScrollController(),
+    PageListController(),
+    PageListController(),
   ];
   final ValueNotifier<bool> _idleSearchVisible = ValueNotifier(false);
   final TextEditingController _idleSearchCtrl = TextEditingController();
@@ -752,8 +753,10 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
     final q = _nodeSearchVisible.value
         ? _nodeSearchCtrl.text.trim().toLowerCase()
         : '';
+    final allGroups = _selectedGroup == tr("全部");
+    if (allGroups && q.isEmpty) return _config.nodes;
     return _config.nodes.where((n) {
-      if (_selectedGroup != '全部' && n.groupLabel != _selectedGroup) {
+      if (!allGroups && n.groupLabel != _selectedGroup) {
         return false;
       }
       if (q.isEmpty) return true;
@@ -908,7 +911,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                     child: ExcludeFocus(
                       excluding: _selected != 1,
                       child: FocusScope(
-                        child: RepaintBoundary(child: _buildNodesTab(bodyCtx)),
+                        child: RepaintBoundary(child: Builder(builder: _buildNodesTab)),
                       ),
                     ),
                   ),

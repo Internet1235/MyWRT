@@ -1,15 +1,15 @@
 import 'package:flutter/services.dart';
 
-/// Native Android SharedPreferences & lightweight OS bridge (package info &
-/// SAF file picker/saver) with graceful in-memory fallback for tests.
+/// Shared Android and iOS bridge for settings, credentials and system dialogs.
+/// Tests can use the in-memory implementation without a platform channel.
 class PrefsStore {
   PrefsStore({bool nativeChannel = true}) : _nativeAvailable = nativeChannel;
 
   PrefsStore.inMemory() : _nativeAvailable = false;
 
   static const _channel = MethodChannel('maofan_router/prefs');
-  static const fallbackVersionName = '1.7.1.261224(3)';
-  static const fallbackBuildNumber = 27;
+  static const fallbackVersionName = '1.7.2.261227(4)';
+  static const fallbackBuildNumber = 31;
 
   final Map<String, Object?> _cache = {};
   final Map<String, String> _secrets = {};

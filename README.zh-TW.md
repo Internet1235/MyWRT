@@ -4,22 +4,23 @@
 
 # MyWRT
 
-用於管理 OpenWrt 和 ImmortalWrt 路由器的 Android 應用程式。
+在 Android 7.0+ 與 iOS 15+ 上管理 OpenWrt 和 ImmortalWrt 路由器。雙平台共用 Flutter 原始碼與同一個 [GitHub Release](https://github.com/liuayueeryuan0313/MyWRT/releases/latest)。
 
 [English](README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md)
 
 [![Release](https://img.shields.io/github/v/release/liuayueeryuan0313/MyWRT?style=flat-square&color=2563EB&label=Release)](https://github.com/liuayueeryuan0313/MyWRT/releases)
 [![Platform](https://img.shields.io/badge/Android-7.0%2B-10B981?style=flat-square)](https://github.com/liuayueeryuan0313/MyWRT/releases)
+[![iOS](https://img.shields.io/badge/iOS-15%2B-111827?style=flat-square)](https://github.com/liuayueeryuan0313/MyWRT/releases)
 
 </div>
 
 用手機檢視哪些裝置佔用了頻寬，分享 Wi-Fi QR Code，或直接開啟 SSH 終端機。MyWRT 透過 `/ubus` 和 SSH 直連路由器，介面使用 Flutter 和 [prism_ui](https://github.com/chen08209/prism_ui) 建置。
 
-[下載最新版 APK](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) · [功能概覽](#功能概覽) · [從原始碼建置](#從原始碼建置) · [提交回報](https://github.com/liuayueeryuan0313/MyWRT/issues/new/choose)
+[下載 Android / iOS 最新版](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) · [功能概覽](#功能概覽) · [從原始碼建置](#從原始碼建置) · [提交回報](https://github.com/liuayueeryuan0313/MyWRT/issues/new/choose)
 
 ## 快速上手
 
-1. 在 Android 7.0 或更高版本的裝置上安裝 [Releases](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) 中的 APK。大多數手機選擇 `arm64-v8a`，相容的模擬器選擇 `x86_64`。
+1. 在 [Releases](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) 中選擇對應平台：Android 7.0+ 下載 APK（通常為 `arm64-v8a`，相容模擬器選擇 `x86_64`）；iOS 15+ 下載 IPA，須具有有效簽名和裝置授權才能安裝，參見 [iOS 安裝與建置指南](ios/README.md)。
 2. 確認手機能連線至路由器。在 OpenWrt 或 ImmortalWrt 上啟用 `uhttpd` 和 `rpcd`，確保 `/ubus` 可用。
 3. 輸入路由器位址（例如 `http://192.168.1.1`）、使用者名稱和密碼。如需使用終端機或傳輸檔案，請設定 SSH 密碼或私鑰。
 
@@ -63,20 +64,44 @@
 
 ![路由器切換與淺色、深色主題](docs/images/showcase_prism_themes.png)
 
-儲存、排序和切換多臺路由器，自訂首頁卡片。提供七種主題色、四種配色風格，以及淺色、深色和純黑背景。MyWRT 使用 Android Keystore 保護已儲存的登入資訊，並校驗 SSH 主機金鑰。
+儲存、排序和切換多臺路由器，自訂首頁卡片。提供七種主題色、四種配色風格，以及淺色、深色和純黑背景。MyWRT 使用 Android Keystore 或 iOS Keychain 保護已儲存的登入資訊，並校驗 SSH 主機金鑰。
 
 ## 從原始碼建置
 
-準備包含 Dart 3.14 或更高版本的 Flutter、JDK 17 和 Android SDK 35，在儲存庫根目錄執行以下命令。
+準備包含 Dart 3.14 或更高版本的 Flutter。Android 建置需要 JDK 17 和 Android SDK 35，iOS 建置需要 macOS 與 Xcode。以下命令於儲存庫根目錄執行。
+
+共用檢查：
 
 ```bash
 flutter pub get
 flutter analyze lib test
 flutter test --timeout=60s
-flutter build apk --release --target-platform android-arm64
 ```
 
-ARM64 安裝包輸出到 `build/app/outputs/flutter-apk/app-release.apk`。
+Android（Release APK）：
+
+```bash
+flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
+```
+
+APK 輸出到 `build/app/outputs/flutter-apk/`。
+
+iOS（macOS/Xcode，未簽名 IPA）：
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+./tool/build_ios.sh
+```
+
+IPA 輸出到 `build/ios/ipa/`，安裝前須簽名。參見 [iOS 指南](ios/README.md) 與[統一發布流程](docs/RELEASING.md)。
+
+### 儲存庫結構
+
+- `android/`、`ios/`：平台專屬工程、圖示與原生橋接。
+- `lib/`：共用應用程式、頁面、路由器客戶端與 UI。
+- `packages/prism_ui/`：隨專案提供的 UI 程式庫與著色器。
+- `assets/`、`test/`、`docs/`、`tool/`：資源、測試、文件與建置工具。
+- `.github/`：儲存庫問題回報範本。
 
 應用程式入口為 [lib/main.dart](lib/main.dart)。[lib/data](lib/data) 包含 OpenWrt、Mihomo 和 SSH 客戶端、後臺 JSON 解析與模擬後端。頁面位於 [lib/views](lib/views)，通用元件位於 [lib/ui](lib/ui)，測試位於 [test](test)。
 

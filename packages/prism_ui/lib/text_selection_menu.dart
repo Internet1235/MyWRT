@@ -22,6 +22,9 @@ class TextSelectionMenu extends StatefulWidget {
   });
 
   static Widget editableText(BuildContext context, EditableTextState state) {
+    if (SystemContextMenu.isSupportedByField(state)) {
+      return SystemContextMenu.editableText(editableTextState: state);
+    }
     final value = state.textEditingValue;
     final selection = value.selection;
     final field = state.widget;

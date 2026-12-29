@@ -106,31 +106,38 @@ class PagedSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final type = SheetProvider.of(context)?.type;
+    final provider = SheetProvider.of(context);
+    final bottomSheet = provider?.type == SheetType.bottomSheet;
+    final flutterShell = bottomSheet && provider?.nativePresentation != true;
     final pages = NavigatorResizable(child: child);
     return Surface(
       color: _sheetColorOf(context),
-      shape: type == SheetType.bottomSheet
+      shape: flutterShell
           ? RoundedSuperellipseBorder(
-              borderRadius: bottomSheetRadiusOf(context),
+              borderRadius:
+                  SheetCornersScope.maybeOf(context) ??
+                  bottomSheetRadiusOf(context),
             )
           : AppShape.none,
       clipBehavior: Clip.antiAlias,
-      child: type == SheetType.bottomSheet
+      // NavigatorResizable needs loose constraints, even when UIKit owns
+      // the outer shell. Keep the original Stack; only omit its fake grabber.
+      child: bottomSheet
           ? Stack(
               children: [
                 pages,
-                const Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: SheetDragHandle(),
+                if (flutterShell)
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: SheetDragHandle(),
+                      ),
                     ),
                   ),
-                ),
               ],
             )
           : pages,

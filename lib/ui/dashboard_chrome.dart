@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'package:prism_ui/ios_control.dart';
+import 'package:prism_ui/ios_menu.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +16,8 @@ import 'error_code_dialog.dart';
 import 'package:maofan_router/ui/language.dart';
 
 export 'error_code_dialog.dart';
+
+part 'ios_toolbar.dart';
 
 /// Exact FlClash dashboard corner scale.
 abstract final class DashboardCorner {
@@ -376,8 +380,10 @@ class GlassCircleButton extends StatelessWidget {
     this.tooltip,
     this.size = ui.TonalButtonSize.bar,
     this.isSelected,
+    this.nativeToolbar = false,
   });
 
+  final bool nativeToolbar;
   final Widget icon;
   final VoidCallback? onPressed;
   final String? tooltip;
@@ -386,6 +392,18 @@ class GlassCircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!nativeToolbar || !IOSControl.enabled) return _inPage(context);
+    final action = _ToolbarAction.fromWidget(this);
+    if (action == null) return _inPage(context);
+    return _IOSToolbar(
+      groups: [
+        [action],
+      ],
+      side: size.button,
+    );
+  }
+
+  Widget _inPage(BuildContext context) {
     final glass = ui.LiquidGlassScope.of(context);
     final cs = context.colorScheme;
     return ui.TonalButtonTheme(
@@ -550,6 +568,7 @@ class GlassBarActions extends StatelessWidget {
     this.standaloneActions = const [],
     this.size = ui.TonalButtonSize.bar,
     this.rightPadding = 14,
+    this.nativeToolbar = false,
   });
 
   final List<Widget> pillActions;
@@ -562,9 +581,15 @@ class GlassBarActions extends StatelessWidget {
   final List<Widget> standaloneActions;
   final ui.TonalButtonSize size;
   final double rightPadding;
+  final bool nativeToolbar;
 
   @override
   Widget build(BuildContext context) {
+    if (!nativeToolbar || !IOSControl.enabled) return _inPage(context);
+    return _IOSToolbar.fromBar(this) ?? _inPage(context);
+  }
+
+  Widget _inPage(BuildContext context) {
     final cs = context.colorScheme;
     final glass = ui.LiquidGlassScope.of(context);
 
@@ -676,7 +701,7 @@ class RouterScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
   static final _idleListenable = Listenable.merge(const []);
 
   @override
-  Size get preferredSize => const Size.fromHeight(ui.pageToolbarHeight);
+  Size get preferredSize => Size.fromHeight(ui.pageToolbarHeight);
 
   @override
   Widget build(BuildContext context) {
@@ -784,8 +809,12 @@ class FlClashSheetScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sheet = ui.SheetProvider.of(context);
+    // A Flutter sheet clips the entire nested navigator. UIKit buttons in
+    // that clip can hide the Flutter title and grabber on iOS.
+    final nativeToolbar = sheet?.nativePresentation == true;
     final leadingBtn = showBack
         ? GlassCircleButton(
+            nativeToolbar: nativeToolbar,
             tooltip: tr("返回"),
             onPressed: () {
               dismissKeyboardFocus();
@@ -797,6 +826,7 @@ class FlClashSheetScaffold extends StatelessWidget {
             ),
           )
         : GlassCircleButton(
+            nativeToolbar: nativeToolbar,
             tooltip: tr("关闭"),
             onPressed: () {
               dismissKeyboardFocus();
@@ -833,6 +863,7 @@ class FlClashSheetScaffold extends StatelessWidget {
             ? const []
             : [
                 GlassBarActions(
+                  nativeToolbar: nativeToolbar,
                   pillActions: pillActions,
                   menuItemsBuilder: menuItemsBuilder,
                   menuGlyph: menuGlyph,
@@ -1006,8 +1037,25 @@ Future<bool> showConfirmDialog(
   required String title,
   required String message,
   required String confirmLabel,
+  String? cancelLabel,
   bool destructive = false,
 }) async {
+  if (IOSControl.enabled) {
+    try {
+      return await const MethodChannel('maofan_router/prefs')
+              .invokeMethod<bool>('alert', {
+                'title': title,
+                'message': message,
+                'confirm': confirmLabel,
+                'cancel': cancelLabel ?? tr("取消"),
+                'destructive': destructive,
+                'dark': context.colorScheme.brightness == Brightness.dark,
+              }) ==
+          true;
+    } on MissingPluginException {
+      if (!context.mounted) return false;
+    }
+  }
   final res = await ui.showFloatingDialog<bool>(
     context: context,
     child: ui.AlertDialog(
@@ -1016,7 +1064,7 @@ Future<bool> showConfirmDialog(
       actions: [
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(tr("取消")),
+          child: Text(cancelLabel ?? tr("取消")),
         ),
         ui.TextButton(
           onPressed: () => Navigator.of(context).pop(true),
@@ -1228,6 +1276,7 @@ class DockScrollCollapseController extends ValueNotifier<bool> {
   }
 
   bool handleScrollNotification(ScrollNotification notification) {
+    if (IOSControl.enabled) return false;
     final metrics = notification.metrics;
     if (metrics.axisDirection != AxisDirection.down) return false;
     if (notification is ScrollStartNotification) _accumulatedDelta = 0;

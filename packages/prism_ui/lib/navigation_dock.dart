@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui show ImageFilter;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
@@ -13,6 +14,7 @@ import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/lens_content.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -566,6 +568,98 @@ class NavigationDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!IOSControl.enabled) return _inPage(context);
+    // UIKit's still image otherwise includes sharp text from the list below
+    // it. Keep the same small backdrop underneath both compositors, even
+    // while the returning page is still clipped by the outgoing card.
+    return Align(
+      heightFactor: 1,
+      child: SizedBox(
+        width: _widestPhone,
+        height: insetOf(context),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            IgnorePointer(
+              child: _dockSlot(
+                context,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(_barHeight),
+                  child: BackdropFilter(
+                    filter: ui.ImageFilter.blur(sigmaX: 9, sigmaY: 9),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+            IOSRouteControl(
+              pageChrome: true,
+              native: _native,
+              inPage: _nativeTransition,
+              hideWhileCovered: true,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _native(BuildContext context) {
+    // UIKit draws its own glass, selection and safe-area margins. Keep the
+    // platform view stable when Flutter scroll notifications change compact.
+    final scheme = context.colorScheme;
+    return IOSGlyphs(
+      icons: [for (final item in destinations) (item.glyph, 1.0)],
+      builder: (images) => Listener(
+        onPointerDown: (_) => HapticFeedback.lightImpact(),
+        child: IOSControl(
+          'dock',
+          {
+            'labels': [for (final item in destinations) item.label],
+            'icons': images,
+            'index': selectedIndex,
+            'tint': scheme.primary.toARGB32(),
+            'ink': scheme.onSurfaceVariant.toARGB32(),
+          },
+          horizontal: true,
+          onEvent: (event, value) {
+            if (event == 'change' &&
+                value is int &&
+                value >= 0 &&
+                value < destinations.length) {
+              onSelected(value);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _nativeTransition(BuildContext context) => _dockSlot(
+    context,
+    FloatingNavigationBar(
+      destinations: destinations,
+      selectedIndex: selectedIndex,
+      onSelected: onSelected,
+    ),
+  );
+
+  Widget _dockSlot(BuildContext context, Widget child) => Padding(
+    padding: const EdgeInsets.fromLTRB(_edgeMargin, 0, _edgeMargin, 20),
+    child: Align(
+      alignment: Alignment.bottomCenter,
+      child: SizedBox(
+        height: heightOf(context),
+        // UIKit centers short bars and allocates about 94pt per item.
+        width: destinations.length < 4
+            ? destinations.length * 94.0
+            : double.infinity,
+        child: child,
+      ),
+    ),
+  );
+
+  Widget _inPage(BuildContext context) {
     return _AnimatedNavigationDock(
       destinations: destinations,
       selectedIndex: selectedIndex,

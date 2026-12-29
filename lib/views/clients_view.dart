@@ -401,7 +401,7 @@ class _ClientsViewState extends State<ClientsView> {
             ],
           );
         }
-        final periodLabel = snap?.accounting.period ?? tr("7天");
+        final periodLabel = FormatUtils.accountingPeriodLabel(snap?.accounting.period);
         final statusFilter = store.clientStatusFilter;
         final accessFilter = store.clientAccessFilter;
         final categoryFilter = store.clientCategoryFilter;
@@ -555,7 +555,7 @@ class _ClientsViewState extends State<ClientsView> {
                               value: _todayPeriod,
                               segments: [
                                 (true, tr("今日")),
-                                (false, periodLabel.replaceAll(' ', '')),
+                                (false, periodLabel),
                               ],
                               onChanged: (v) {
                                 dismissKeyboardFocus();
@@ -687,7 +687,7 @@ class _ClientsViewState extends State<ClientsView> {
                                       .copyWith(color: cs.onSurfaceVariant),
                                 ),
                               ),
-                              ui.IconButton(
+                              RowIconButton(
                                 tooltip: tr("关闭提示"),
                                 onPressed: store.dismissOffloadNotice,
                                 icon: ui.GlyphIcon(
@@ -859,6 +859,7 @@ class _ClientsViewState extends State<ClientsView> {
     final c = item.client;
     final connTarget = c.ip ?? c.ipv6 ?? c.mac;
     return ui.ContextMenuRegion(
+      nativeMenuId: c.mac,
       menuBuilder: (_) => [
         ui.PopupMenuItem(
           label: tr("实时连接"),
@@ -1331,7 +1332,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                         Text(
                           c.hostname != c.name
                               ? '${c.name} (${c.hostname})'
-                              : c.access,
+                              : FormatUtils.formatClientAccessShort(c),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: ui.AppTextStyle.subheadline.of(
@@ -1370,7 +1371,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                       onPressed: () => copyWithToast(context, 'IPv4', c.ip!),
                     ),
                   StatusPill(
-                    label: c.access,
+                    label: FormatUtils.formatClientAccessShort(c),
                     tone: StatusTone.muted,
                   ),
                   if (c.ipv6 != null)

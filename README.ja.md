@@ -4,22 +4,23 @@
 
 # MyWRT
 
-OpenWrt と ImmortalWrt のルーターを管理する Android アプリです。
+Android 7.0 以降と iOS 15 以降で OpenWrt と ImmortalWrt のルーターを管理できます。両プラットフォームで Flutter のコードと同じ [GitHub Release](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) を共有します。
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **日本語**
 
 [![Release](https://img.shields.io/github/v/release/liuayueeryuan0313/MyWRT?style=flat-square&color=2563EB&label=Release)](https://github.com/liuayueeryuan0313/MyWRT/releases)
 [![Platform](https://img.shields.io/badge/Android-7.0%2B-10B981?style=flat-square)](https://github.com/liuayueeryuan0313/MyWRT/releases)
+[![iOS](https://img.shields.io/badge/iOS-15%2B-111827?style=flat-square)](https://github.com/liuayueeryuan0313/MyWRT/releases)
 
 </div>
 
 通信量の多い端末を調べたり、QR コードで Wi-Fi の接続情報を共有したり、スマートフォンから SSH でルーターを操作したりできます。MyWRT は `/ubus` と SSH でルーターに直接接続します。画面には Flutter と [prism_ui](https://github.com/chen08209/prism_ui) を使用しています。
 
-[最新版 APK をダウンロード](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) · [主な機能](#主な機能) · [ビルド方法](#ビルド方法) · [問題を報告](https://github.com/liuayueeryuan0313/MyWRT/issues/new/choose)
+[Android / iOS の最新版をダウンロード](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) · [主な機能](#主な機能) · [ビルド方法](#ビルド方法) · [問題を報告](https://github.com/liuayueeryuan0313/MyWRT/issues/new/choose)
 
 ## はじめに
 
-1. Android 7.0 以降の端末に [Releases](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) から APK をダウンロードしてインストールします。一般的なスマートフォンでは `arm64-v8a`、対応するエミュレーターでは `x86_64` を選びます。
+1. [Releases](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) から対象のプラットフォームを選択します。Android 7.0 以降は APK（通常は `arm64-v8a`、対応エミュレーターは `x86_64`）、iOS 15 以降は IPA をダウンロードします。IPA のインストールには有効な署名と端末の許可が必要です。[iOS インストール・ビルドガイド](ios/README.md)を参照してください。
 2. ルーターにアクセスできるネットワークに接続します。OpenWrt または ImmortalWrt で `uhttpd` と `rpcd` を有効にし、`/ubus` が利用できることを確認します。
 3. ルーターのアドレス（例：`http://192.168.1.1`）、ユーザー名、パスワードを入力します。ターミナルやファイル転送を使う場合は、SSH のパスワードまたは秘密鍵も設定します。
 
@@ -63,20 +64,44 @@ OpenWrt と ImmortalWrt のルーターを管理する Android アプリです�
 
 ![ルーターの切り替えとライト・ダークテーマ](docs/images/showcase_prism_themes.png)
 
-複数のルーターを保存して並べ替え、接続先を切り替えられます。ホーム画面のカード、7 種類のテーマカラー、4 種類の配色、ライト・ダーク・黒の背景を選べます。保存した認証情報は Android Keystore で保護し、SSH 接続時にはホスト鍵を検証します。
+複数のルーターを保存して並べ替え、接続先を切り替えられます。ホーム画面のカード、7 種類のテーマカラー、4 種類の配色、ライト・ダーク・黒の背景を選べます。保存した認証情報は Android Keystore または iOS Keychain で保護し、SSH 接続時にはホスト鍵を検証します。
 
 ## ビルド方法
 
-Dart 3.14 以降を含む Flutter、JDK 17、Android SDK 35 を用意し、リポジトリのルートで以下を実行します。
+Dart 3.14 以降を含む Flutter を用意してください。Android のビルドには JDK 17 と Android SDK 35、iOS のビルドには macOS と Xcode が必要です。以下はリポジトリのルートで実行します。
+
+共通のチェック：
 
 ```bash
 flutter pub get
 flutter analyze lib test
 flutter test --timeout=60s
-flutter build apk --release --target-platform android-arm64
 ```
 
-ARM64 用の APK は `build/app/outputs/flutter-apk/app-release.apk` に出力されます。
+Android（Release APK）：
+
+```bash
+flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
+```
+
+APK は `build/app/outputs/flutter-apk/` に出力されます。
+
+iOS（macOS/Xcode、未署名 IPA）：
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+./tool/build_ios.sh
+```
+
+IPA は `build/ios/ipa/` に出力され、インストール前に署名が必要です。[iOS ガイド](ios/README.md)と[統一リリース手順](docs/RELEASING.md)を参照してください。
+
+### リポジトリ構成
+
+- `android/`、`ios/`：プラットフォーム別のプロジェクト、アイコン、ネイティブブリッジ。
+- `lib/`：共通アプリ、画面、ルータークライアントと UI。
+- `packages/prism_ui/`：同梱 UI ライブラリとシェーダー。
+- `assets/`、`test/`、`docs/`、`tool/`：素材、テスト、ドキュメント、ビルドツール。
+- `.github/`：Issue テンプレート。
 
 エントリーポイントは [lib/main.dart](lib/main.dart) です。[lib/data](lib/data) に OpenWrt、Mihomo、SSH のクライアント、バックグラウンドでの JSON 解析処理、デモ用バックエンドがあります。画面は [lib/views](lib/views)、共通部品は [lib/ui](lib/ui)、テストは [test](test) にあります。
 

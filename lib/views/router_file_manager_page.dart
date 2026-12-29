@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
 
 import '../data/format_utils.dart';
@@ -326,7 +327,14 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
               ],
             ),
           ),
-          if (!_busy)
+          if (!_busy && IOSControl.enabled)
+            RowIconButton(
+              key: ValueKey(entry.path),
+              icon: const ui.GlyphIcon(ui.Glyphs.more),
+              tooltip: tr("{0} 的操作", [entry.name]),
+              menuItems: () => _entryActions(entry),
+            )
+          else if (!_busy)
             ui.AppBarActionButton(
               data: ui.IconButtonData(
                 glyph: ui.Glyphs.more,
@@ -484,6 +492,51 @@ class _FilePathDialog extends StatefulWidget {
 class _FilePathDialogState extends State<_FilePathDialog> {
   late final _input = TextEditingController(text: widget.initialValue);
   String? _error;
+  bool _focused = true;
+
+  void _pathEvent(String event, dynamic value) {
+    if (ModalRoute.isCurrentOf(context) != true) return;
+    switch (event) {
+      case 'focus':
+        if (_focused != value) setState(() => _focused = value as bool);
+      case 'edit':
+      case 'submit':
+        _input.text = value as String;
+        if (event == 'submit') _submit();
+    }
+  }
+
+  Widget _nativePathField(BuildContext context) {
+    final colors = context.colorScheme;
+    const body = ui.AppTextStyle.body;
+    final font = MediaQuery.textScalerOf(context).scale(body.size);
+    final cursor = DefaultSelectionStyle.of(context).cursorColor ?? colors.primary;
+    return Stack(
+      children: [
+        ExcludeSemantics(
+          child: ValueListenableBuilder(
+            valueListenable: _input,
+            builder: (context, value, _) => ui.InputDecorator(
+              decoration: ui.InputDecoration(hintText: widget.hintText),
+              isFocused: _focused,
+              isEmpty: value.text.isEmpty,
+              child: SizedBox(height: font * body.leading / body.size),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: IOSControl('pathField', {
+            'initial': widget.initialValue,
+            'label': widget.hintText ?? widget.title,
+            'inset': ui.AlertDialog.fieldTextInset,
+            'font': font,
+            'ink': colors.onSurface.toARGB32(),
+            'tint': cursor.toARGB32(),
+          }, onEvent: _pathEvent),
+        ),
+      ],
+    );
+  }
 
   void _submit() {
     try {
@@ -515,15 +568,18 @@ class _FilePathDialogState extends State<_FilePathDialog> {
       mainAxisSize: MainAxisSize.min,
       spacing: 5,
       children: [
-        ui.TextField(
-          controller: _input,
-          decoration: ui.InputDecoration(hintText: widget.hintText),
-          textInputAction: TextInputAction.done,
-          autofocus: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          onSubmitted: (_) => _submit(),
-        ),
+        if (IOSControl.enabled)
+          Builder(builder: _nativePathField)
+        else
+          ui.TextField(
+            controller: _input,
+            decoration: ui.InputDecoration(hintText: widget.hintText),
+            textInputAction: TextInputAction.done,
+            autofocus: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            onSubmitted: (_) => _submit(),
+          ),
         if (_error != null)
           Text(_error!, style: TextStyle(color: context.colorScheme.error)),
       ],

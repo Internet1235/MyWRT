@@ -6,12 +6,12 @@ body:
   - type: markdown
     attributes:
       value: |
-        请先查看[运行环境与依赖说明](https://github.com/liuayueeryuan0313/MyWRT#运行环境与依赖说明)。请对截图和日志脱敏，避免公开密码、SSH 私钥、会话令牌、订阅链接或整份路由器配置。
+        请先查看[运行环境与依赖说明](https://github.com/liuayueeryuan0313/MyWRT/blob/main/README.zh-CN.md#快速上手)。请对截图和日志脱敏，避免公开密码、SSH 私钥、会话令牌、订阅链接或整份路由器配置。
   - type: input
     id: app-environment
     attributes:
-      label: MyWRT 与 Android 版本
-      placeholder: MyWRT v1.5.9，Android 15
+      label: MyWRT 与 Android / iOS 版本
+      placeholder: MyWRT v1.7.1，iOS 27
     validations:
       required: true
   - type: input

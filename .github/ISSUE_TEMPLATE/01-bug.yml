@@ -12,15 +12,15 @@ body:
     id: app-version
     attributes:
       label: MyWRT 版本
-      description: 填写 APK 版本。自行构建时可填写 Git 提交号。
+      description: 填写 APK 或 IPA / App 内的版本。自行构建时可填写 Git 提交号。
       placeholder: v1.5.9
     validations:
       required: true
   - type: input
     id: android
     attributes:
-      label: 手机型号与 Android 版本
-      placeholder: Pixel 8，Android 15
+      label: 设备型号与 Android / iOS 版本
+      placeholder: Pixel 8（Android 15）或 iPhone（iOS 27）
     validations:
       required: true
   - type: dropdown
@@ -58,4 +58,4 @@ body:
     id: evidence
     attributes:
       label: 相关日志、截图或曾正常的版本
-      description: 可附脱敏后的 Android 崩溃日志、录屏，或最后一个正常的 MyWRT 版本。
+      description: 可附脱敏后的 Android 或 iOS 崩溃日志、录屏，或最后一个正常的 MyWRT 版本。

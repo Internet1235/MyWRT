@@ -320,6 +320,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                     ),
                   ),
                   ui.SegmentedControl<String>(
+                    nativeUIKit: true,
                     value: isGraph ? 'graph' : 'list',
                     segments: [
                       ('list', tr("连接列表")),
@@ -341,6 +342,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                           children: [
                             Expanded(
                               child: ui.SegmentedControl<String>(
+                                nativeUIKit: true,
                                 value: store.connFilterProto,
                                 segments: [
                                   ('all', tr("全部")),
@@ -560,6 +562,7 @@ class _ConnectionRow extends StatelessWidget {
     };
 
     return ui.ContextMenuRegion(
+      nativeMenuId: (entry.proto, src, dst),
       menuBuilder: (_) => [
         ui.PopupMenuItem(
           label: tr("复制目标地址"),

@@ -800,6 +800,9 @@ class DemoRouterBackend {
     };
 
     _files = {
+      '/usr/share/luci/menu.d/luci-app-diskman.json': jsonEncode({
+        'admin/system/diskman': {'title': 'DiskMan'},
+      }),
       '/etc/openclash/openclash_version': 'v0.46.086-beta\n',
       '/usr/share/openclash/res/openclash_version': 'v0.46.086-beta\n',
       '/etc/openclash/config/MyWRT-Main.yaml': '''mixed-port: 7893

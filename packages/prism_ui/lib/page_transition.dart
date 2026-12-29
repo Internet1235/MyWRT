@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/drag_back.dart';
 import 'package:prism_ui/liquid_glass.dart';
+import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/motion.dart';
 import 'package:prism_ui/sheet_navigator.dart';
 import 'package:prism_ui/surface.dart';
@@ -141,6 +142,16 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
   final _coveredByZoom = ValueNotifier(false);
   final _coveredByOpaque = ValueNotifier(false);
 
+  /// UIKit-backed source tiles only need a still image while the separate
+  /// compositor cannot follow a zoom. Ordinary scrolling and sheet motion
+  /// must continue to use the real control.
+  bool get isZoomMotionActive =>
+      (recedesCovered &&
+          (animation?.isCompleted == false || _isDragBackActive)) ||
+      (_coveredByZoom.value &&
+          secondaryAnimation?.isDismissed == false &&
+          sheetCoverOfRoute(this).isDismissed);
+
   final _barItems = ValueNotifier<BarItemsMotion>((
     lifted: false,
     moving: false,
@@ -228,11 +239,18 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
 
   // Frozen, the page a slide brings in would keep a press still fading out.
   void _updateMotionSnapshot() {
+    // Platform views cannot be represented by a raster snapshot.
+    if (IOSControl.enabled) {
+      if (_motionSnapshot.allowSnapshotting) {
+        _motionSnapshot.allowSnapshotting = false;
+      }
+      return;
+    }
     final animation = this.animation!;
     final secondary = secondaryAnimation!;
     final dragged = navigator?.userGestureInProgress ?? false;
     _motionSnapshot.allowSnapshotting =
-        (_sheetCover?.snapshotsPage(glass: _glass, touched: _touched) ??
+        ((_sheetCover?.snapshotsPage(glass: _glass, touched: _touched) ??
             false) ||
         (_coveredByZoom.value
             ? animation.isCompleted && secondary.isAnimating && !_touched
@@ -241,7 +259,7 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
                       ((animation.status.isAnimating &&
                               (animation.status == AnimationStatus.reverse ||
                                   dragged)) ||
-                          _isDragBackActive)));
+                          _isDragBackActive))));
   }
 
   void retakeSnapshot() {
@@ -282,13 +300,16 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
   @override
   String? get barrierLabel => null;
 
-  @override
-  Duration get transitionDuration =>
-      _settlingTimeOf(openSpring, openLaunchSpeed);
+  // Spring parameters are fixed for a route; do not simulate their exact
+  // settling time repeatedly during navigator layout and status queries.
+  late final _openDuration = _settlingTimeOf(openSpring, openLaunchSpeed);
+  late final _closeDuration = _settlingTimeOf(closeSpring, closeLaunchSpeed);
 
   @override
-  Duration get reverseTransitionDuration =>
-      _settlingTimeOf(closeSpring, closeLaunchSpeed);
+  Duration get transitionDuration => _openDuration;
+
+  @override
+  Duration get reverseTransitionDuration => _closeDuration;
 
   @override
   DelegatedTransitionBuilder? get delegatedTransition => _cardRouteMotion;
@@ -965,7 +986,13 @@ class _RenderCardTransition extends RenderProxyBox {
     if (child == null) {
       return;
     }
-    if (!_moving) {
+    // A push can change status before the covering page moves. At zero
+    // progress the corner clips would expose the unpainted iOS surface.
+    if (!_moving ||
+        (IOSControl.enabled &&
+            _animation.isCompleted &&
+            _covered == 0 &&
+            _overdrag.value == 0)) {
       _visibleClipLayer.layer = null;
       _clipLayer.layer = null;
       _transformLayer.layer = null;

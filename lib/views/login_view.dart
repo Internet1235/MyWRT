@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
@@ -100,9 +101,11 @@ class _LoginViewState extends State<LoginView> {
   Future<void> _importPrivateKeyFile() async {
     dismissKeyboardFocus();
     final picked = await widget.store.prefs.pickFile();
-    if (picked == null || !mounted) return;
+    if (picked == null) return;
+    final copy = File(picked.path);
     try {
-      final text = await File(picked.path).readAsString();
+      if (!mounted) return;
+      final text = await copy.readAsString();
       if (!mounted) return;
       _keyCtrl.text = text.trim();
       setState(() {});
@@ -114,6 +117,12 @@ class _LoginViewState extends State<LoginView> {
     } catch (e) {
       if (mounted) {
         showToast(context, tr("读取私钥文件失败：{0}", [e]), level: ui.BannerLevel.error);
+      }
+    } finally {
+      try {
+        await copy.delete();
+      } on FileSystemException {
+        // The OS may already have removed the temporary import.
       }
     }
   }
@@ -165,6 +174,17 @@ class _LoginViewState extends State<LoginView> {
     final cs = context.colorScheme;
     final dark = cs.brightness == Brightness.dark;
     final store = widget.store;
+    final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
+    final title = Text(
+      'MyWRT',
+      textAlign: TextAlign.center,
+      style: ui.AppTextStyle.title1.of(context, emphasized: true),
+    );
+    final demoButton = ui.TonalButton(
+      label: isIOS ? tr("测试模式") : tr("体验测试模式（模拟路由器）"),
+      glyph: AppIcons.flask,
+      onPressed: store.loggingIn ? null : _enterDemo,
+    );
     final overlayStyle = SystemUiOverlayStyle(
       statusBarColor: const Color(0x00000000),
       statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
@@ -182,27 +202,40 @@ class _LoginViewState extends State<LoginView> {
           child: SafeArea(
             child: Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
+                padding: EdgeInsets.symmetric(
                   horizontal: 20,
-                  vertical: 24,
+                  vertical: isIOS ? 14 : 24,
                 ),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 420),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Center(
-                        child: MyWrtBrandIcon(size: 76, radius: 22),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        'MyWRT',
-                        textAlign: TextAlign.center,
-                        style: ui.AppTextStyle.title1.of(
-                          context,
-                          emphasized: true,
+                      if (isIOS)
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 12,
+                              children: [
+                                const MyWrtBrandIcon(size: 52, radius: 15),
+                                Flexible(child: title),
+                              ],
+                            ),
+                            demoButton,
+                          ],
+                        )
+                      else ...[
+                        const Center(
+                          child: MyWrtBrandIcon(size: 76, radius: 22),
                         ),
-                      ),
+                        const SizedBox(height: 14),
+                        title,
+                      ],
                       const SizedBox(height: 20),
                       DashboardCard(
                         padding: const EdgeInsets.all(20),
@@ -499,14 +532,10 @@ class _LoginViewState extends State<LoginView> {
                             ),
                         ],
                       ),
-                      const SizedBox(height: 16),
-                      Center(
-                        child: ui.TonalButton(
-                          label: tr("体验测试模式（模拟路由器）"),
-                          glyph: AppIcons.flask,
-                          onPressed: store.loggingIn ? null : _enterDemo,
-                        ),
-                      ),
+                      if (!isIOS) ...[
+                        const SizedBox(height: 16),
+                        Center(child: demoButton),
+                      ],
                     ],
                   ),
                 ),

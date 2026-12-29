@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
@@ -1037,9 +1038,10 @@ class MyWrtBrandIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     final dark = cs.brightness == Brightness.dark;
-    final asset = dark
-        ? 'assets/images/mywrt_icon_dark.png'
-        : 'assets/images/mywrt_icon_light.png';
+    final style = dark ? 'dark' : 'light';
+    final asset = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+        ? 'ios/Runner/Assets.xcassets/AppIcon.appiconset/$style.png'
+        : 'assets/images/mywrt_icon_$style.png';
     final image = ClipRSuperellipse(
       borderRadius: ui.AppRadius.all(radius),
       child: Image.asset(
