@@ -118,6 +118,56 @@ List<ui.PopupMenuItem> buildClientFilterMenuItems(
   ];
 }
 
+/// Both client menus use the same actions. The detail sheet's connection
+/// caption and divider remain intentionally distinct from the list menu.
+List<ui.PopupMenuItem> _buildClientActionMenuItems({
+  required BuildContext context,
+  required RouterStore store,
+  required ClientInfo client,
+  required String connectionLabel,
+  required ValueChanged<String> onInspectConnections,
+  required VoidCallback onWake,
+  required VoidCallback onKick,
+  bool divideWakeAction = false,
+}) => [
+  ui.PopupMenuItem(
+    label: connectionLabel,
+    glyph: AppIcons.connections,
+    onPressed: () =>
+        onInspectConnections(client.ip ?? client.ipv6 ?? client.mac),
+  ),
+  if (client.ip != null)
+    ui.PopupMenuItem(
+      label: tr("复制 IP"),
+      glyph: ui.Glyphs.copy,
+      onPressed: () => copyWithToast(context, 'IP', client.ip!),
+    ),
+  if (client.ipv6 != null)
+    ui.PopupMenuItem(
+      label: tr("复制 IPv6"),
+      glyph: ui.Glyphs.copy,
+      onPressed: () => copyWithToast(context, 'IPv6', client.ipv6!),
+    ),
+  ui.PopupMenuItem(
+    label: tr("复制 MAC"),
+    glyph: ui.Glyphs.copy,
+    onPressed: () => copyWithToast(context, 'MAC', client.mac.toUpperCase()),
+  ),
+  ui.PopupMenuItem(
+    label: tr("网络唤醒 (WoL)"),
+    glyph: AppIcons.bolt,
+    section: divideWakeAction ? const ui.PopupMenuSection() : null,
+    onPressed: onWake,
+  ),
+  if (store.canKickWirelessClient(client))
+    ui.PopupMenuItem(
+      label: tr("断开无线"),
+      glyph: AppIcons.power,
+      danger: true,
+      onPressed: onKick,
+    ),
+];
+
 bool _matchesClientAccessFilter(ClientInfo c, String filter) {
   if (filter == 'all' || filter.isEmpty) return true;
   if (filter == 'wired') return !c.isWifi;
@@ -450,22 +500,20 @@ class _ClientsViewState extends State<ClientsView> {
         }).toList();
 
         // Single-pass category resolution & bucketing (avoids repeated regex matching).
-        final categoryCounts = <String, int>{};
         final bucketsByCategory = <String, List<ClientDisplayItem>>{};
         final iconKeyByMac = <String, String>{};
         for (final item in baseMatched) {
           final key = FormatUtils.resolveDeviceIconKey(item.client);
           iconKeyByMac[item.client.mac] = key;
-          categoryCounts[key] = (categoryCounts[key] ?? 0) + 1;
           (bucketsByCategory[key] ??= <ClientDisplayItem>[]).add(item);
         }
         final orderedCategories = <String>[
           for (final choice in FormatUtils.deviceIconChoices)
             if (choice.$1 != 'auto' &&
-                (categoryCounts[choice.$1] ?? 0) > 0)
+                bucketsByCategory.containsKey(choice.$1))
               choice.$1,
         ];
-        for (final extraKey in categoryCounts.keys) {
+        for (final extraKey in bucketsByCategory.keys) {
           if (!orderedCategories.contains(extraKey)) {
             orderedCategories.add(extraKey);
           }
@@ -598,7 +646,7 @@ class _ClientsViewState extends State<ClientsView> {
                                 const SizedBox(width: 6),
                                 _DeviceCategoryPill(
                                   label:
-                                      '${FormatUtils.deviceCategoryLabel(cat)} ${categoryCounts[cat] ?? 0}',
+                                      '${FormatUtils.deviceCategoryLabel(cat)} ${bucketsByCategory[cat]?.length ?? 0}',
                                   glyph: AppIcons.forDeviceCategory(cat),
                                   accent: AppIcons.colorForDeviceCategory(
                                     cat,
@@ -857,45 +905,17 @@ class _ClientsViewState extends State<ClientsView> {
     String? iconKey,
   }) {
     final c = item.client;
-    final connTarget = c.ip ?? c.ipv6 ?? c.mac;
     return ui.ContextMenuRegion(
       nativeMenuId: c.mac,
-      menuBuilder: (_) => [
-        ui.PopupMenuItem(
-          label: tr("实时连接"),
-          glyph: AppIcons.connections,
-          onPressed: () => _openConnectionsFor(connTarget),
-        ),
-        if (c.ip != null)
-          ui.PopupMenuItem(
-            label: tr("复制 IP"),
-            glyph: ui.Glyphs.copy,
-            onPressed: () => copyWithToast(context, 'IP', c.ip!),
-          ),
-        if (c.ipv6 != null)
-          ui.PopupMenuItem(
-            label: tr("复制 IPv6"),
-            glyph: ui.Glyphs.copy,
-            onPressed: () => copyWithToast(context, 'IPv6', c.ipv6!),
-          ),
-        ui.PopupMenuItem(
-          label: tr("复制 MAC"),
-          glyph: ui.Glyphs.copy,
-          onPressed: () => copyWithToast(context, 'MAC', c.mac.toUpperCase()),
-        ),
-        ui.PopupMenuItem(
-          label: tr("网络唤醒 (WoL)"),
-          glyph: AppIcons.bolt,
-          onPressed: () => unawaited(_wakeQuick(c)),
-        ),
-        if (c.canKick)
-          ui.PopupMenuItem(
-            label: tr("断开无线"),
-            glyph: AppIcons.power,
-            danger: true,
-            onPressed: () => unawaited(_kickQuick(c)),
-          ),
-      ],
+      menuBuilder: (_) => _buildClientActionMenuItems(
+        context: context,
+        store: widget.store,
+        client: c,
+        connectionLabel: tr("实时连接"),
+        onInspectConnections: _openConnectionsFor,
+        onWake: () => unawaited(_wakeQuick(c)),
+        onKick: () => unawaited(_kickQuick(c)),
+      ),
       child: _ClientRow(
         item: item,
         iconKey: iconKey,
@@ -1129,6 +1149,11 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
 
   StaticIpResponse? _staticIp;
   bool _loadingStatic = true;
+  bool _staticLoadFailed = false;
+  bool get _invalidStaticHostname =>
+      !FormatUtils.isValidDhcpHostname(_staticNameCtrl.text.trim());
+  String _defaultStaticHostname() =>
+      FormatUtils.staticIpHostname(widget.item.client, null);
   late final TextEditingController _staticIpCtrl;
   late final TextEditingController _staticNameCtrl;
   late final TextEditingController _staticDnsCtrl;
@@ -1143,7 +1168,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
     _selectedIcon = c.icon ?? 'auto';
     _selectedAccess = c.customAccess ?? 'auto';
     _staticIpCtrl = TextEditingController(text: c.ip ?? '');
-    _staticNameCtrl = TextEditingController(text: c.name);
+    _staticNameCtrl = TextEditingController(text: _defaultStaticHostname());
     _staticDnsCtrl = TextEditingController();
     _loadStaticIp();
   }
@@ -1158,22 +1183,41 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
   }
 
   Future<void> _loadStaticIp() async {
+    setState(() {
+      _loadingStatic = true;
+      _staticLoadFailed = false;
+    });
     try {
       final res = await widget.store.loadStaticIp(widget.item.client.mac);
       if (!mounted) return;
       setState(() {
-        _staticIp = res;
         _loadingStatic = false;
-        if (res.binding.ip.isNotEmpty) _staticIpCtrl.text = res.binding.ip;
-        if (res.binding.name.isNotEmpty) {
-          _staticNameCtrl.text = res.binding.name;
+        _staticLoadFailed = !res.ok;
+        if (!res.ok) {
+          _staticIp = null;
+          _editingStatic = false;
+          return;
         }
+        _staticIp = res;
+        // For existing bindings, including an intentionally blank name,
+        // preserve the authoritative backend values. Invalid legacy names
+        // stay visible so the user can explicitly correct or clear them.
+        _staticIpCtrl.text = res.binding.bound
+            ? res.binding.ip
+            : (widget.item.client.ip ?? '');
+        _staticNameCtrl.text =
+            FormatUtils.staticIpHostname(widget.item.client, res.binding);
         _gwMode = res.binding.gatewayMode;
         _dnsMode = res.binding.dnsMode;
         _staticDnsCtrl.text = res.binding.dns;
       });
     } catch (_) {
-      if (mounted) setState(() => _loadingStatic = false);
+      if (mounted) setState(() {
+        _loadingStatic = false;
+        _staticLoadFailed = true;
+        _staticIp = null;
+        _editingStatic = false;
+      });
     }
   }
 
@@ -1195,6 +1239,11 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
   }
 
   Future<void> _saveStatic(String action) async {
+    if (_staticIp == null || _loadingStatic || _saving) return;
+    if (action == 'save' && _invalidStaticHostname) {
+      setState(() {});
+      return;
+    }
     setState(() => _saving = true);
     final res = await widget.store.saveStaticIp(
       mac: widget.item.client.mac,
@@ -1259,46 +1308,16 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
           icon: const ui.GlyphIcon(AppIcons.edit, size: 19),
         ),
       ],
-      menuItemsBuilder: () {
-        final connTarget = c.ip ?? c.ipv6 ?? c.mac;
-        return [
-          ui.PopupMenuItem(
-            label: tr("查看实时连接"),
-            glyph: AppIcons.connections,
-            onPressed: () => widget.onInspectConnections(connTarget),
-          ),
-          if (c.ip != null)
-            ui.PopupMenuItem(
-              label: tr("复制 IP"),
-              glyph: ui.Glyphs.copy,
-              onPressed: () => copyWithToast(context, 'IP', c.ip!),
-            ),
-          if (c.ipv6 != null)
-            ui.PopupMenuItem(
-              label: tr("复制 IPv6"),
-              glyph: ui.Glyphs.copy,
-              onPressed: () => copyWithToast(context, 'IPv6', c.ipv6!),
-            ),
-          ui.PopupMenuItem(
-            label: tr("复制 MAC"),
-            glyph: ui.Glyphs.copy,
-            onPressed: () => copyWithToast(context, 'MAC', c.mac.toUpperCase()),
-          ),
-          ui.PopupMenuItem(
-            label: tr("网络唤醒 (WoL)"),
-            glyph: AppIcons.bolt,
-            section: const ui.PopupMenuSection(),
-            onPressed: _wake,
-          ),
-          if (c.canKick)
-            ui.PopupMenuItem(
-              label: tr("断开无线"),
-              glyph: AppIcons.power,
-              danger: true,
-              onPressed: _kick,
-            ),
-        ];
-      },
+      menuItemsBuilder: () => _buildClientActionMenuItems(
+        context: context,
+        store: widget.store,
+        client: c,
+        connectionLabel: tr("查看实时连接"),
+        onInspectConnections: widget.onInspectConnections,
+        onWake: _wake,
+        onKick: _kick,
+        divideWakeAction: true,
+      ),
       children: [
         DashboardCard(
           radius: 22,
@@ -1330,7 +1349,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                       spacing: 2,
                       children: [
                         Text(
-                          c.hostname != c.name
+                          c.hostname.isNotEmpty && c.hostname != c.name
                               ? '${c.name} (${c.hostname})'
                               : FormatUtils.formatClientAccessShort(c),
                           maxLines: 1,
@@ -1581,7 +1600,9 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                           Text(
                             _loadingStatic
                                 ? tr("读取中…")
-                                : (_staticIp?.binding.bound == true
+                                : _staticLoadFailed
+                                    ? tr("读取静态 IP 失败")
+                                    : (_staticIp?.binding.bound == true
                                       ? _staticIp!.binding.ip
                                       : tr("动态 DHCP")),
                             style: ui.AppTextStyle.caption1
@@ -1593,11 +1614,13 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                       ),
                     ),
                     ui.TonalButton(
-                      label: _editingStatic ? tr("收起") : tr("配置"),
+                      label: _staticLoadFailed ? tr("重试") : _editingStatic ? tr("收起") : tr("配置"),
                       size: ui.TonalButtonSize.compact,
-                      onPressed: _loadingStatic
+                      onPressed: _loadingStatic || _saving
                           ? null
-                          : () => setState(
+                          : _staticLoadFailed
+                              ? _loadStaticIp
+                              : () => setState(
                               () => _editingStatic = !_editingStatic,
                             ),
                     ),
@@ -1618,8 +1641,13 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                         ),
                         ui.TextField(
                           controller: _staticNameCtrl,
+                          onChanged: (_) => setState(() {}),
                           decoration: ui.InputDecoration(
-                            hintText: tr("主机名"),
+                            hintText: tr("主机名（可选）"),
+                            errorText: _invalidStaticHostname
+                                ? tr("主机名仅限 1–63 位英文字母、数字或短横线，不能以短横线开头或结尾；也可留空")
+                                : null,
+                            errorMaxLines: 3,
                           ),
                         ),
                         if (_staticIp?.dgEnabled == true) ...[
@@ -1663,7 +1691,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                               ),
                             Expanded(
                               child: ui.FilledButton(
-                                onPressed: _saving
+                                onPressed: _saving || _invalidStaticHostname
                                     ? null
                                     : () => _saveStatic('save'),
                                 child: Text(_saving ? tr("应用中…") : tr("保存")),
@@ -1696,7 +1724,7 @@ class _ClientDetailSheetState extends State<_ClientDetailSheet> {
                 size: ui.TonalButtonSize.section,
                 onPressed: _wake,
               ),
-              if (c.canKick)
+              if (widget.store.canKickWirelessClient(c))
                 ui.TonalButton(
                   label: tr("断开无线"),
                   glyph: AppIcons.power,

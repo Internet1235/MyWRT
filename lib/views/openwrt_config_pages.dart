@@ -1465,9 +1465,15 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
     final cs = context.colorScheme;
     final topPad = MediaQuery.paddingOf(context).top + ui.pageToolbarHeight + 8;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
-    final dt = DateTime.fromMillisecondsSinceEpoch(_data.localUnixTime * 1000);
-    final timeStr =
-        '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}:${dt.second.toString().padLeft(2, '0')}';
+    final dt = DateTime.fromMillisecondsSinceEpoch(
+      _data.localUnixTime * 1000, isUtc: true,
+    );
+    // The device's timezone is unrelated to the router's. If the router's
+    // local-time command is denied, the UTC fallback remains explicitly UTC.
+    final timeStr = _data.routerLocalTime ??
+        (_data.localUnixTime <= 0
+            ? tr("未获取")
+            : '${dt.toIso8601String().replaceFirst('T', ' ').split('.').first} UTC');
 
     return ui.PrismScaffold(
       backgroundColor: ui.SurfaceLevel.page.colorOf(cs),
@@ -1494,7 +1500,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                     accentColor: const Color(0xFF10B981),
                     title: _data.hostname.isEmpty ? tr("OpenWrt 系统") : _data.hostname,
                     subtitle: tr("当前时区 {0} · 本地时钟 {1}", [_data.zonename, timeStr]),
-                    statusLabel: _data.ntpEnabled ? tr("NTP 已同步") : tr("手动校时"),
+                    statusLabel: _data.ntpEnabled ? tr("NTP 已启用") : tr("手动校时"),
                     statusTone: _data.ntpEnabled
                         ? StatusTone.success
                         : StatusTone.muted,
@@ -1770,15 +1776,19 @@ class _AdminPageState extends State<AdminPage> {
       return;
     }
     final targetClient = widget.store.client;
-    final targetUser = widget.store.username;
+    final targetUser = targetClient.username;
+    final targetBaseUrl = targetClient.baseUrl;
     final targetProfileId = widget.store.activeProfile?.id ?? '';
+    var synced = false;
     setState(() => _busy = true);
     try {
       await targetClient.changeRouterPassword(targetUser, p1);
       if (targetProfileId.isNotEmpty) {
         RouterProfile? targetProfile;
         for (final p in widget.store.routerProfiles) {
-          if (p.id == targetProfileId) {
+          if (p.id == targetProfileId &&
+              p.normalizedBaseUrl == targetBaseUrl &&
+              p.username == targetUser) {
             targetProfile = p;
             break;
           }
@@ -1787,12 +1797,17 @@ class _AdminPageState extends State<AdminPage> {
           await widget.store.saveRouterProfile(
             targetProfile.copyWith(password: p1),
           );
+          synced = true;
         }
       }
       if (!mounted) return;
       _pw1Ctrl.clear();
       _pw2Ctrl.clear();
-      showToast(context, tr("管理员密码已修改并同步至本地配置"), level: ui.BannerLevel.success);
+      showToast(
+        context,
+        synced ? tr("管理员密码已修改并同步至本地配置") : tr("管理员密码已修改"),
+        level: ui.BannerLevel.success,
+      );
     } catch (e) {
       if (mounted) showToast(context, tr("修改失败：{0}", [e]), level: ui.BannerLevel.error);
     } finally {

@@ -1,6 +1,14 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
 
+/// Signals an activation without exposing a control's label or value.
+class PressNotification extends Notification {
+  const PressNotification(this.source, {this.control, this.action});
+  final BuildContext source;
+  final String? control;
+  final String? action;
+}
+
 /// Makes a widget pressable: tap, hover, focus and keyboard activation, with
 /// the plain state layer [overlay] paints over [fill] inside [shape]. A widget
 /// that shows those states itself leaves [overlay] null and listens.
@@ -97,6 +105,7 @@ class _PressRegionState extends State<PressRegion> {
 
   void _activate() {
     Feedback.forTap(context);
+    PressNotification(context).dispatch(context);
     widget.onTap?.call();
   }
 

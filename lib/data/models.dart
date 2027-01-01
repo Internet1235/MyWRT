@@ -139,6 +139,7 @@ class NatInfo {
 class WanItem {
   final String name;
   final String label;
+  final bool cellular;
   final String role;
   final bool bypass;
   final bool up;
@@ -161,6 +162,7 @@ class WanItem {
   const WanItem({
     required this.name,
     required this.label,
+    this.cellular = false,
     required this.role,
     required this.bypass,
     required this.up,
@@ -181,6 +183,8 @@ class WanItem {
     this.nat,
   });
 
+  String get displayLabel => cellular && (label.isEmpty || label == name.toUpperCase()) ? 'CPE' : label;
+
   factory WanItem.fromJson(Map<String, dynamic> json) {
     final name = asStr(json['name']) ?? 'wan';
     final natMap = asMap(json['nat']);
@@ -188,7 +192,8 @@ class WanItem {
     final cntMap = asMap(json['counters']);
     return WanItem(
       name: name,
-      label: asStr(json['label']) ?? name.toUpperCase(),
+      label: asStr(json['label']) ?? (asBool(json['cellular']) ? 'CPE' : name.toUpperCase()),
+      cellular: asBool(json['cellular']),
       role: asStr(json['role']) ?? 'wan',
       bypass: asBool(json['bypass']),
       up: asBool(json['up']),
@@ -213,6 +218,11 @@ class WanItem {
 
 class WanSummary {
   final String name;
+  final String? label;
+  final bool cellular;
+  /// Actual backend counter-device selection; null if not resolved.
+  final String? rateDevice;
+  final bool hasRateDevice;
   final String role;
   final bool bypass;
   final bool up;
@@ -231,6 +241,10 @@ class WanSummary {
 
   const WanSummary({
     required this.name,
+    this.label,
+    this.cellular = false,
+    this.rateDevice,
+    this.hasRateDevice = false,
     required this.role,
     required this.bypass,
     required this.up,
@@ -248,8 +262,14 @@ class WanSummary {
     this.multi = false,
   });
 
+  String get displayLabel => label ?? (cellular ? 'CPE' : name.toUpperCase());
+
   factory WanSummary.fromJson(Map<String, dynamic> json) => WanSummary(
     name: asStr(json['name']) ?? 'wan',
+    label: asStr(json['label']),
+    cellular: asBool(json['cellular']),
+    rateDevice: asStr(json['rate_device']),
+    hasRateDevice: json.containsKey('rate_device'),
     role: asStr(json['role']) ?? 'wan',
     bypass: asBool(json['bypass']),
     up: asBool(json['up']),
@@ -366,8 +386,16 @@ class FeatureItem {
   final bool enabled;
   final String label;
   final String? mode;
+  final String? provider;
   final bool hwFlows;
   final bool available;
+
+  /// The provider identifies which implementation of full-cone NAT is active.
+  String get fullconeLabel => switch (provider?.toLowerCase()) {
+    'einat' => 'Einat',
+    'flowcone' => 'FlowCone',
+    _ => label,
+  };
 
   String get statusLabel => !available
       ? tr('不可用')
@@ -379,6 +407,7 @@ class FeatureItem {
     required this.enabled,
     required this.label,
     this.mode,
+    this.provider,
     this.hwFlows = false,
     this.available = true,
   });
@@ -394,6 +423,7 @@ class FeatureItem {
     enabled: asBool(json['enabled']),
     label: asStr(json['label']) ?? fallbackLabel,
     mode: asStr(json['mode']) ?? asStr(json['algo']),
+    provider: asStr(json['provider']),
     hwFlows: asBool(json['hw_flows']),
     available: asBool(json['available'], fallback: true),
   );
@@ -552,10 +582,9 @@ class ClientInfo {
 
   bool get isWifi => wireless != null || access.contains('Wi-Fi');
 
-  /// Only clients genuinely associated with a local router radio can be
-  /// kicked via hostapd; external AP / Mesh devices with `customAccess` set
-  /// to Wi-Fi have `wireless == null`.
-  bool get canKick => online && wireless != null;
+  /// Candidate only: RouterStore must validate the current local AP.
+  /// Bridged stations can also have wireless statistics.
+  bool get canKick => online && (wireless?.device?.trim().isNotEmpty ?? false);
 
   factory ClientInfo.fromJson(Map<String, dynamic> json) {
     final mac = (asStr(json['mac']) ?? '').toLowerCase();
@@ -563,7 +592,7 @@ class ClientInfo {
     return ClientInfo(
       mac: mac,
       name: asStr(json['name']) ?? mac,
-      hostname: asStr(json['hostname']) ?? asStr(json['name']) ?? mac,
+      hostname: asStr(json['hostname']) ?? '',
       customName: asStr(json['custom_name']),
       customAccess: asStr(json['custom_access']),
       icon: asStr(json['icon']),
@@ -2123,7 +2152,11 @@ class UpnpConfig {
   );
 }
 
+typedef ControllerOwner = ({int pid, String start, String config});
+
 class OpenClashSummary {
+  final ControllerOwner? owner;
+  final bool statusKnown;
   final bool installed;
   final bool running;
   final bool enabled;
@@ -2137,6 +2170,8 @@ class OpenClashSummary {
   final String? pluginVersion;
 
   const OpenClashSummary({
+    this.owner,
+    this.statusKnown = true,
     this.installed = false,
     this.running = false,
     this.enabled = false,
@@ -2164,6 +2199,8 @@ class OpenClashSummary {
     String? pluginVersion,
   }) {
     return OpenClashSummary(
+      owner: owner,
+      statusKnown: statusKnown,
       installed: installed ?? this.installed,
       running: running ?? this.running,
       enabled: enabled ?? this.enabled,
@@ -2185,7 +2222,6 @@ class OpenClashSummary {
     'enMode': enMode,
     'operationMode': operationMode,
     'dashboardPort': dashboardPort,
-    'dashboardPassword': dashboardPassword,
     'metaCore': metaCore,
     'configPath': configPath,
     'coreVersion': coreVersion,
@@ -2200,7 +2236,6 @@ class OpenClashSummary {
         enMode: asStr(json['enMode']),
         operationMode: asStr(json['operationMode']),
         dashboardPort: asStr(json['dashboardPort']),
-        dashboardPassword: asStr(json['dashboardPassword']),
         metaCore: asBool(json['metaCore']),
         configPath: asStr(json['configPath']),
         coreVersion: asStr(json['coreVersion']),
@@ -2516,13 +2551,20 @@ enum DashboardCardId {
   ports('ports', '网口与加速', false),
   openclash('openclash', 'OpenClash', false),
   passwall('passwall', 'PassWall', false),
-  homeproxy('homeproxy', 'HomeProxy', false);
+  homeproxy('homeproxy', 'HomeProxy', false),
+  nikki('nikki', 'Nikki', false),
+  momo('momo', 'OpenWrt MoMo', false);
 
   const DashboardCardId(this.key, this._label, this.isHalf);
   final String key;
   final String _label;
   String get label => tr(_label);
   final bool isHalf;
+
+  bool get needsApps => switch (this) {
+    openclash || passwall || homeproxy || nikki || momo => true,
+    _ => false,
+  };
 
   static const List<DashboardCardId> defaultOrder = [
     hero,
@@ -3392,6 +3434,7 @@ class SystemSettingsData {
     this.timezone = 'CST-8',
     this.zonename = 'Asia/Shanghai',
     this.localUnixTime = 0,
+    this.routerLocalTime,
     this.availableZonenames = const [
       'UTC',
       'Asia/Shanghai',
@@ -3425,6 +3468,7 @@ class SystemSettingsData {
   final String timezone;
   final String zonename;
   final int localUnixTime;
+  final String? routerLocalTime;
   final List<String> availableZonenames;
   final int conLogLevel;
   final int cronLogLevel;
@@ -3448,6 +3492,7 @@ class SystemSettingsData {
     String? timezone,
     String? zonename,
     int? localUnixTime,
+    String? routerLocalTime,
     List<String>? availableZonenames,
     int? conLogLevel,
     int? cronLogLevel,
@@ -3471,6 +3516,7 @@ class SystemSettingsData {
       timezone: timezone ?? this.timezone,
       zonename: zonename ?? this.zonename,
       localUnixTime: localUnixTime ?? this.localUnixTime,
+      routerLocalTime: routerLocalTime ?? this.routerLocalTime,
       availableZonenames: availableZonenames ?? this.availableZonenames,
       conLogLevel: conLogLevel ?? this.conLogLevel,
       cronLogLevel: cronLogLevel ?? this.cronLogLevel,
@@ -3577,18 +3623,94 @@ class FirmwareValidationResult {
   final String message;
 }
 
+/// Process identity for HomeProxy is independent of its rc/init service state.
+class HomeProxyProcessStatus {
+  const HomeProxyProcessStatus({
+    this.known = false,
+    this.clientRunning = false,
+    this.serverRunning = false,
+    this.auxiliaryRunning = false,
+  });
+
+  final bool known;
+  final bool clientRunning;
+  final bool serverRunning;
+  final bool auxiliaryRunning;
+
+  factory HomeProxyProcessStatus.fromServiceList(Map<String, dynamic> response) {
+    if (!response.containsKey('homeproxy')) {
+      return HomeProxyProcessStatus(known: response.isEmpty);
+    }
+    final service = response['homeproxy'];
+    if (service is! Map ||
+        (service['instances'] != null && service['instances'] is! Map)) {
+      return const HomeProxyProcessStatus();
+    }
+    final instances = asMap(service['instances']);
+    bool? running(String name) {
+      if (!instances.containsKey(name)) return false;
+      final raw = instances[name];
+      if (raw is! Map || !raw.containsKey('running')) return null;
+      final value = raw['running'];
+      if (value is bool) return value;
+      if (value == 0 || value == '0' || value == 'false') return false;
+      if (value == 1 || value == '1' || value == 'true') return true;
+      return null;
+    }
+    final client = running('sing-box-c');
+    final server = running('sing-box-s');
+    return HomeProxyProcessStatus(
+      known: client != null && server != null,
+      clientRunning: client ?? false,
+      serverRunning: server ?? false,
+      auxiliaryRunning: instances.keys.any((name) =>
+          name != 'sing-box-c' && name != 'sing-box-s' && running(name) == true),
+    );
+  }
+}
+
 class RouterService {
   final String name;
   final bool enabled;
   final bool running;
+  final bool statusKnown;
   final int startPriority;
+  final HomeProxyProcessStatus? homeProxyStatus;
 
   const RouterService({
     required this.name,
     required this.enabled,
     required this.running,
+    this.statusKnown = true,
     this.startPriority = 999,
+    this.homeProxyStatus,
   });
+
+  String get statusDescription {
+    final hp = homeProxyStatus;
+    if (name != 'homeproxy') {
+      return !statusKnown ? tr("状态未知") : running ? tr("运行中") : tr("已停止");
+    }
+    final labels = <String>[];
+    if (hp == null || !hp.known) {
+      labels.add(tr("内核状态未知"));
+    } else if (hp.clientRunning) {
+      labels.add(tr("客户端内核运行中"));
+      if (hp.serverRunning) labels.add(tr("服务端内核运行中"));
+    } else if (hp.serverRunning) {
+      labels.add(tr("客户端内核已停止"));
+      labels.add(tr("服务端内核运行中"));
+    } else {
+      labels.add(tr("内核已停止"));
+    }
+    if (hp?.auxiliaryRunning == true) {
+      labels.add(tr("辅助服务运行中"));
+    } else if (running && (hp == null || !hp.known ||
+        (!hp.clientRunning && !hp.serverRunning))) {
+      labels.add(tr("初始化服务运行中"));
+    }
+    return labels.join(' · ');
+  }
 }
 
 class SyslogEntry {

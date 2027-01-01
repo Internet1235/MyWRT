@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 
+import 'app_logger.dart';
 import 'models.dart';
 import 'security_utils.dart';
 
@@ -22,7 +23,7 @@ class SshService {
 
   /// Optional global TOFU callback invoked the first time an SSH host key is
   /// verified for a router profile without a pinned fingerprint.
-  static void Function(String profileId, String sha256)? onPinHostKey;
+  static void Function(RouterProfile attempted, String sha256)? onPinHostKey;
 
   static bool isEncryptedPrivateKey(String pemText) {
     final trimmed = pemText.trim();
@@ -91,7 +92,8 @@ class SshService {
   Future<SSHClient> connectClient(
     RouterProfile profile, {
     Duration timeout = const Duration(seconds: 9),
-  }) async {
+    bool persistHostKey = true,
+  }) => AppLogger.instance.trace('ssh.connectClient', () async {
     final host = profile.sshHost;
     if (host.isEmpty) {
       throw const SshServiceException('路由器地址为空');
@@ -119,6 +121,7 @@ class SshService {
     SSHSocket? socket;
     SSHClient? client;
     String? hostKeyMismatch;
+    String? observedHostKey;
     try {
       socket = await SSHSocket.connect(host, port, timeout: timeout);
       final pinnedHostKey = profile.sshHostKeySha256.trim().toLowerCase();
@@ -134,7 +137,7 @@ class SshService {
             hostKeyMismatch = fp;
             return false;
           }
-          onPinHostKey?.call(profile.id, fp);
+          observedHostKey = fp;
           return true;
         },
         handshakeTimeout: timeout,
@@ -142,6 +145,7 @@ class SshService {
         keepAliveInterval: const Duration(seconds: 15),
       );
       await client.authenticated.timeout(timeout);
+      if (persistHostKey && observedHostKey != null) onPinHostKey?.call(profile, observedHostKey!);
       return client;
     } on SshServiceException {
       client?.close();
@@ -179,15 +183,15 @@ class SshService {
       }
       throw SshServiceException('SSH 连接异常：$e');
     }
-  }
+  });
 
   Future<({bool ok, String message, int latencyMs})> testConnection(
-    RouterProfile profile,
-  ) async {
+    RouterProfile profile, {bool persistHostKey = true}
+  ) => AppLogger.instance.trace('ssh.testConnection', () async {
     final sw = Stopwatch()..start();
     SSHClient? client;
     try {
-      client = await connectClient(profile);
+      client = await connectClient(profile, persistHostKey: persistHostKey);
       final banner = client.remoteVersion;
       final session = await client.execute('uname -ms').timeout(
         const Duration(seconds: 5),
@@ -219,7 +223,7 @@ class SshService {
     } finally {
       client?.close();
     }
-  }
+  });
 
   /// Executes a single non-interactive command over SSH with optional stdin text.
   Future<({bool ok, int exitCode, String stdout, String stderr})> runCommand(
@@ -227,7 +231,7 @@ class SshService {
     String command, {
     String? stdinText,
     Duration timeout = const Duration(seconds: 20),
-  }) async {
+  }) => AppLogger.instance.trace('ssh.runCommand', () async {
     SSHClient? client;
     try {
       client = await connectClient(profile);
@@ -244,6 +248,9 @@ class SshService {
       ]).timeout(timeout);
       await session.done.timeout(const Duration(seconds: 5));
       final code = session.exitCode ?? 0;
+      AppLogger.instance.event('ssh.commandResult', {
+        'exitCode': code, 'stdoutBytes': outBytes.length, 'stderrBytes': errBytes.length,
+      });
       return (
         ok: code == 0,
         exitCode: code,
@@ -253,13 +260,13 @@ class SshService {
     } finally {
       client?.close();
     }
-  }
+  });
 
   Future<({SSHClient client, SSHSession session})> openShell(
     RouterProfile profile, {
     int width = 80,
     int height = 24,
-  }) async {
+  }) => AppLogger.instance.trace('ssh.openShell', () async {
     final client = await connectClient(profile);
     try {
       final session = await client.shell(
@@ -274,7 +281,7 @@ class SshService {
       client.close();
       throw SshServiceException('打开交互式 Shell 失败：$e');
     }
-  }
+  });
 
   /// Opens a local loopback TCP forwarder (`127.0.0.1:<ephemeral>` ->
   /// `<remoteHost>:<remotePort>` on the router over SSH), allowing Mihomo
@@ -285,12 +292,15 @@ class SshService {
     required String remoteHost,
     required int remotePort,
     void Function()? onClosed,
-  }) async {
+  }) => AppLogger.instance.trace('ssh.openLocalTunnel', () async {
     final client = await connectClient(profile);
     ServerSocket? server;
     try {
       server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       return SshLocalTunnel._(
+        routerProfileId: profile.id,
+        routerHost: profile.sshHost,
+        routerPort: profile.sshPort,
         client: client,
         server: server,
         remoteHost: remoteHost,
@@ -302,12 +312,15 @@ class SshService {
       client.close();
       throw SshServiceException('建立 SSH 端口转发隧道失败：$e');
     }
-  }
+  });
 }
 
 /// Active local-to-remote SSH port forwarder (`127.0.0.1:localPort` -> router).
 class SshLocalTunnel {
   SshLocalTunnel._({
+    required this.routerProfileId,
+    required this.routerHost,
+    required this.routerPort,
     required this._client,
     required this._server,
     required this.remoteHost,
@@ -324,6 +337,9 @@ class SshLocalTunnel {
 
   final SSHClient _client;
   final ServerSocket _server;
+  final String routerProfileId;
+  final String routerHost;
+  final int routerPort;
   final String remoteHost;
   final int remotePort;
   final void Function()? onClosed;
@@ -386,7 +402,7 @@ class SshLocalTunnel {
     }
   }
 
-  Future<void> close() async {
+  Future<void> close() => AppLogger.instance.trace('ssh.close', () async {
     if (_closed) return;
     _closed = true;
     await _sub?.cancel();
@@ -403,5 +419,5 @@ class SshLocalTunnel {
       _client.close();
     } catch (_) {}
     onClosed?.call();
-  }
+  });
 }

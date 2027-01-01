@@ -12,12 +12,22 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        resValues = true
+    }
+
     defaultConfig {
         applicationId = "com.maofan.maofan_router"
         minSdk = 24
         targetSdk = 35
         versionCode = flutter.versionCode
-        versionName = flutter.versionName.replace(Regex("""-(\d{6})\.(\d+)$"""), ".$1($2)")
+        val dateRevision = Regex("""-(\d{6})\.(\d+)$""")
+        versionName = flutter.versionName.replace(dateRevision, ".$1($2)")
+
+        // Match the iOS release label and use the shared build number before
+        // Flutter adds an ABI-specific offset to the Android package code.
+        resValue("string", "mywrt_release_version", flutter.versionName.replace(dateRevision, ".$1.$2"))
+        resValue("integer", "mywrt_build_number", flutter.versionCode.toString())
     }
 
     buildTypes {

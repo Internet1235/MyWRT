@@ -13,6 +13,7 @@ import '../../ui/dashboard_chrome.dart';
 import '../../ui/perf_utils.dart';
 import 'openclash_icon_library.dart';
 import 'openclash_sheets.dart';
+
 import 'package:maofan_router/ui/language.dart';
 
 Future<void> _showGroupActions(
@@ -296,8 +297,9 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
           return _buildEmptyProxiesState(context, topPad);
         }
 
-        final query =
-            widget.searchVisible.value ? widget.searchController.text : '';
+        final query = widget.searchVisible.value
+            ? widget.searchController.text
+            : '';
 
         if (ctrl.proxyViewStyle == ProxyViewStyle.expanded) {
           return _buildExpandedView(context, topPad, groups, query);
@@ -324,11 +326,15 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                 color: cs.onSurfaceVariant,
               ),
               Text(
-                widget.ctrl.uci.running ? tr("尚未连接到控制面板") : tr("OpenClash 当前未运行"),
+                widget.ctrl.isPlugin || widget.ctrl.uci.running
+                    ? tr("尚未连接到控制面板")
+                    : tr("OpenClash 当前未运行"),
                 style: ui.AppTextStyle.headline.of(context),
               ),
               Text(
-                widget.ctrl.uci.running
+                widget.ctrl.isPlugin
+                    ? tr("请返回概览页检查连接")
+                    : widget.ctrl.uci.running
                     ? tr("请前往概览页检查面板端口/密钥或使用 SSH 隧道连接")
                     : tr("启动 OpenClash 后即可在此切换策略组与节点测速"),
                 textAlign: TextAlign.center,
@@ -394,7 +400,9 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
     );
     final children = ctrl.childrenForGroup(activeGroup, query: query);
     final chain = ctrl.resolveGroupChain(activeGroup.name);
-    final testingThisGroup = ctrl.testingGroups.value.contains(activeGroup.name);
+    final testingThisGroup = ctrl.testingGroups.value.contains(
+      activeGroup.name,
+    );
     final cols = ctrl.proxyColumns;
     final cardExtent = cols == 1 ? 82.0 : (cols == 3 ? 112.0 : 104.0);
 
@@ -511,7 +519,8 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                       ],
                     ),
                   ),
-                  if (activeGroup.fixed.isNotEmpty)
+                  if (activeGroup.fixed.isNotEmpty &&
+                      ctrl.supportsFixedAutoGroup)
                     ui.TonalButton(
                       label: tr("取消固定"),
                       size: ui.TonalButtonSize.compact,
@@ -573,7 +582,9 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                   selected: isSelected,
                   compact: cols == 3,
                   singleRow: cols == 1,
-                  onSelect: () => _selectNode(activeGroup, node),
+                  onSelect: ctrl.canSelectProxyGroup(activeGroup)
+                      ? () => _selectNode(activeGroup, node)
+                      : null,
                 );
               }, childCount: children.length),
             ),
@@ -637,7 +648,10 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                           Flexible(
                             child: Text(
                               q.isNotEmpty
-                                  ? tr("匹配 {0} / {1} 个策略组", [visibleEntries.length, groups.length])
+                                  ? tr("匹配 {0} / {1} 个策略组", [
+                                      visibleEntries.length,
+                                      groups.length,
+                                    ])
                                   : tr("策略组 · {0}", [groups.length]),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -702,7 +716,8 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
               separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, idx) {
                 final (g, matches) = visibleEntries[idx];
-                final expanded = _expandedGroups.contains(g.name) || q.isNotEmpty;
+                final expanded =
+                    _expandedGroups.contains(g.name) || q.isNotEmpty;
                 final children = expanded && q.isEmpty
                     ? ctrl.childrenForGroup(g)
                     : matches;
@@ -747,88 +762,95 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                           child: Row(
                             spacing: 10,
                             children: [
-                              if (ctrl.isGroupPinned(g.name)) ui.GlyphIcon(ui.Glyphs.pin, color: cs.primary, size: 15),
+                              if (ctrl.isGroupPinned(g.name))
+                                ui.GlyphIcon(
+                                  ui.Glyphs.pin,
+                                  color: cs.primary,
+                                  size: 15,
+                                ),
                               if (groupIconUrl != null)
                                 ProxyGroupIconAvatar(
                                   url: groupIconUrl,
                                   size: ctrl.proxyGroupIconSize.toDouble(),
                                 ),
                               Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                spacing: 3,
-                                children: [
-                                  Row(
-                                    spacing: 6,
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          g.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: ui.AppTextStyle.subheadline.of(
-                                            context,
-                                            emphasized: true,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  spacing: 3,
+                                  children: [
+                                    Row(
+                                      spacing: 6,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            g.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: ui.AppTextStyle.subheadline
+                                                .of(context, emphasized: true),
                                           ),
                                         ),
-                                      ),
-                                      Text(
-                                        '$shortType · ${g.all.length}',
-                                        style: ui.AppTextStyle.caption2
-                                            .of(context)
-                                            .copyWith(
-                                              color: cs.onSurfaceVariant
-                                                  .withValues(alpha: 0.72),
+                                        Text(
+                                          '$shortType · ${g.all.length}',
+                                          style: ui.AppTextStyle.caption2
+                                              .of(context)
+                                              .copyWith(
+                                                color: cs.onSurfaceVariant
+                                                    .withValues(alpha: 0.72),
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                    Text(
+                                      selectionLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: ui.AppTextStyle.caption1
+                                          .of(context)
+                                          .copyWith(
+                                            color: cs.primary.withValues(
+                                              alpha: 0.92,
                                             ),
-                                      ),
-                                    ],
-                                  ),
-                                  Text(
-                                    selectionLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: ui.AppTextStyle.caption1
-                                        .of(context)
-                                        .copyWith(
-                                          color: cs.primary
-                                              .withValues(alpha: 0.92),
-                                        ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (g.fixed.isNotEmpty)
-                              ui.TonalButton(
-                                label: tr("解固"),
-                                size: ui.TonalButtonSize.compact,
-                                onPressed: () async {
-                                  final res = await ctrl.unfixGroup(g.name);
-                                  if (context.mounted) {
-                                    showActionToast(context, res);
-                                  }
-                                },
-                              ),
-                            if (leafName.isNotEmpty)
-                              _InlineLeafDelay(
-                                ctrl: ctrl,
-                                nodeName: leafName,
-                              ),
-                            ui.PressRegion(
-                              onTap: testing ? null : () => _testGroup(g.name),
-                              child: SizedBox(
-                                width: 32,
-                                height: 32,
-                                child: Center(
-                                  child: testing
-                                      ? const ui.ActivityIndicator(size: 14)
-                                      : ui.GlyphIcon(
-                                          AppIcons.bolt,
-                                          size: 16,
-                                          color: cs.primary,
-                                        ),
+                                          ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
+                              if (g.fixed.isNotEmpty &&
+                                  ctrl.supportsFixedAutoGroup)
+                                ui.TonalButton(
+                                  label: tr("解固"),
+                                  size: ui.TonalButtonSize.compact,
+                                  onPressed: () async {
+                                    final res = await ctrl.unfixGroup(g.name);
+                                    if (context.mounted) {
+                                      showActionToast(context, res);
+                                    }
+                                  },
+                                ),
+                              if (leafName.isNotEmpty)
+                                _InlineLeafDelay(
+                                  ctrl: ctrl,
+                                  nodeName: leafName,
+                                ),
+                              ui.PressRegion(
+                                onTap: testing
+                                    ? null
+                                    : () => _testGroup(g.name),
+                                child: SizedBox(
+                                  width: 32,
+                                  height: 32,
+                                  child: Center(
+                                    child: testing
+                                        ? const ui.ActivityIndicator(size: 14)
+                                        : ui.GlyphIcon(
+                                            AppIcons.bolt,
+                                            size: 16,
+                                            color: cs.primary,
+                                          ),
+                                  ),
+                                ),
+                              ),
                               AnimatedRotation(
                                 turns: expanded ? 0.25 : 0.0,
                                 duration: const Duration(milliseconds: 200),
@@ -836,8 +858,9 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                                 child: ui.GlyphIcon(
                                   AppIcons.chevronRight,
                                   size: 15,
-                                  color: cs.onSurfaceVariant
-                                      .withValues(alpha: 0.7),
+                                  color: cs.onSurfaceVariant.withValues(
+                                    alpha: 0.7,
+                                  ),
                                 ),
                               ),
                             ],
@@ -873,7 +896,8 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                                                 width: itemW,
                                                 height: cols == 1 ? 66 : 82,
                                                 child: _ProxyNodeCard(
-                                                  key: isPrimaryGroup &&
+                                                  key:
+                                                      isPrimaryGroup &&
                                                           g.now == node.name
                                                       ? _selectedNodeKey
                                                       : ValueKey(
@@ -885,8 +909,13 @@ class OpenClashProxiesTabState extends State<OpenClashProxiesTab> {
                                                   compact: cols == 3,
                                                   singleRow: cols == 1,
                                                   nestedInCard: true,
-                                                  onSelect: () =>
-                                                      _selectNode(g, node),
+                                                  onSelect:
+                                                      ctrl.canSelectProxyGroup(
+                                                        g,
+                                                      )
+                                                      ? () =>
+                                                            _selectNode(g, node)
+                                                      : null,
                                                 ),
                                               ),
                                           ],
@@ -1114,7 +1143,7 @@ class _ProxyNodeCard extends StatelessWidget {
   final OpenClashController ctrl;
   final MihomoProxyNode node;
   final bool selected;
-  final VoidCallback onSelect;
+  final VoidCallback? onSelect;
   final bool compact;
   final bool singleRow;
   final bool nestedInCard;
@@ -1149,13 +1178,13 @@ class _ProxyNodeCard extends StatelessWidget {
               onTap: testing || node.isBuiltin
                   ? null
                   : () => unawaited(() async {
-                        final res = await ctrl.testSingleProxyDelayAction(
-                          node.name,
-                        );
-                        if (context.mounted && !res.ok) {
-                          showActionToast(context, res);
-                        }
-                      }()),
+                      final res = await ctrl.testSingleProxyDelayAction(
+                        node.name,
+                      );
+                      if (context.mounted && !res.ok) {
+                        showActionToast(context, res);
+                      }
+                    }()),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
                 child: _buildDelayIndicator(context, testing, delay),
@@ -1204,8 +1233,9 @@ class _ProxyNodeCard extends StatelessWidget {
                             style: ui.AppTextStyle.caption2
                                 .of(context, emphasized: true)
                                 .copyWith(
-                                  color: cs.onSurfaceVariant
-                                      .withValues(alpha: 0.72),
+                                  color: cs.onSurfaceVariant.withValues(
+                                    alpha: 0.72,
+                                  ),
                                 ),
                           ),
                       ],
@@ -1230,10 +1260,11 @@ class _ProxyNodeCard extends StatelessWidget {
                       node.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: (compact
-                              ? ui.AppTextStyle.footnote
-                              : ui.AppTextStyle.subheadline)
-                          .of(context, emphasized: true),
+                      style:
+                          (compact
+                                  ? ui.AppTextStyle.footnote
+                                  : ui.AppTextStyle.subheadline)
+                              .of(context, emphasized: true),
                     ),
                   ),
                   if (selected) _SelectedCheckBadge(cs: cs),
@@ -1262,10 +1293,7 @@ class _ProxyNodeCard extends StatelessWidget {
           );
 
     return DecoratedBox(
-      decoration: ShapeDecoration(
-        shape: shape,
-        color: const Color(0x00000000),
-      ),
+      decoration: ShapeDecoration(shape: shape, color: const Color(0x00000000)),
       child: ui.PressSurface(
         fill: fill,
         shape: shape,
@@ -1296,11 +1324,7 @@ class _ProxyNodeCard extends StatelessWidget {
     );
   }
 
-  Widget _buildDelayIndicator(
-    BuildContext context,
-    bool testing,
-    int? delay,
-  ) {
+  Widget _buildDelayIndicator(BuildContext context, bool testing, int? delay) {
     final cs = context.colorScheme;
     if (testing) {
       return const ui.ActivityIndicator(size: 14);
@@ -1338,16 +1362,9 @@ class _SelectedCheckBadge extends StatelessWidget {
     return Container(
       width: 22,
       height: 22,
-      decoration: ShapeDecoration(
-        color: cs.primary,
-        shape: ui.AppShape.full,
-      ),
+      decoration: ShapeDecoration(color: cs.primary, shape: ui.AppShape.full),
       alignment: Alignment.center,
-      child: ui.GlyphIcon(
-        ui.Glyphs.check,
-        size: 13,
-        color: cs.onPrimary,
-      ),
+      child: ui.GlyphIcon(ui.Glyphs.check, size: 13, color: cs.onPrimary),
     );
   }
 }

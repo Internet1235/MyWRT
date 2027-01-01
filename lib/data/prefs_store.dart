@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'app_logger.dart';
 
 /// Shared Android and iOS bridge for settings, credentials and system dialogs.
 /// Tests can use the in-memory implementation without a platform channel.
@@ -8,8 +9,8 @@ class PrefsStore {
   PrefsStore.inMemory() : _nativeAvailable = false;
 
   static const _channel = MethodChannel('maofan_router/prefs');
-  static const fallbackVersionName = '1.7.2.261227(4)';
-  static const fallbackBuildNumber = 31;
+  static const fallbackVersionName = '1.7.3.270101.1';
+  static const fallbackBuildNumber = 38;
 
   final Map<String, Object?> _cache = {};
   final Map<String, String> _secrets = {};
@@ -26,6 +27,10 @@ class PrefsStore {
         raw.forEach((k, v) {
           if (k != null) _cache[k.toString()] = v;
         });
+      }
+      // One-time cleanup of legacy automatic launch history.
+      if (_cache.containsKey('app_launch_logs_v1')) {
+        await remove('app_launch_logs_v1');
       }
       try {
         final secRaw = await _channel.invokeMethod<Map<Object?, Object?>>(
@@ -49,28 +54,54 @@ class PrefsStore {
     return _secrets[key] ?? fallback;
   }
 
-  Future<void> setSecret(String key, String value) async {
+  Future<bool> setSecretVerified(String key, String value) async {
+    if (value.isNotEmpty && _secrets[key] == value) return true;
     if (value.isEmpty) {
-      await removeSecret(key);
-      return;
+      if (_nativeAvailable) {
+        try { await _channel.invokeMethod<void>('removeSecret', {'key': key}); }
+        catch (e) { AppLogger.instance.failure('storage.native', e); return false; }
+      }
+      _secrets.remove(key);
+      return true;
+    }
+    if (_nativeAvailable) {
+      try {
+        await _channel.invokeMethod<void>('setSecret', {'key': key, 'value': value});
+        final verify = await _channel.invokeMethod<Map<Object?, Object?>>('getAllSecrets');
+        if (verify?[key] != value) return false;
+      } catch (e) {
+        AppLogger.instance.failure('storage.native', e);
+        return false;
+      }
     }
     _secrets[key] = value;
-    if (!_nativeAvailable) return;
-    try {
-      await _channel.invokeMethod<void>('setSecret', {
-        'key': key,
-        'value': value,
-      });
-    } catch (_) {}
+    return true;
   }
 
-  Future<void> removeSecret(String key) async {
+  Future<void> setSecret(String key, String value) =>
+      AppLogger.instance.trace('storage.setSecret', () async {
+    if (!await setSecretVerified(key, value)) {
+      throw StateError('Secure storage write failed');
+    }
+  });
+
+  /// Actual Android supported ABI list. Empty means cannot safely select APK.
+  Future<List<String>> getSupportedAndroidAbis() async {
+    if (!_nativeAvailable) return const [];
+    try {
+      return (await _channel.invokeListMethod<String>('getSupportedAndroidAbis')) ?? const [];
+    } catch (_) { return const []; }
+  }
+
+  Future<void> removeSecret(String key) => AppLogger.instance.trace('storage.removeSecret', () async {
     _secrets.remove(key);
     if (!_nativeAvailable) return;
     try {
       await _channel.invokeMethod<void>('removeSecret', {'key': key});
-    } catch (_) {}
-  }
+    } catch (e) {
+      AppLogger.instance.failure('storage.native', e);
+    }
+  });
 
   String getString(String key, {String fallback = ''}) {
     final v = _cache[key];
@@ -87,46 +118,46 @@ class PrefsStore {
     return v is bool ? v : fallback;
   }
 
-  Future<void> setString(String key, String value) async {
-    _cache[key] = value;
+  Future<void> _writePreference(String method, String key, {Object? value}) =>
+      AppLogger.instance.trace('storage.$method', () async {
+    if (method == 'remove') {
+      _cache.remove(key);
+    } else {
+      _cache[key] = value;
+    }
     if (!_nativeAvailable) return;
     try {
-      await _channel.invokeMethod<void>('setString', {
+      await _channel.invokeMethod<void>(method, {
         'key': key,
-        'value': value,
+        if (method != 'remove') 'value': value,
       });
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.instance.failure('storage.native', e);
+    }
+  });
+
+  Future<void> setString(String key, String value) =>
+      _writePreference('setString', key, value: value);
+
+  // Keep the source of a migration if a platform write silently failed.
+  Future<bool> persisted(String key, String value, {bool secret = false}) async {
+    if (!_nativeAvailable) return false;
+    try {
+      final saved = await _channel.invokeMethod<Map<Object?, Object?>>(
+        secret ? 'getAllSecrets' : 'getAll',
+      );
+      return saved?[key] == value;
+    } catch (e) {
+      AppLogger.instance.failure('storage.native', e);
+      return false;
+    }
   }
 
-  Future<void> setInt(String key, int value) async {
-    _cache[key] = value;
-    if (!_nativeAvailable) return;
-    try {
-      await _channel.invokeMethod<void>('setInt', {
-        'key': key,
-        'value': value,
-      });
-    } catch (_) {}
-  }
-
-  Future<void> setBool(String key, bool value) async {
-    _cache[key] = value;
-    if (!_nativeAvailable) return;
-    try {
-      await _channel.invokeMethod<void>('setBool', {
-        'key': key,
-        'value': value,
-      });
-    } catch (_) {}
-  }
-
-  Future<void> remove(String key) async {
-    _cache.remove(key);
-    if (!_nativeAvailable) return;
-    try {
-      await _channel.invokeMethod<void>('remove', {'key': key});
-    } catch (_) {}
-  }
+  Future<void> setInt(String key, int value) =>
+      _writePreference('setInt', key, value: value);
+  Future<void> setBool(String key, bool value) =>
+      _writePreference('setBool', key, value: value);
+  Future<void> remove(String key) => _writePreference('remove', key);
 
   Future<({String versionName, int versionCode})> getPackageInfo() async {
     if (!_nativeAvailable) {
@@ -150,7 +181,7 @@ class PrefsStore {
 
   Future<({String name, String path, int size})?> pickFile({
     String mimeType = '*/*',
-  }) async {
+  }) => AppLogger.instance.trace('storage.pickFile', () async {
     if (!_nativeAvailable) return null;
     try {
       final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
@@ -172,13 +203,21 @@ class PrefsStore {
     } catch (_) {
       return null;
     }
+  });
+
+  Future<String> saveDiagnostic(String path, String name) async {
+    final saved = await _channel.invokeMethod<String>('saveDiagnostic', {
+      'srcPath': path,
+    });
+    if (saved == null || saved.isEmpty) throw StateError('Diagnostic not saved');
+    return saved;
   }
 
   Future<bool> saveFile({
     required String srcPath,
     required String fileName,
     String mimeType = 'application/gzip',
-  }) async {
+  }) => AppLogger.instance.trace('storage.saveFile', () async {
     if (!_nativeAvailable) return false;
     try {
       final ok = await _channel.invokeMethod<bool>('saveFile', {
@@ -190,9 +229,9 @@ class PrefsStore {
     } catch (_) {
       return false;
     }
-  }
+  });
 
-  Future<bool> openUrl(String url) async {
+  Future<bool> openUrl(String url) => AppLogger.instance.trace('storage.openUrl', () async {
     final trimmed = url.trim();
     if (trimmed.isEmpty || !_nativeAvailable) return false;
     try {
@@ -201,5 +240,5 @@ class PrefsStore {
     } catch (_) {
       return false;
     }
-  }
+  });
 }

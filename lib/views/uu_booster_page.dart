@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/ios_control.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
 
+import '../data/app_logger.dart';
 import '../data/router_store.dart';
 import '../ui/dashboard_chrome.dart';
 
@@ -24,6 +25,7 @@ class _UuBoosterPageState extends State<UuBoosterPage> {
   @override
   void initState() {
     super.initState();
+    AppLogger.instance.event('uu.page.open');
     session = widget.store.sessionGen;
   }
 
@@ -36,6 +38,7 @@ class _UuBoosterPageState extends State<UuBoosterPage> {
 
   @override
   void dispose() {
+    AppLogger.instance.event('uu.page.close');
     for (final controller in fields.values) {
       controller.dispose();
     }

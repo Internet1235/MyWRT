@@ -29,6 +29,7 @@ class PrismApp extends StatefulWidget {
   const PrismApp({
     super.key,
     this.navigatorKey,
+    this.navigatorObservers = const [],
     this.home,
     this.onGenerateRoute,
     this.onNavigationNotification,
@@ -53,6 +54,7 @@ class PrismApp extends StatefulWidget {
   });
 
   final GlobalKey<NavigatorState>? navigatorKey;
+  final List<NavigatorObserver> navigatorObservers;
   final Widget? home;
   final RouteFactory? onGenerateRoute;
   final NotificationListenerCallback<NavigationNotification>?
@@ -166,6 +168,7 @@ class _PrismAppState extends State<PrismApp> {
         controller: _heroController,
         child: WidgetsApp(
           navigatorKey: widget.navigatorKey,
+          navigatorObservers: widget.navigatorObservers,
           home: widget.home,
           onGenerateRoute: widget.onGenerateRoute,
           onNavigationNotification: widget.onNavigationNotification,

@@ -6,6 +6,7 @@ import 'package:prism_ui/ios_scroll.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
+import '../../data/app_logger.dart';
 import '../../data/router_store.dart';
 import '../../data/ubus_passwall_ext.dart';
 import '../../ui/app_icons.dart';
@@ -65,6 +66,7 @@ class _PassWallPageState extends State<PassWallPage> {
   @override
   void initState() {
     super.initState();
+    AppLogger.instance.event('passwall.page.open');
     final sum = widget.store.passWall;
     _config = PassWallConfig(
       backend: sum.backend.isEmpty ? 'passwall' : sum.backend,
@@ -83,6 +85,7 @@ class _PassWallPageState extends State<PassWallPage> {
 
   @override
   void dispose() {
+    AppLogger.instance.event('passwall.page.close');
     _nodeSearchCtrl.removeListener(_onSearchChanged);
     _nodeSearchVisible.removeListener(_onSearchChanged);
     _pageController.dispose();
@@ -110,7 +113,8 @@ class _PassWallPageState extends State<PassWallPage> {
     }
   }
 
-  Future<void> _refresh({bool silent = false}) async {
+  Future<void> _refresh({bool silent = false}) => AppLogger.instance.trace('passwall.refresh', () async {
+    AppLogger.instance.event('passwall.sync', {'silent':silent});
     if (!silent) {
       _busyNotifier.value = true;
       _loadError = null;
@@ -124,7 +128,7 @@ class _PassWallPageState extends State<PassWallPage> {
       _config = cfg;
       _loading = false;
       widget.store.passWall = cfg.toSummary();
-      widget.store.appsRevision.value++;
+      widget.store.notifyAppsUpdated();
     } catch (e) {
       if (!mounted) return;
       _loading = false;
@@ -135,7 +139,7 @@ class _PassWallPageState extends State<PassWallPage> {
         _bump();
       }
     }
-  }
+  });
 
   void _closeSearch() {
     if (_nodeSearchVisible.value) {
@@ -146,6 +150,7 @@ class _PassWallPageState extends State<PassWallPage> {
   }
 
   void _selectTab(int idx) {
+    AppLogger.instance.event('passwall.tab', {'from': _selected, 'to': idx});
     _closeSearch();
     _dockCollapse.expand();
     if (idx == _selected) {

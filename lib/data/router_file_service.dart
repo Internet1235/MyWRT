@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 
+import 'app_logger.dart';
 import 'models.dart';
 import 'ssh_service.dart';
 
@@ -146,6 +147,8 @@ class SftpRouterFileService extends RouterFileService {
   SSHClient? _ssh;
   SftpClient? _sftp;
   bool _closed = false;
+  String? _boundEndpoint;
+  String _identity(RouterProfile p) => '${p.id}|${p.sshHost}|${p.sshPort}|${p.username}|${p.sshAuthMode}';
 
   static const _requestDeadline = Duration(seconds: 20);
   static const _transferDeadline = Duration(minutes: 5);
@@ -177,15 +180,26 @@ class SftpRouterFileService extends RouterFileService {
   }
 
   Future<T> _use<T>(
+    String action,
     Future<T> Function(SftpClient sftp) operation, {
     Duration timeout = _requestDeadline,
-  }) async {
+  }) => AppLogger.instance.trace('sftp.$action', () async {
     if (_closed) throw const RouterFileException('文件管理已关闭');
     final profile = _profile();
+    final identity = _identity(profile);
+    if (_boundEndpoint != null && _boundEndpoint != identity) {
+      close();
+      throw const RouterFileException('路由器连接已切换，请重新打开文件管理');
+    }
+    _boundEndpoint = identity;
     final sftp = _ssh?.isClosed == false && _sftp != null
         ? _sftp!
         : await _connect(profile);
     try {
+      if (_closed || _identity(_profile()) != identity) {
+        close();
+        throw const RouterFileException('路由器连接已切换，请重新打开文件管理');
+      }
       return await operation(sftp).timeout(timeout);
     } on TimeoutException {
       _disconnect();
@@ -204,7 +218,7 @@ class SftpRouterFileService extends RouterFileService {
         _ => 'SFTP 操作失败（${error.code}）：${error.message}',
       });
     }
-  }
+  });
 
   void _disconnect() {
     _sftp = null;
@@ -229,7 +243,7 @@ class SftpRouterFileService extends RouterFileService {
   }
 
   @override
-  Future<List<RouterFileEntry>> list(String directory) => _use((sftp) async {
+  Future<List<RouterFileEntry>> list(String directory) => _use('list', (sftp) async {
     final names = await sftp.listdir(directory);
     return RouterFileService._sorted([
       for (final item in names)
@@ -240,7 +254,7 @@ class SftpRouterFileService extends RouterFileService {
 
   @override
   Future<RouterFileEntry> inspect(String path) =>
-      _use((sftp) async => _entry(path, await sftp.stat(path)));
+      _use('inspect', (sftp) async => _entry(path, await sftp.stat(path)));
 
   Future<SftpFileAttrs> _regularFile(
     SftpClient sftp,
@@ -264,7 +278,7 @@ class SftpRouterFileService extends RouterFileService {
   }
 
   @override
-  Future<RouterTextFile> readText(String path) => _use((sftp) async {
+  Future<RouterTextFile> readText(String path) => _use('readText', (sftp) async {
     final resolved = await sftp.absolute(path);
     final attrs = await _regularFile(sftp, resolved, followLink: false);
     if ((attrs.size ?? 0) > RouterFileService.maxTextBytes) {
@@ -274,7 +288,7 @@ class SftpRouterFileService extends RouterFileService {
   });
 
   @override
-  Future<void> saveText(RouterTextFile document, String text) => _use((
+  Future<void> saveText(RouterTextFile document, String text) => _use('saveText', (
     sftp,
   ) async {
     final bytes = document._encode(text);
@@ -377,24 +391,24 @@ class SftpRouterFileService extends RouterFileService {
 
   @override
   Future<void> createFile(String path) =>
-      _use((sftp) => _writeNew(sftp, path, const Stream.empty()));
+      _use('createFile', (sftp) => _writeNew(sftp, path, const Stream.empty()));
 
   @override
-  Future<void> createDirectory(String path) => _use((sftp) async {
+  Future<void> createDirectory(String path) => _use('createDirectory', (sftp) async {
     await _requireNew(sftp, path);
     await sftp.mkdir(path);
   });
 
   @override
   Future<void> move(RouterFileEntry entry, String destination) =>
-      _use((sftp) async {
+      _use('move', (sftp) async {
         if (entry.path == destination) return;
         await _requireNew(sftp, destination);
         await sftp.rename(entry.path, destination);
       });
 
   @override
-  Future<void> copy(String source, String destination) => _use((sftp) async {
+  Future<void> copy(String source, String destination) => _use('copy', (sftp) async {
     final attrs = await _regularFile(sftp, source);
     final input = await sftp.open(source);
     try {
@@ -405,7 +419,7 @@ class SftpRouterFileService extends RouterFileService {
   }, timeout: _transferDeadline);
 
   @override
-  Future<void> delete(RouterFileEntry entry) => _use((sftp) async {
+  Future<void> delete(RouterFileEntry entry) => _use('delete', (sftp) async {
     final path = entry.path;
     final current = _entry(path, await sftp.stat(path, followLink: false));
     if (current.kind != entry.kind) {
@@ -424,7 +438,7 @@ class SftpRouterFileService extends RouterFileService {
   });
 
   @override
-  Future<void> download(String path, File destination) => _use((sftp) async {
+  Future<void> download(String path, File destination) => _use('download', (sftp) async {
     final attrs = await _regularFile(sftp, path);
     final file = await sftp.open(path);
     try {
@@ -453,7 +467,7 @@ class SftpRouterFileService extends RouterFileService {
   }
 
   @override
-  Future<void> upload(File source, String path) => _use(
+  Future<void> upload(File source, String path) => _use('upload',
     (sftp) => _transferToNew(sftp, path, source.openRead().cast<Uint8List>()),
     timeout: _transferDeadline,
   );

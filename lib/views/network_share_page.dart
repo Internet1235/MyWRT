@@ -5,6 +5,7 @@ import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
 import '../data/models.dart';
+import '../data/app_logger.dart';
 import '../data/router_store.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
@@ -35,6 +36,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
   @override
   void initState() {
     super.initState();
+    AppLogger.instance.event('share.page.open');
     _workgroupCtrl.addListener(_markDirty);
     _descCtrl.addListener(_markDirty);
     _ifaceCtrl.addListener(_markDirty);
@@ -46,6 +48,7 @@ class _NetworkSharePageState extends State<NetworkSharePage> {
 
   @override
   void dispose() {
+    AppLogger.instance.event('share.page.close');
     _workgroupCtrl.removeListener(_markDirty);
     _descCtrl.removeListener(_markDirty);
     _ifaceCtrl.removeListener(_markDirty);

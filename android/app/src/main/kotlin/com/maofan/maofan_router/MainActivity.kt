@@ -1,6 +1,11 @@
 package com.maofan.maofan_router
 
+import android.Manifest
 import android.app.Activity
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.os.Environment
+import android.provider.MediaStore
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -126,12 +131,12 @@ class MainActivity : FlutterActivity() {
                         if (key == null) {
                             result.error("ARG", "Missing key", null)
                         } else if (value.isNullOrEmpty()) {
-                            secretPrefs.edit().remove(key).apply()
-                            result.success(true)
+                            if (secretPrefs.edit().remove(key).commit()) result.success(true)
+                            else result.error("STORAGE", "Secure storage write failed", null)
                         } else {
                             try {
-                                secretPrefs.edit().putString(key, encryptSecret(value)).apply()
-                                result.success(true)
+                                if (secretPrefs.edit().putString(key, encryptSecret(value)).commit()) result.success(true)
+                                else result.error("STORAGE", "Secure storage write failed", null)
                             } catch (e: Exception) {
                                 result.error("CRYPTO", e.message, null)
                             }
@@ -140,9 +145,10 @@ class MainActivity : FlutterActivity() {
                     "removeSecret" -> {
                         val key = call.argument<String>("key")
                         if (key != null) {
-                            secretPrefs.edit().remove(key).apply()
-                        }
-                        result.success(true)
+                            if (!secretPrefs.edit().remove(key).commit()) {
+                                result.error("STORAGE", "Secure storage delete failed", null)
+                            } else result.success(true)
+                        } else result.success(true)
                     }
                     "setString" -> {
                         val key = call.argument<String>("key")
@@ -181,26 +187,14 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(true)
                     }
-                    "getPackageInfo" -> {
-                        try {
-                            val pInfo = packageManager.getPackageInfo(packageName, 0)
-                            val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                pInfo.longVersionCode
-                            } else {
-                                @Suppress("DEPRECATION")
-                                pInfo.versionCode.toLong()
-                            }
-                            result.success(
-                                mapOf(
-                                    "versionName" to (pInfo.versionName ?: "1.5.3"),
-                                    "versionCode" to vCode.toInt(),
-                                    "packageName" to packageName
-                                )
-                            )
-                        } catch (e: Exception) {
-                            result.error("PKG", e.message, null)
-                        }
-                    }
+                    "getSupportedAndroidAbis" -> result.success(android.os.Build.SUPPORTED_ABIS.toList())
+                "getPackageInfo" -> result.success(
+                        mapOf(
+                            "versionName" to getString(R.string.mywrt_release_version),
+                            "versionCode" to resources.getInteger(R.integer.mywrt_build_number),
+                            "packageName" to packageName
+                        )
+                    )
                     "pickFile" -> {
                         if (pendingPickResult != null) {
                             result.error("BUSY", "File picker already active", null)
@@ -212,6 +206,26 @@ class MainActivity : FlutterActivity() {
                             type = call.argument<String>("mimeType") ?: "*/*"
                         }
                         startActivityForResult(intent, reqPickFile)
+                    }
+                    "saveDiagnostic" -> {
+                        val path = call.argument<String>("srcPath")
+                        val file = path?.let { File(it) }
+                        // Flutter uses codeCacheDir for Directory.systemTemp on recent engines.
+                        val parent = file?.parentFile?.canonicalFile
+                        if (file == null || (parent != cacheDir.canonicalFile && parent != codeCacheDir.canonicalFile) ||
+                            !file.name.matches(Regex("""MyWRT_[0-9]+\.log""")) || !file.isFile) {
+                            result.error("ARG", "Invalid diagnostic file", null)
+                        } else if (Build.VERSION.SDK_INT < 29 &&
+                            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                            if (pendingDiagnostic != null) {
+                                result.error("BUSY", "Storage permission pending", null)
+                            } else {
+                                pendingDiagnostic = file to result
+                                requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), diagnosticPermission)
+                            }
+                        } else {
+                            publishDiagnostic(file, result)
+                        }
                     }
                     "saveFile" -> {
                         if (pendingSaveResult != null) {
@@ -253,6 +267,70 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private val diagnosticPermission = 4103
+    private var pendingDiagnostic: Pair<File, MethodChannel.Result>? = null
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != diagnosticPermission) return
+        val (file, result) = pendingDiagnostic ?: return
+        pendingDiagnostic = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            publishDiagnostic(file, result)
+        } else {
+            result.error("PERMISSION", "Downloads permission denied", null)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun publishDiagnostic(file: File, result: MethodChannel.Result) {
+        Thread {
+            try {
+                val downloads = Environment.DIRECTORY_DOWNLOADS
+                var savedName = file.name
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, downloads)
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val uri = checkNotNull(contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+                    try {
+                        checkNotNull(contentResolver.openOutputStream(uri)).use { output ->
+                            file.inputStream().use { it.copyTo(output) }
+                        }
+                        values.clear()
+                        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                        contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
+                            if (it.moveToFirst()) savedName = it.getString(0)
+                        }
+                        check(contentResolver.update(uri, values, null, null) == 1)
+                    } catch (e: Exception) {
+                        contentResolver.delete(uri, null, null)
+                        throw e
+                    }
+                } else {
+                    val folder = Environment.getExternalStoragePublicDirectory(downloads)
+                    check(folder.isDirectory || folder.mkdirs())
+                    val destination = File(folder, file.name)
+                    check(destination.createNewFile())
+                    try {
+                        destination.outputStream().use { output ->
+                            file.inputStream().use { it.copyTo(output) }
+                        }
+                    } catch (e: Exception) {
+                        destination.delete()
+                        throw e
+                    }
+                }
+                runOnUiThread { result.success("$downloads/$savedName") }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("DOWNLOADS", "Unable to save log", null) }
+            }
+        }.start()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

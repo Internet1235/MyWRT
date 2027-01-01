@@ -148,6 +148,24 @@ final class RouterBridge: NSObject, FlutterPlugin, UIDocumentPickerDelegate {
         }
       }
       presenter.present(sheet, animated: true)
+    case "saveDiagnostic":
+      guard let path = args["srcPath"] as? String else { return result(invalid) }
+      let source = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+      let name = source.lastPathComponent
+      guard source.deletingLastPathComponent().standardizedFileURL.path == files.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path,
+            name.range(of: #"^MyWRT_[0-9]+\.log$"#, options: .regularExpression) != nil
+      else { return result(invalid) }
+      storage.async { [files] in
+        do {
+          let docs = try files.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+          let folder = docs.appendingPathComponent("Downloads", isDirectory: true)
+          try files.createDirectory(at: folder, withIntermediateDirectories: true)
+          try files.moveItem(at: source, to: folder.appendingPathComponent(name))
+          DispatchQueue.main.async { result("MyWRT/Downloads/" + name) }
+        } catch {
+          DispatchQueue.main.async { result(FlutterError(code: "DOWNLOADS", message: "Unable to save log", details: nil)) }
+        }
+      }
     case "pickFile", "saveFile":
       showPicker(export: call.method == "saveFile", args: args, result: result)
     case "getAll":

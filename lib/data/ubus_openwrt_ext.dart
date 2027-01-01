@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'app_logger.dart';
 import 'models.dart';
+import 'package_version.dart';
 import 'ubus_client.dart';
 
 typedef CommandExecResult = ({
@@ -18,7 +20,7 @@ extension UbusOpenWrtExtensions on UbusClient {
   Future<CommandExecResult> execCommand(
     String command, [
     List<String> params = const [],
-  ]) async {
+  ]) => AppLogger.instance.trace('openwrt.execCommand', () async {
     final res = await call('file', 'exec', {
       'command': command,
       'params': params,
@@ -27,93 +29,93 @@ extension UbusOpenWrtExtensions on UbusClient {
     final stdout = asStr(res['stdout']) ?? '';
     final stderr = asStr(res['stderr']) ?? '';
     return (ok: code == 0, code: code, stdout: stdout, stderr: stderr);
-  }
+  });
 
-  Future<String?> tryReadTextFile(String path) async {
+  Future<String?> tryReadTextFile(String path) => AppLogger.instance.trace('openwrt.tryReadTextFile', () async {
     try {
       final res = await call('file', 'read', {'path': path, 'base64': false});
       return res['data']?.toString() ?? '';
     } catch (_) {
       return null;
     }
-  }
+  });
 
   Future<void> writeTextFile(
     String path,
     String data, {
     int? mode,
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.writeTextFile', () async {
     await call('file', 'write', {
       'path': path,
       'data': data,
       'base64': false,
       'mode': ?mode,
     });
-  }
+  });
 
-  Future<Map<String, dynamic>> tryUciGet(String config) async {
+  Future<Map<String, dynamic>> tryUciGet(String config) => AppLogger.instance.trace('openwrt.tryUciGet', () async {
     try {
       final res = await call('uci', 'get', {'config': config});
       return asMap(res['values']);
     } catch (_) {
       return const {};
     }
-  }
+  });
 
-  Future<Map<String, dynamic>> uciGetConfig(String config) async {
+  Future<Map<String, dynamic>> uciGetConfig(String config) => AppLogger.instance.trace('openwrt.uciGetConfig', () async {
     final res = await call('uci', 'get', {'config': config});
     return asMap(res['values']);
-  }
+  });
 
   Future<String> uciAddSection(
     String config,
     String type,
     Map<String, dynamic> values,
-  ) async {
+  ) => AppLogger.instance.trace('openwrt.uciAddSection', () async {
     final res = await call('uci', 'add', {
       'config': config,
       'type': type,
       'values': values,
     });
     return asStr(res['section']) ?? '';
-  }
+  });
 
   Future<void> uciSetValues(
     String config,
     String section,
     Map<String, dynamic> values,
-  ) async {
+  ) => AppLogger.instance.trace('openwrt.uciSetValues', () async {
     await call('uci', 'set', {
       'config': config,
       'section': section,
       'values': values,
     });
-  }
+  });
 
   Future<void> uciDeleteOptionOrSection(
     String config,
     String section, {
     String? option,
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.uciDeleteOptionOrSection', () async {
     await call('uci', 'delete', {
       'config': config,
       'section': section,
       'option': ?option,
     });
-  }
+  });
 
-  Future<void> uciCommit(String config) async {
+  Future<void> uciCommit(String config) => AppLogger.instance.trace('openwrt.uciCommit', () async {
     await call('uci', 'commit', {'config': config});
-  }
+  });
 
   Future<void> uciSetAndCommit(
     String config,
     String section,
     Map<String, dynamic> values,
-  ) async {
+  ) => AppLogger.instance.trace('openwrt.uciSetAndCommit', () async {
     await uciSetValues(config, section, values);
     await uciCommit(config);
-  }
+  });
 
   /// Lightweight TCP connect latency probe (returns ms, or 0 on timeout/fail).
   Future<int> probeTcpLatency(
@@ -121,7 +123,7 @@ extension UbusOpenWrtExtensions on UbusClient {
     int port, {
     String? mockKey,
     Duration timeout = const Duration(milliseconds: 2800),
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.probeTcpLatency', () async {
     if (isMocked) {
       final hash = (mockKey ?? '$host:$port').hashCode.abs();
       return 28 + (hash % 145);
@@ -139,14 +141,14 @@ extension UbusOpenWrtExtensions on UbusClient {
     } finally {
       sock?.destroy();
     }
-  }
+  });
 
   // ==================== 1. Realtime Stats (luci.getRealtimeStats) ====================
 
   Future<RealtimeStatsSnapshot> fetchRealtimeStatsSnapshot({
     String ifaceDevice = 'br-lan',
     String wirelessDevice = '',
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.fetchRealtimeStatsSnapshot', () async {
     List<dynamic> extractResult(Map<String, dynamic> raw) =>
         asList(raw['result']);
 
@@ -283,7 +285,7 @@ extension UbusOpenWrtExtensions on UbusClient {
       conntrackPoints: conntrackPoints,
       conntrackLimit: limit,
     );
-  }
+  });
 
   static List<RealtimeSeriesPoint> _parseLoadPoints(List<dynamic> raw) {
     final points = <RealtimeSeriesPoint>[];
@@ -379,7 +381,7 @@ extension UbusOpenWrtExtensions on UbusClient {
 
   // ==================== 2. Package Manager (apk / opkg) ====================
 
-  Future<List<PackageMountPoint>> fetchMountPoints() async {
+  Future<List<PackageMountPoint>> fetchMountPoints() => AppLogger.instance.trace('openwrt.fetchMountPoints', () async {
     try {
       final res = await call('luci', 'getMountPoints');
       final list = <PackageMountPoint>[];
@@ -413,13 +415,13 @@ extension UbusOpenWrtExtensions on UbusClient {
     } catch (_) {
       return const [];
     }
-  }
+  });
 
-  Future<PackageBackend> detectPackageBackend() async {
+  Future<PackageBackend> detectPackageBackend() => AppLogger.instance.trace('openwrt.detectPackageBackend', () async {
     // 1. Official LuCI feature flag (`L.hasSystemFeature('apk')`).
     try {
       final features = await call('luci', 'getFeatures');
-      if (asBool(features['apk'])) return PackageBackend.apk;
+      if (asBool(features['apk'] ?? asMap(features['result'])['apk'])) return PackageBackend.apk;
     } catch (_) {}
     // 2. Official `/usr/libexec/package-manager-call` check: `[ -f /usr/bin/apk ]`.
     try {
@@ -457,10 +459,9 @@ extension UbusOpenWrtExtensions on UbusClient {
       }
     } catch (_) {}
     return PackageBackend.unknown;
-  }
+  });
 
-  Future<({PackageBackend backend, List<RouterPackage> packages})>
-  fetchRouterPackages({bool includeAvailable = true}) async {
+  Future<({PackageBackend backend, List<RouterPackage> packages})> fetchRouterPackages({bool includeAvailable = true}) => AppLogger.instance.trace('openwrt.fetchRouterPackages', () async {
     var backend = await detectPackageBackend();
     var installedRaw = '';
     var availableRaw = '';
@@ -533,15 +534,15 @@ extension UbusOpenWrtExtensions on UbusClient {
       }
     }
 
-    final installedMap = _parsePackageMap(installedRaw, installed: true);
-    final availableMap = _parsePackageMap(availableRaw, installed: false);
+    final installedMap = _parsePackageMap(installedRaw, installed: true, backend: backend);
+    final availableMap = _parsePackageMap(availableRaw, installed: false, backend: backend);
 
     final merged = <String, RouterPackage>{};
     for (final entry in installedMap.entries) {
       final avail = availableMap[entry.key];
       final upgradable = avail != null &&
           avail.version.isNotEmpty &&
-          avail.version != entry.value.version;
+          (comparePackageVersions(backend, avail.version, entry.value.version) ?? 0) > 0;
       merged[entry.key] = entry.value.copyWith(
         availableVersion: avail?.version,
         upgradable: upgradable,
@@ -560,13 +561,21 @@ extension UbusOpenWrtExtensions on UbusClient {
     final list = merged.values.toList()
       ..sort((a, b) => a.name.compareTo(b.name));
     return (backend: backend, packages: list);
-  }
+  });
 
   static Map<String, RouterPackage> _parsePackageMap(
     String raw, {
     required bool installed,
+    required PackageBackend backend,
   }) {
     final out = <String, RouterPackage>{};
+    void add(RouterPackage candidate) {
+      final current = out[candidate.name];
+      if (current == null || current.version.isEmpty ||
+          (comparePackageVersions(backend, candidate.version, current.version) ?? 0) > 0) {
+        out[candidate.name] = candidate;
+      }
+    }
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return out;
 
@@ -580,28 +589,28 @@ extension UbusOpenWrtExtensions on UbusClient {
           map.forEach((key, val) {
             if (val is Map) {
               final m = asMap(val);
-              out[key] = RouterPackage(
+              add(RouterPackage(
                 name: key,
                 version: asStr(m['version']) ?? '',
                 sizeBytes: asInt(m['size']) ?? 0,
                 description: asStr(m['description']) ?? '',
                 installed: installed,
-              );
+              ));
             } else if (val is List && val.isNotEmpty) {
               final ver = val.first.toString();
               final desc = val.length > 1 ? val.last.toString() : '';
-              out[key] = RouterPackage(
+              add(RouterPackage(
                 name: key,
                 version: ver,
                 description: desc,
                 installed: installed,
-              );
+              ));
             } else {
-              out[key] = RouterPackage(
+              add(RouterPackage(
                 name: key,
                 version: val?.toString() ?? '',
                 installed: installed,
-              );
+              ));
             }
           });
           return out;
@@ -611,7 +620,7 @@ extension UbusOpenWrtExtensions on UbusClient {
             final m = asMap(item);
             final name = asStr(m['name']);
             if (name == null) continue;
-            out[name] = RouterPackage(
+            add(RouterPackage(
               name: name,
               version: asStr(m['version']) ?? '',
               sizeBytes: asInt(
@@ -620,29 +629,48 @@ extension UbusOpenWrtExtensions on UbusClient {
                   0,
               description: asStr(m['description']) ?? '',
               installed: installed,
-            );
+            ));
           }
           return out;
         }
       } catch (_) {}
     }
 
-    // Format 0a: OPKG RFC-822 stanzas (`Package: ...\nVersion: ...`, exact output of
-    // `/usr/libexec/package-manager-call list-installed` & `list-available` on opkg).
-    if (trimmed.contains('Package:') && trimmed.contains('Version:')) {
+    // OPKG's RFC-822 stanzas and APK's one-letter database records have the
+    // same lifecycle but different field names. Keep the parsing rules
+    // manager-specific; commit/clear every record through one path.
+    final opkgStanzas =
+        trimmed.contains('Package:') && trimmed.contains('Version:');
+    final apkStanzas = trimmed.contains('\nP:') || trimmed.startsWith('P:');
+    if (opkgStanzas || apkStanzas) {
+      final fields = opkgStanzas
+          ? const {
+              'package': 'name',
+              'version': 'version',
+              'description': 'description',
+              'installed-size': 'size',
+              'size': 'size',
+            }
+          : const {
+              'P': 'name',
+              'V': 'version',
+              'T': 'description',
+              'I': 'size',
+              'S': 'size',
+            };
       String? curName;
-      String curVer = '';
-      String curDesc = '';
-      int curSize = 0;
-      void commitPkg() {
+      var curVer = '';
+      var curDesc = '';
+      var curSize = 0;
+      void commit() {
         if (curName != null && curName!.isNotEmpty) {
-          out[curName!] = RouterPackage(
+          add(RouterPackage(
             name: curName!,
             version: curVer,
             sizeBytes: curSize,
             description: curDesc,
             installed: installed,
-          );
+          ));
         }
         curName = null;
         curVer = '';
@@ -651,75 +679,34 @@ extension UbusOpenWrtExtensions on UbusClient {
       }
       for (final line in const LineSplitter().convert(trimmed)) {
         if (line.trim().isEmpty) {
-          commitPkg();
+          commit();
           continue;
         }
-        if (line.startsWith(' ') || line.startsWith('\t')) continue;
         final colon = line.indexOf(':');
-        if (colon <= 0) continue;
-        final k = line.substring(0, colon).trim().toLowerCase();
-        final v = line.substring(colon + 1).trim();
-        switch (k) {
-          case 'package':
-            commitPkg();
-            curName = v;
-          case 'version':
-            curVer = v;
-          case 'description':
-            curDesc = v;
-          case 'installed-size':
-          case 'size':
-            final parsed = int.tryParse(v);
-            if (parsed != null && parsed > 0) curSize = parsed;
-        }
-      }
-      commitPkg();
-      if (out.isNotEmpty) return out;
-    }
-
-    // Format 0b: `/lib/apk/db/installed` single-letter stanza format (`P:`, `V:`, `S:`, `I:`, `T:`).
-    if (trimmed.contains('\nP:') || trimmed.startsWith('P:')) {
-      String? curName;
-      String curVer = '';
-      String curDesc = '';
-      int curSize = 0;
-      void commitApk() {
-        if (curName != null && curName!.isNotEmpty) {
-          out[curName!] = RouterPackage(
-            name: curName!,
-            version: curVer,
-            sizeBytes: curSize,
-            description: curDesc,
-            installed: installed,
-          );
-        }
-        curName = null;
-        curVer = '';
-        curDesc = '';
-        curSize = 0;
-      }
-      for (final line in const LineSplitter().convert(trimmed)) {
-        if (line.trim().isEmpty) {
-          commitApk();
+        if (opkgStanzas) {
+          if (line.startsWith(' ') || line.startsWith('\t') || colon <= 0) {
+            continue;
+          }
+        } else if (line.length < 2 || colon != 1) {
           continue;
         }
-        if (line.length < 2 || line[1] != ':') continue;
-        final val = line.substring(2).trim();
-        switch (line[0]) {
-          case 'P':
-            commitApk();
-            curName = val;
-          case 'V':
-            curVer = val;
-          case 'T':
-            curDesc = val;
-          case 'I':
-          case 'S':
-            final parsed = int.tryParse(val);
+        final rawKey = line.substring(0, colon);
+        final key = opkgStanzas ? rawKey.trim().toLowerCase() : rawKey;
+        final value = line.substring(colon + 1).trim();
+        switch (fields[key]) {
+          case 'name':
+            commit();
+            curName = value;
+          case 'version':
+            curVer = value;
+          case 'description':
+            curDesc = value;
+          case 'size':
+            final parsed = int.tryParse(value);
             if (parsed != null && parsed > 0) curSize = parsed;
         }
       }
-      commitApk();
+      commit();
       if (out.isNotEmpty) return out;
     }
 
@@ -735,12 +722,12 @@ extension UbusOpenWrtExtensions on UbusClient {
             ? dashParts.sublist(2).join(' - ').trim()
             : '';
         if (name.isNotEmpty) {
-          out[name] = RouterPackage(
+          add(RouterPackage(
             name: name,
             version: ver,
             description: desc,
             installed: installed,
-          );
+          ));
           continue;
         }
       }
@@ -751,12 +738,12 @@ extension UbusOpenWrtExtensions on UbusClient {
         final name = apkMatch.group(1) ?? t;
         final ver = apkMatch.group(2) ?? '';
         final desc = apkMatch.group(3) ?? '';
-        out[name] = RouterPackage(
+        add(RouterPackage(
           name: name,
           version: ver,
           description: desc.trim(),
           installed: installed,
-        );
+        ));
       }
     }
     return out;
@@ -766,7 +753,7 @@ extension UbusOpenWrtExtensions on UbusClient {
     String action, [
     String? packageName,
     bool allowUntrusted = false,
-  ]) async {
+  ]) => AppLogger.instance.trace('openwrt.runPackageAction', () async {
     final params = <String>[
       action,
       if (packageName != null && packageName.isNotEmpty) packageName,
@@ -868,11 +855,11 @@ extension UbusOpenWrtExtensions on UbusClient {
       return execCommand('/bin/opkg', [action, ?packageName]);
     }
     return (ok: false, code: -1, stdout: '', stderr: '软件包操作未执行');
-  }
+  });
 
   static const _apkCustomMarker = '# --- MyWRT Custom Feeds ---';
 
-  Future<PackageFeedsData> fetchPackageFeeds() async {
+  Future<PackageFeedsData> fetchPackageFeeds() => AppLogger.instance.trace('openwrt.fetchPackageFeeds', () async {
     final backend = await detectPackageBackend();
     final mounts = await fetchMountPoints();
     if (backend == PackageBackend.apk) {
@@ -926,13 +913,13 @@ extension UbusOpenWrtExtensions on UbusClient {
       customFeeds: custom ?? '',
       mounts: mounts,
     );
-  }
+  });
 
   Future<void> savePackageFeeds(
     PackageBackend backend, {
     required String distFeeds,
     required String customFeeds,
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.savePackageFeeds', () async {
     if (backend == PackageBackend.unknown) {
       throw const UbusException('未能识别路由器软件包管理器类型（APK / OPKG），已中止保存以防写入错误路径');
     }
@@ -953,12 +940,12 @@ extension UbusOpenWrtExtensions on UbusClient {
     }
     await writeTextFile('/etc/opkg/distfeeds.conf', distFeeds);
     await writeTextFile('/etc/opkg/customfeeds.conf', customFeeds);
-  }
+  });
 
   Future<CommandExecResult> installUploadedPackage({
     required String remotePath,
     bool allowUntrusted = false,
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.installUploadedPackage', () async {
     try {
       final res = await runPackageAction(
         'install',
@@ -971,11 +958,11 @@ extension UbusOpenWrtExtensions on UbusClient {
         await call('file', 'remove', {'path': remotePath});
       } catch (_) {}
     }
-  }
+  });
 
   // ==================== 3. Firewall (uci firewall) ====================
 
-  Future<FirewallState> fetchFirewallState() async {
+  Future<FirewallState> fetchFirewallState() => AppLogger.instance.trace('openwrt.fetchFirewallState', () async {
     final values = await uciGetConfig('firewall');
     final netValues = await tryUciGet('network');
     final availableNets = <String>[];
@@ -1088,14 +1075,14 @@ extension UbusOpenWrtExtensions on UbusClient {
       nats: nats,
       availableNetworks: availableNets,
     );
-  }
+  });
 
-  Future<void> _commitAndReloadFirewall() async {
+  Future<void> _commitAndReloadFirewall() => AppLogger.instance.trace('openwrt.commitAndReloadFirewall', () async {
     await uciCommit('firewall');
     await controlService('firewall', 'reload');
-  }
+  });
 
-  Future<void> saveFirewallDefaults(FirewallDefaults d) async {
+  Future<void> saveFirewallDefaults(FirewallDefaults d) => AppLogger.instance.trace('openwrt.saveFirewallDefaults', () async {
     final sec = d.section.isNotEmpty ? d.section : '@defaults[0]';
     await uciSetValues('firewall', sec, {
       'syn_flood': d.synFlood ? '1' : '0',
@@ -1107,9 +1094,9 @@ extension UbusOpenWrtExtensions on UbusClient {
       'flow_offloading_hw': d.flowOffloadingHw ? '1' : '0',
     });
     await _commitAndReloadFirewall();
-  }
+  });
 
-  Future<void> saveFirewallZone(FirewallZone z) async {
+  Future<void> saveFirewallZone(FirewallZone z) => AppLogger.instance.trace('openwrt.saveFirewallZone', () async {
     await uciSetValues('firewall', z.section, {
       'name': z.name,
       'input': z.input,
@@ -1120,9 +1107,20 @@ extension UbusOpenWrtExtensions on UbusClient {
       if (z.networks.isNotEmpty) 'network': z.networks,
     });
     await _commitAndReloadFirewall();
+  });
+
+  Future<void> _saveFirewallSection(
+    String type, String section, Map<String, dynamic> values,
+  ) async {
+    if (section.isEmpty) {
+      await uciAddSection('firewall', type, values);
+    } else {
+      await uciSetValues('firewall', section, values);
+    }
+    await _commitAndReloadFirewall();
   }
 
-  Future<void> saveFirewallRedirect(FirewallRedirect r) async {
+  Future<void> saveFirewallRedirect(FirewallRedirect r) => AppLogger.instance.trace('openwrt.saveFirewallRedirect', () async {
     final vals = <String, dynamic>{
       'name': r.name.trim(),
       'target': r.target,
@@ -1137,15 +1135,10 @@ extension UbusOpenWrtExtensions on UbusClient {
     if (r.destPort.trim().isNotEmpty) {
       vals['dest_port'] = r.destPort.trim();
     }
-    if (r.section.isEmpty) {
-      await uciAddSection('firewall', 'redirect', vals);
-    } else {
-      await uciSetValues('firewall', r.section, vals);
-    }
-    await _commitAndReloadFirewall();
-  }
+    await _saveFirewallSection('redirect', r.section, vals);
+  });
 
-  Future<void> saveFirewallRule(FirewallRule r) async {
+  Future<void> saveFirewallRule(FirewallRule r) => AppLogger.instance.trace('openwrt.saveFirewallRule', () async {
     final vals = <String, dynamic>{
       'name': r.name.trim(),
       'proto': r.proto,
@@ -1157,15 +1150,10 @@ extension UbusOpenWrtExtensions on UbusClient {
       if (r.destPort.trim().isNotEmpty) 'dest_port': r.destPort.trim(),
       if (r.family.trim().isNotEmpty) 'family': r.family.trim(),
     };
-    if (r.section.isEmpty) {
-      await uciAddSection('firewall', 'rule', vals);
-    } else {
-      await uciSetValues('firewall', r.section, vals);
-    }
-    await _commitAndReloadFirewall();
-  }
+    await _saveFirewallSection('rule', r.section, vals);
+  });
 
-  Future<void> saveFirewallNatRule(FirewallNatRule n) async {
+  Future<void> saveFirewallNatRule(FirewallNatRule n) => AppLogger.instance.trace('openwrt.saveFirewallNatRule', () async {
     final vals = <String, dynamic>{
       'name': n.name.trim(),
       'src': n.src,
@@ -1177,23 +1165,18 @@ extension UbusOpenWrtExtensions on UbusClient {
       if (n.snatIp.trim().isNotEmpty) 'snat_ip': n.snatIp.trim(),
       if (n.snatPort.trim().isNotEmpty) 'snat_port': n.snatPort.trim(),
     };
-    if (n.section.isEmpty) {
-      await uciAddSection('firewall', 'nat', vals);
-    } else {
-      await uciSetValues('firewall', n.section, vals);
-    }
-    await _commitAndReloadFirewall();
-  }
+    await _saveFirewallSection('nat', n.section, vals);
+  });
 
-  Future<void> addFirewallForwarding(String src, String dest) async {
+  Future<void> addFirewallForwarding(String src, String dest) => AppLogger.instance.trace('openwrt.addFirewallForwarding', () async {
     await uciAddSection('firewall', 'forwarding', {'src': src, 'dest': dest});
     await _commitAndReloadFirewall();
-  }
+  });
 
-  Future<void> deleteFirewallSection(String section) async {
+  Future<void> deleteFirewallSection(String section) => AppLogger.instance.trace('openwrt.deleteFirewallSection', () async {
     await uciDeleteOptionOrSection('firewall', section);
     await _commitAndReloadFirewall();
-  }
+  });
 
   // ==================== 4. Scheduled Reboot & Cron ====================
 
@@ -1218,7 +1201,7 @@ extension UbusOpenWrtExtensions on UbusClient {
     return AutorebootSchema.schedule;
   }
 
-  Future<ScheduledRebootState> fetchScheduledReboot() async {
+  Future<ScheduledRebootState> fetchScheduledReboot() => AppLogger.instance.trace('openwrt.fetchScheduledReboot', () async {
     final uciFuture = tryUciGet('autoreboot');
     final initFuture = tryReadTextFile('/etc/init.d/autoreboot');
     final cronFuture = tryReadTextFile('/etc/crontabs/root');
@@ -1284,9 +1267,9 @@ extension UbusOpenWrtExtensions on UbusClient {
       crontabText: cronText,
       cronRunning: cronRunning,
     );
-  }
+  });
 
-  Future<void> _applyAutorebootService() async {
+  Future<void> _applyAutorebootService() => AppLogger.instance.trace('openwrt.applyAutorebootService', () async {
     // Prefer synchronous init script execution so `/etc/crontabs/root` is
     // updated before the caller immediately reloads the page.
     var applied = false;
@@ -1313,12 +1296,12 @@ extension UbusOpenWrtExtensions on UbusClient {
         await controlService('cron', 'restart');
       } catch (_) {}
     }
-  }
+  });
 
   Future<void> saveAutorebootRule(
     AutorebootRule rule, {
     AutorebootSchema schema = AutorebootSchema.schedule,
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.saveAutorebootRule', () async {
     final effSchema = rule.section.isEmpty
         ? schema
         : switch (rule.sectionType) {
@@ -1361,15 +1344,15 @@ extension UbusOpenWrtExtensions on UbusClient {
     }
     await uciCommit('autoreboot');
     await _applyAutorebootService();
-  }
+  });
 
-  Future<void> deleteAutorebootRule(String section) async {
+  Future<void> deleteAutorebootRule(String section) => AppLogger.instance.trace('openwrt.deleteAutorebootRule', () async {
     await uciDeleteOptionOrSection('autoreboot', section);
     await uciCommit('autoreboot');
     await _applyAutorebootService();
-  }
+  });
 
-  Future<void> saveCrontab(String content) async {
+  Future<void> saveCrontab(String content) => AppLogger.instance.trace('openwrt.saveCrontab', () async {
     final clean = content.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
     final normalized = clean.trim().isEmpty
         ? ''
@@ -1402,11 +1385,11 @@ extension UbusOpenWrtExtensions on UbusClient {
     if (!isMocked) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
-  }
+  });
 
   // ==================== 5. System Settings ====================
 
-  Future<SystemSettingsData> fetchSystemSettings() async {
+  Future<SystemSettingsData> fetchSystemSettings() => AppLogger.instance.trace('openwrt.fetchSystemSettings', () async {
     final sysUci = await uciGetConfig('system');
     var sysSec = '';
     var hostname = '';
@@ -1459,6 +1442,14 @@ extension UbusOpenWrtExtensions on UbusClient {
         .catchError((_) => <String, dynamic>{});
     final unixFuture = call('luci', 'getUnixtime')
         .catchError((_) => <String, dynamic>{});
+    final routerTimeFuture = execCommand(
+      '/bin/date', const ['+%Y-%m-%d %H:%M:%S %z'],
+    ).then<String?>((result) {
+      final value = result.stdout.trim();
+      return result.ok && RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4}$').hasMatch(value)
+          ? value
+          : null;
+    }).catchError((_) => null);
     final ledsFuture = call('luci', 'getLEDs')
         .catchError((_) => <String, dynamic>{});
     final zramSys = await tryReadTextFile('/sys/block/zram0/disksize');
@@ -1472,8 +1463,7 @@ extension UbusOpenWrtExtensions on UbusClient {
 
     final zonesMap = asMap(results[0]['result']);
     final zoneNames = zonesMap.keys.toList()..sort();
-    final unix = asInt(results[1]['result']) ??
-        (DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    final unix = asInt(results[1]['result']) ?? 0;
 
     final leds = <SystemLedInfo>[];
     results[2].forEach((name, raw) {
@@ -1496,6 +1486,7 @@ extension UbusOpenWrtExtensions on UbusClient {
       timezone: timezone,
       zonename: zonename,
       localUnixTime: unix,
+      routerLocalTime: await routerTimeFuture,
       availableZonenames: zoneNames.isNotEmpty
           ? zoneNames
           : const SystemSettingsData().availableZonenames,
@@ -1513,9 +1504,9 @@ extension UbusOpenWrtExtensions on UbusClient {
       zramSizeMb: zramSize,
       zramCompAlgo: zramAlgo,
     );
-  }
+  });
 
-  Future<void> saveSystemSettings(SystemSettingsData s) async {
+  Future<void> saveSystemSettings(SystemSettingsData s) => AppLogger.instance.trace('openwrt.saveSystemSettings', () async {
     final sec = s.section.isNotEmpty ? s.section : '@system[0]';
     String tzValue = s.timezone.trim();
     try {
@@ -1559,16 +1550,16 @@ extension UbusOpenWrtExtensions on UbusClient {
         await controlService(svc, 'restart');
       } catch (_) {}
     }
-  }
+  });
 
-  Future<void> syncRouterClock() async {
+  Future<void> syncRouterClock() => AppLogger.instance.trace('openwrt.syncRouterClock', () async {
     final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     await call('luci', 'setLocaltime', {'localtime': nowSec});
-  }
+  });
 
   // ==================== 6. Administration & SSH Keys ====================
 
-  Future<AdminSettingsData> fetchAdminSettings() async {
+  Future<AdminSettingsData> fetchAdminSettings() => AppLogger.instance.trace('openwrt.fetchAdminSettings', () async {
     final dbUci = await tryUciGet('dropbear');
     final netUci = await tryUciGet('network');
     final keys = await tryReadTextFile('/etc/dropbear/authorized_keys') ?? '';
@@ -1601,16 +1592,16 @@ extension UbusOpenWrtExtensions on UbusClient {
       authorizedKeysText: keys,
       availableInterfaces: ifaces,
     );
-  }
+  });
 
-  Future<void> changeRouterPassword(String user, String password) async {
+  Future<void> changeRouterPassword(String user, String password) => AppLogger.instance.trace('openwrt.changeRouterPassword', () async {
     await call('luci', 'setPassword', {
       'username': user,
       'password': password,
     });
-  }
+  });
 
-  Future<void> saveDropbearInstance(DropbearInstance inst) async {
+  Future<void> saveDropbearInstance(DropbearInstance inst) => AppLogger.instance.trace('openwrt.saveDropbearInstance', () async {
     final vals = <String, dynamic>{
       'enable': inst.enabled ? '1' : '0',
       'Port': inst.port.toString(),
@@ -1628,26 +1619,26 @@ extension UbusOpenWrtExtensions on UbusClient {
     }
     await uciCommit('dropbear');
     await controlService('dropbear', 'restart');
-  }
+  });
 
-  Future<void> deleteDropbearInstance(String section) async {
+  Future<void> deleteDropbearInstance(String section) => AppLogger.instance.trace('openwrt.deleteDropbearInstance', () async {
     await uciDeleteOptionOrSection('dropbear', section);
     await uciCommit('dropbear');
     await controlService('dropbear', 'restart');
-  }
+  });
 
-  Future<void> saveAuthorizedKeys(String text) async {
+  Future<void> saveAuthorizedKeys(String text) => AppLogger.instance.trace('openwrt.saveAuthorizedKeys', () async {
     final clean = text.trim();
     await writeTextFile(
       '/etc/dropbear/authorized_keys',
       clean.isEmpty ? '' : '$clean\n',
       mode: 384,
     );
-  }
+  });
 
   // ==================== 7. Backup & Flash Firmware ====================
 
-  Future<SysupgradeFileListResult> fetchSysupgradeBackupConfig() async {
+  Future<SysupgradeFileListResult> fetchSysupgradeBackupConfig() => AppLogger.instance.trace('openwrt.fetchSysupgradeBackupConfig', () async {
     final listExec = await execCommand('/sbin/sysupgrade', ['--list-backup'])
         .catchError((_) => (ok: false, code: -1, stdout: '', stderr: ''));
     final keepConf = await tryReadTextFile('/etc/sysupgrade.conf') ?? '';
@@ -1657,16 +1648,16 @@ extension UbusOpenWrtExtensions on UbusClient {
         .where((e) => e.isNotEmpty)
         .toList();
     return SysupgradeFileListResult(files: files, keepConfigText: keepConf);
-  }
+  });
 
-  Future<void> saveSysupgradeKeepConf(String content) async {
+  Future<void> saveSysupgradeKeepConf(String content) => AppLogger.instance.trace('openwrt.saveSysupgradeKeepConf', () async {
     await writeTextFile(
       '/etc/sysupgrade.conf',
       content.endsWith('\n') || content.isEmpty ? content : '$content\n',
     );
-  }
+  });
 
-  Future<Uint8List> createAndDownloadConfigBackup() async {
+  Future<Uint8List> createAndDownloadConfigBackup() => AppLogger.instance.trace('openwrt.createAndDownloadConfigBackup', () async {
     try {
       final bytes = await downloadCgiBackup();
       if (bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
@@ -1696,9 +1687,9 @@ extension UbusOpenWrtExtensions on UbusClient {
         await call('file', 'remove', {'path': tmpPath});
       } catch (_) {}
     }
-  }
+  });
 
-  Future<List<String>> inspectUploadedBackupArchive(String remotePath) async {
+  Future<List<String>> inspectUploadedBackupArchive(String remotePath) => AppLogger.instance.trace('openwrt.inspectUploadedBackupArchive', () async {
     final res = await execCommand('/bin/tar', ['-tzf', remotePath]);
     if (!res.ok) {
       throw UbusException(
@@ -1710,12 +1701,12 @@ extension UbusOpenWrtExtensions on UbusClient {
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
-  }
+  });
 
   Future<void> restoreBackupArchive(
     String remotePath, {
     bool rebootAfter = true,
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.restoreBackupArchive', () async {
     final res = await execCommand('/sbin/sysupgrade', [
       '--restore-backup',
       remotePath,
@@ -1731,19 +1722,19 @@ extension UbusOpenWrtExtensions on UbusClient {
     if (rebootAfter) {
       await rebootRouter();
     }
-  }
+  });
 
-  Future<void> performFirstbootReset() async {
+  Future<void> performFirstbootReset() => AppLogger.instance.trace('openwrt.performFirstbootReset', () async {
     final res = await execCommand('/sbin/firstboot', ['-r', '-y'])
         .catchError((_) => (ok: false, code: 127, stdout: '', stderr: ''));
     if (!res.ok) {
       await execCommand('/sbin/jffs2reset', ['-y', '-r']);
     }
-  }
+  });
 
   Future<FirmwareValidationResult> validateFirmwareImage(
     String remotePath,
-  ) async {
+  ) => AppLogger.instance.trace('openwrt.validateFirmwareImage', () async {
     final val = await call('system', 'validate_firmware_image', {
       'path': remotePath,
     }).catchError((_) => <String, dynamic>{});
@@ -1775,13 +1766,13 @@ extension UbusOpenWrtExtensions on UbusClient {
       sizeBytes: asInt(stat['size']) ?? 0,
       message: msg,
     );
-  }
+  });
 
   Future<void> flashFirmware({
     required String remotePath,
     required bool keepSettings,
     required bool force,
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.flashFirmware', () async {
     try {
       await call('system', 'sysupgrade', {
         'path': remotePath,
@@ -1802,13 +1793,13 @@ extension UbusOpenWrtExtensions on UbusClient {
         );
       }
     }
-  }
+  });
 
   // ==================== 8. Network Share (Samba4 / ksmbd / Samba) ====================
 
   Future<NetworkShareState> fetchNetworkShareState(
     List<RouterService>? cachedServices,
-  ) async {
+  ) => AppLogger.instance.trace('openwrt.fetchNetworkShareState', () async {
     final svcs = cachedServices != null && cachedServices.isNotEmpty
         ? cachedServices
         : await fetchServices().catchError((_) => const <RouterService>[]);
@@ -1898,7 +1889,7 @@ extension UbusOpenWrtExtensions on UbusClient {
       allowLegacyProtocols: legacy,
       shares: shares,
     );
-  }
+  });
 
   Future<void> saveNetworkShareGlobals({
     required NetworkShareBackend backend,
@@ -1907,7 +1898,7 @@ extension UbusOpenWrtExtensions on UbusClient {
     required String description,
     required String interfaceName,
     required bool allowLegacyProtocols,
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.saveNetworkShareGlobals', () async {
     final values = <String, dynamic>{
       'workgroup': workgroup.trim().isEmpty ? 'WORKGROUP' : workgroup.trim(),
       'description': description.trim(),
@@ -1923,12 +1914,12 @@ extension UbusOpenWrtExtensions on UbusClient {
     }
     await uciCommit(backend.uciConfig);
     await controlService(backend.uciConfig, 'restart');
-  }
+  });
 
   Future<void> saveNetworkShareItem({
     required NetworkShareBackend backend,
     required NetworkShareItem item,
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.saveNetworkShareItem', () async {
     final values = <String, dynamic>{
       'name': item.name.trim(),
       'path': item.path.trim(),
@@ -1951,16 +1942,16 @@ extension UbusOpenWrtExtensions on UbusClient {
     }
     await uciCommit(backend.uciConfig);
     await controlService(backend.uciConfig, 'restart');
-  }
+  });
 
   Future<void> deleteNetworkShareItem({
     required NetworkShareBackend backend,
     required String section,
-  }) async {
+  }) => AppLogger.instance.trace('openwrt.deleteNetworkShareItem', () async {
     await uciDeleteOptionOrSection(backend.uciConfig, section);
     await uciCommit(backend.uciConfig);
     await controlService(backend.uciConfig, 'restart');
-  }
+  });
 
   static bool _uciBool(dynamic value, {bool fallback = false}) {
     if (value == null) return fallback;

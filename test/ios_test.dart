@@ -103,6 +103,7 @@ void main() {
     expect(iOS('1.7.1.261224.3', '1.7.0'), greaterThan(0));
     expect(iOS('1.7.1.261224.3', '1.7.1'), 0);
     expect(iOS('1.7.1.261224.3', '1.7.1.261224.3'), 0);
+    expect(iOS('1.7.1.261224.4', '1.7.1.261224.3'), greaterThan(0));
     expect(iOS('v1.7.2', '1.7.1'), greaterThan(0));
     expect(iOS('v1.7.2', '1.7.2'), 0);
     expect(iOS('1.7.1', '1.7.2'), lessThan(0));

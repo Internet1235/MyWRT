@@ -1,3 +1,4 @@
+import 'app_logger.dart';
 import 'models.dart';
 import 'passwall_models.dart';
 import 'ubus_client.dart';
@@ -17,7 +18,7 @@ extension UbusPassWallExtensions on UbusClient {
   Future<PassWallSummary> fetchPassWallSummary(
     List<RouterService> services, {
     PassWallSummary? previous,
-  }) async {
+  }) => AppLogger.instance.trace('passwall.fetchPassWallSummary', () async {
     final detectedBackend = _resolveBackendFromServices(services);
     if (detectedBackend == null) {
       // Fallback probe in case rc.list omitted passwall but UCI exists.
@@ -49,9 +50,9 @@ extension UbusPassWallExtensions on UbusClient {
       svc: svc,
       version: version,
     ).toSummary();
-  }
+  });
 
-  Future<PassWallConfig> fetchPassWallConfig({String? backend}) async {
+  Future<PassWallConfig> fetchPassWallConfig({String? backend}) => AppLogger.instance.trace('passwall.fetchPassWallConfig', () async {
     List<RouterService> services = const [];
     try {
       services = await fetchServices();
@@ -75,7 +76,7 @@ extension UbusPassWallExtensions on UbusClient {
       svc: svc,
       version: version,
     );
-  }
+  });
 
   Future<String?> _detectPassWallVersion(String backend) {
     final pkgName = backend == 'passwall2'
@@ -177,7 +178,7 @@ extension UbusPassWallExtensions on UbusClient {
     required String backend,
     required String action,
     String globalSection = '@global[0]',
-  }) async {
+  }) => AppLogger.instance.trace('passwall.controlPassWallService', () async {
     if (action == 'start' || action == 'stop') {
       try {
         await uciSetAndCommit(backend, globalSection, {
@@ -186,7 +187,7 @@ extension UbusPassWallExtensions on UbusClient {
       } catch (_) {}
     }
     await controlService(backend, action);
-  }
+  });
 
   Future<void> selectPassWallNode({
     required String backend,
@@ -194,7 +195,7 @@ extension UbusPassWallExtensions on UbusClient {
     String? tcpNode,
     String? udpNode,
     bool restart = true,
-  }) async {
+  }) => AppLogger.instance.trace('passwall.selectPassWallNode', () async {
     final updates = <String, dynamic>{
       'tcp_node': ?tcpNode,
       'udp_node': ?udpNode,
@@ -204,7 +205,7 @@ extension UbusPassWallExtensions on UbusClient {
     if (restart) {
       await controlService(backend, 'restart');
     }
-  }
+  });
 
   Future<void> setPassWallProxyMode({
     required String backend,
@@ -212,7 +213,7 @@ extension UbusPassWallExtensions on UbusClient {
     required String tcpProxyMode,
     String? udpProxyMode,
     bool restart = true,
-  }) async {
+  }) => AppLogger.instance.trace('passwall.setPassWallProxyMode', () async {
     final updates = <String, dynamic>{
       'tcp_proxy_mode': tcpProxyMode,
       'udp_proxy_mode': ?udpProxyMode,
@@ -221,7 +222,7 @@ extension UbusPassWallExtensions on UbusClient {
     if (restart) {
       await controlService(backend, 'restart');
     }
-  }
+  });
 
   Future<void> savePassWallSettings({
     required String backend,
@@ -232,7 +233,7 @@ extension UbusPassWallExtensions on UbusClient {
     required String dnsShunt,
     required String remoteDns,
     bool restart = true,
-  }) async {
+  }) => AppLogger.instance.trace('passwall.savePassWallSettings', () async {
     await uciSetAndCommit(backend, globalSection, {
       'localhost_proxy': localhostProxy ? '1' : '0',
       'client_proxy': clientProxy ? '1' : '0',
@@ -243,12 +244,12 @@ extension UbusPassWallExtensions on UbusClient {
     if (restart) {
       await controlService(backend, 'restart');
     }
-  }
+  });
 
   Future<void> savePassWallSubscription({
     required String backend,
     required PassWallSubscription sub,
-  }) async {
+  }) => AppLogger.instance.trace('passwall.savePassWallSubscription', () async {
     final values = <String, dynamic>{
       'remark': sub.remark.trim(),
       'url': sub.url.trim(),
@@ -264,20 +265,20 @@ extension UbusPassWallExtensions on UbusClient {
     } else {
       await uciSetAndCommit(backend, sub.section, values);
     }
-  }
+  });
 
   Future<void> deletePassWallSubscription({
     required String backend,
     required String section,
-  }) async {
+  }) => AppLogger.instance.trace('passwall.deletePassWallSubscription', () async {
     await call('uci', 'delete', {'config': backend, 'section': section});
     await call('uci', 'commit', {'config': backend});
-  }
+  });
 
   Future<String> updatePassWallSubscriptions({
     required String backend,
     String? section,
-  }) async {
+  }) => AppLogger.instance.trace('passwall.updatePassWallSubscriptions', () async {
     final script = '/usr/share/$backend/subscribe.lua';
     final args = <String>[
       script,
@@ -292,12 +293,12 @@ extension UbusPassWallExtensions on UbusClient {
     final stderr = asStr(res['stderr']) ?? '';
     final combined = [stdout, stderr].where((s) => s.isNotEmpty).join('\n');
     return combined.isEmpty ? '订阅更新任务已执行' : combined;
-  }
+  });
 
   Future<List<String>> fetchPassWallRunLog({
     String backend = 'passwall',
     int maxLines = 200,
-  }) async {
+  }) => AppLogger.instance.trace('passwall.fetchPassWallRunLog', () async {
     for (final path in ['/tmp/log/$backend.log', '/tmp/etc/$backend.log']) {
       final raw = await tryReadTextFile(path);
       if (raw == null) continue;
@@ -312,14 +313,14 @@ extension UbusPassWallExtensions on UbusClient {
       return lines;
     }
     return const [];
-  }
+  });
 
-  Future<void> clearPassWallRunLog({String backend = 'passwall'}) async {
+  Future<void> clearPassWallRunLog({String backend = 'passwall'}) => AppLogger.instance.trace('passwall.clearPassWallRunLog', () async {
     await call('file', 'exec', {
       'command': '/bin/sh',
       'params': ['-c', ': > /tmp/log/$backend.log 2>/dev/null || true'],
     });
-  }
+  });
 
   /// Lightweight TCP connect latency probe (returns ms, or 0 on timeout/fail).
   Future<int> probePassWallNodeLatency(PassWallNode node) =>

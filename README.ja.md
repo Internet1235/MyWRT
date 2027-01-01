@@ -18,6 +18,8 @@ Android 7.0 以降と iOS 15 以降で OpenWrt と ImmortalWrt のルーター�
 
 [Android / iOS の最新版をダウンロード](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) · [主な機能](#主な機能) · [ビルド方法](#ビルド方法) · [問題を報告](https://github.com/liuayueeryuan0313/MyWRT/issues/new/choose)
 
+> 以下の機能は現在のソースコードを対象としています。ダウンロード可能な最新版は Releases を参照してください。ソースコードの更新はインストールパッケージの公開を意味しません。
+
 ## はじめに
 
 1. [Releases](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) から対象のプラットフォームを選択します。Android 7.0 以降は APK（通常は `arm64-v8a`、対応エミュレーターは `x86_64`）、iOS 15 以降は IPA をダウンロードします。IPA のインストールには有効な署名と端末の許可が必要です。[iOS インストール・ビルドガイド](ios/README.md)を参照してください。
@@ -32,8 +34,8 @@ Android 7.0 以降と iOS 15 以降で OpenWrt と ImmortalWrt のルーター�
 | --- | --- |
 | [MaoFan](https://github.com/huladabang/luci-theme-maofan) | 基本操作は MaoFan がなくても利用できます。端末別の通信量、接続状況、NAT テスト、詳細な統計情報には MaoFan が必要です。 |
 | Dropbear または OpenSSH | ターミナルとファイル管理に使用します。RPC の権限が限られている場合、一部の操作は SSH 経由で実行できます。 |
-| OpenClash、PassWall、HomeProxy | インストール済みのサービスを自動検出します。OpenClash のリアルタイム情報には Mihomo のコントローラーを有効にしてください。 |
-| Samba4、UPnP、Wake-on-LAN | それぞれ対応するサービスが必要です。公開版 1.7.0 では `luci.wolultra` を使って起動パケットを送信します。 |
+| OpenClash、Nikki（Concord を含む）、OpenWrt MoMo、PassWall、HomeProxy | 現在のソースコードは各サービスを個別に検出します。リアルタイムのプロキシ情報には対応する制御 API とサービスの帰属確認が必要です。帰属が不明または競合するコントローラーには接続しません。 |
+| Samba4、UPnP、Wake-on-LAN | それぞれ対応するサービスが必要です。Wake-on-LAN はルーターの権限に応じて `luci.wolultra`、標準 LuCI WoL、対応する旧 RPC ツールを利用します。 |
 
 ## 主な機能
 
@@ -57,8 +59,10 @@ Android 7.0 以降と iOS 15 以降で OpenWrt と ImmortalWrt のルーター�
 
 ![OpenClash、ファイル共有、SSH](docs/images/showcase_apps_openclash.png)
 
-- OpenClash のプロファイル切り替え、プロキシグループの固定、ノードの遅延測定のほか、接続状況、ルール、ログを確認できます。
+- OpenClash、Nikki（Concord を含む）、OpenWrt MoMo は共通のプロキシ画面を使い、各コアが対応するモード、グループ、遅延測定、接続状況、ルール、ログを表示します。OpenClash はプロファイル切り替えにも対応します。非対応の操作は提供しません。
 - Samba の共有フォルダーとアクセス権を管理し、ファイルを転送したり、内蔵 SSH ターミナルでコマンドを実行したりできます。
+- 現在のソースコードは MaoFan v1.3.6 の独立した物理ポート、WAN 通信量カウンターの取得元、NAT タイプのデータに対応しています。
+- 問題の調査には設定画面またはログイン画面で診断記録を手動開始し、終了時にローカル JSONL ファイルへ保存できます。自動アップロードは行いません。共有前に内容を確認し、機密情報を除去してください。
 
 ### プロファイルとテーマ
 

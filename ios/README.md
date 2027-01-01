@@ -20,7 +20,7 @@ The script builds in a temporary directory to keep file-provider metadata out of
 
 ## Run in Xcode
 
-Use a checkout outside cloud-synced folders if Xcode reports a Finder metadata error. Run `flutter pub get` and `flutter build ios --config-only --debug --no-codesign --build-name=1.7.1` for this version. Open `ios/Runner.xcworkspace`. For a device, select your development team under **Runner → Signing & Capabilities** and use a bundle identifier available to that team. The default is `com.maofan.mywrt`. Keep local team and provisioning settings out of shared commits.
+Use a checkout outside cloud-synced folders if Xcode reports a Finder metadata error. Run `flutter pub get` and `flutter build ios --config-only --debug --no-codesign`. Keep the Runner marketing version and full release label aligned with `pubspec.yaml` for direct Xcode builds. Open `ios/Runner.xcworkspace`. For a device, select your development team under **Runner → Signing & Capabilities** and use a bundle identifier available to that team. The default is `com.maofan.mywrt`. Keep local team and provisioning settings out of shared commits.
 
 For an offline smoke test, tap **Test Mode** in the upper-right corner of the login screen. No router credentials are required. The Swift tests in `RunnerTests` target iOS 17 or later and can be run with Product → Test.
 

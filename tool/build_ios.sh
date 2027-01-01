@@ -27,6 +27,9 @@ rsync -a --exclude='.dart_tool/' --exclude='build/' --exclude='xcuserdata/' \
   --exclude='Pods/' --exclude='.symlinks/' --exclude='GeneratedPluginRegistrant.*' \
   assets ios lib packages pubspec.yaml pubspec.lock .metadata "$work/source/"
 cd "$work/source"
+# Xcode also defines a marketing version for direct IDE builds. Override the
+# temporary plist so an explicit IOS_BUILD_NAME affects the actual artifact.
+plutil -replace CFBundleShortVersionString -string "$name" ios/Runner/Info.plist
 plutil -replace MyWRTReleaseVersion -string "$release" ios/Runner/Info.plist
 flutter pub get --enforce-lockfile
 flutter build ios --no-pub --release --no-codesign --build-name="$name" --build-number="$number"

@@ -5,7 +5,11 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
+import '../data/app_logger.dart';
+import '../data/plugin_runtime.dart';
+import '../data/openclash_controller.dart' show OpenClashController;
 import '../data/router_store.dart';
+import 'plugin_runtime_page.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
 import '../ui/perf_utils.dart';
@@ -23,6 +27,19 @@ import 'package:maofan_router/ui/language.dart';
 export 'homeproxy/homeproxy_workspace.dart' show HomeProxyPage;
 export 'openclash/openclash_workspace.dart' show OpenClashPage;
 export 'passwall/passwall_workspace.dart' show PassWallPage;
+
+Future<void> openVerifiedOpenClash(
+  BuildContext context, RouterStore store, VoidCallback open,
+) async {
+  final allowed = await OpenClashController.canOpenManagement(store);
+  if (!context.mounted || store.isDisposed) return;
+  if (allowed) {
+    open();
+  } else {
+    showToast(context, tr('无法确认 OpenClash 控制器归属'));
+    unawaited(store.refreshApps());
+  }
+}
 
 class AppsView extends StatefulWidget {
   const AppsView({
@@ -86,18 +103,16 @@ class _AppsViewState extends State<AppsView> {
     String key,
     Future<ActionResult> Function() task,
   ) async {
-    if (_busyApps.contains(key)) return;
-    setState(() => _busyApps.add(key));
-    try {
-      final res = await task();
-      if (mounted) showActionToast(context, res);
-    } finally {
-      if (mounted) {
-        setState(() => _busyApps.remove(key));
-      } else {
-        _busyApps.remove(key);
-      }
-    }
+    AppLogger.instance.event('plugin.action', {
+      'plugin': AppLogger.identifier(key), 'busy': _busyApps.contains(key),
+    });
+    await runKeyedRouterAction(
+      context: context,
+      busyKeys: _busyApps,
+      key: key,
+      task: () => AppLogger.instance.trace('plugin.runAction', task),
+      onBusyChanged: () => setState(() {}),
+    );
   }
 
   String _cleanVersion(String? raw) {
@@ -106,6 +121,7 @@ class _AppsViewState extends State<AppsView> {
   }
 
   Future<void> _openLuciAppWeb(InstalledRouterApp app) async {
+    AppLogger.instance.event('plugin.openLuci', {'plugin': AppLogger.identifier(app.id)});
     if (widget.store.isDemoActive) {
       showToast(context, tr('测试模式下无法打开路由器网页'));
       return;
@@ -276,7 +292,7 @@ class _AppsViewState extends State<AppsView> {
         final hp = store.homeProxy;
         final ns = store.networkShare;
         final uu = store.uuBooster;
-        final otherApps = store.installedApps;
+        final otherApps = store.installedApps.where((a) => !dedicatedIds.contains(a.id)).toList();
 
         return ListView(
           controller: widget.controller,
@@ -391,6 +407,7 @@ class _AppsViewState extends State<AppsView> {
                 icon: const OpenClashBrandIcon(size: 36, radius: 11),
                 title: 'OpenClash',
                 running: oc.running,
+                statusKnown: oc.statusKnown,
                 busy: _busyApps.contains('openclash'),
                 pills: [
                   StatusPill(
@@ -414,7 +431,21 @@ class _AppsViewState extends State<AppsView> {
                 ),
                 restartLabel: tr("重启核心"),
                 openLabel: tr("控制面板"),
+                onOpen: (open) => openVerifiedOpenClash(context, store, open),
                 openBuilder: (_, _) => OpenClashPage(store: store),
+              ),
+            ],
+            for (final plugin in store.plugins) ...[
+              const SizedBox(height: 12),
+              PluginEntry(
+                key: ValueKey(plugin.id),
+                store: store,
+                plugin: plugin,
+                busy: store.autoConnecting || _busyApps.contains(plugin.id),
+                control: (action) => _runAppAction(
+                  plugin.id,
+                  () => store.controlPlugin(plugin, action),
+                ),
               ),
             ],
             if (pw.installed) ...[
@@ -457,6 +488,7 @@ class _AppsViewState extends State<AppsView> {
                 icon: const HomeProxyBrandIcon(size: 36, radius: 11),
                 title: 'HomeProxy',
                 running: hp.running,
+                statusKnown: hp.statusKnown,
                 busy: _busyApps.contains('homeproxy'),
                 pills: [
                   StatusPill(
@@ -569,6 +601,7 @@ class _AppsViewState extends State<AppsView> {
                 !pw.installed &&
                 !hp.installed &&
                 !ns.installed &&
+                store.plugins.isEmpty &&
                 otherApps.isEmpty &&
                 (store.loadingApps || !store.appsEverLoaded)) ...[
               const SizedBox(height: 44),

@@ -17,6 +17,7 @@ import '../ui/dashboard_chrome.dart';
 import '../ui/perf_utils.dart';
 import '../ui/wifi_qr_sheet.dart';
 import 'apps_view.dart';
+import 'plugin_runtime_page.dart';
 import 'clients_view.dart';
 import 'connections_view.dart';
 import 'network_view.dart';
@@ -90,10 +91,7 @@ class _DashboardViewState extends State<DashboardView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final store = widget.store;
-      final wantsProxyCard =
-          store.dashboardCards.contains(DashboardCardId.openclash) ||
-          store.dashboardCards.contains(DashboardCardId.passwall) ||
-          store.dashboardCards.contains(DashboardCardId.homeproxy);
+      final wantsProxyCard = store.dashboardCards.any((id) => id.needsApps);
       if (wantsProxyCard) {
         if (!store.appsEverLoaded && !store.loadingApps) {
           unawaited(store.refreshApps());
@@ -127,25 +125,18 @@ class _DashboardViewState extends State<DashboardView> {
   Future<void> _runProxyAction(
     String key,
     Future<ActionResult> Function() task,
-  ) async {
-    if (_busyProxyKeys.contains(key)) return;
-    setState(() => _busyProxyKeys.add(key));
-    try {
-      final res = await task();
-      if (mounted) showActionToast(context, res);
-    } finally {
-      if (mounted) {
-        setState(() => _busyProxyKeys.remove(key));
-      } else {
-        _busyProxyKeys.remove(key);
-      }
-    }
-  }
+  ) => runKeyedRouterAction(
+    context: context,
+    busyKeys: _busyProxyKeys,
+    key: key,
+    task: task,
+    onBusyChanged: () => setState(() {}),
+  );
 
   Future<void> _redialWan(WanItem wan) async {
     final ok = await showConfirmDialog(
       context,
-      title: tr("重连 {0}", [wan.label]),
+      title: tr("重连 {0}", [wan.displayLabel]),
       message: tr("确认对接口 {0} 执行重连？", [wan.name]),
       confirmLabel: tr("重连"),
     );
@@ -618,6 +609,10 @@ class _DashboardViewState extends State<DashboardView> {
         listenable: store.appsRevision,
         builder: (context, _) => _buildPassWallMiniCard(context, store),
       ),
+      DashboardCardId.nikki || DashboardCardId.momo => ListenableBuilder(
+        listenable: store.appsRevision,
+        builder: (context, _) => _buildPluginCard(context, store, id),
+      ),
       DashboardCardId.homeproxy => ListenableBuilder(
         listenable: store.appsRevision,
         builder: (context, _) => _buildHomeProxyMiniCard(context, store),
@@ -737,7 +732,7 @@ class _DashboardViewState extends State<DashboardView> {
                     ),
                     Expanded(
                       child: _AccelMiniTile(
-                        label: 'FullCone',
+                        label: snap.features.fullcone.fullconeLabel,
                         value: snap.features.fullcone.statusLabel,
                         tone: snap.features.fullcone.enabled
                             ? StatusTone.success
@@ -752,6 +747,39 @@ class _DashboardViewState extends State<DashboardView> {
         ),
       ),
       openBuilder: (_, _) => PortsPage(store: widget.store),
+    );
+  }
+
+  Widget _buildPluginCard(BuildContext context, RouterStore store, DashboardCardId id) {
+    final plugin = store.plugins
+        .where((p) => id == DashboardCardId.nikki ? p.isNikki : p.id == 'momo')
+        .firstOrNull;
+    if (plugin == null) {
+      final loading = store.loadingApps || store.autoConnecting;
+      return DashboardCard(
+        padding: const EdgeInsets.all(18),
+        onPressed: loading
+            ? null
+            : () => unawaited(store.refreshApps(showIndicator: true)),
+        child: CardSectionTitle(
+          title: id.label,
+          glyph: AppIcons.globe,
+          subtitle: loading ? tr('正在刷新…') : tr('未检测到插件，轻点刷新'),
+          trailing: ui.GlyphIcon(
+            AppIcons.refresh,
+            size: 18,
+            color: context.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    return PluginEntry(
+      key: ValueKey(plugin.id),
+      store: store,
+      plugin: plugin,
+      busy: store.autoConnecting || _busyProxyKeys.contains(plugin.id),
+      control: (action) =>
+          _runProxyAction(plugin.id, () => store.controlPlugin(plugin, action)),
     );
   }
 
@@ -787,7 +815,7 @@ class _DashboardViewState extends State<DashboardView> {
               children: [
                 Expanded(
                   child: ui.PressRegion(
-                    onTap: oc.installed ? open : null,
+                    onTap: oc.installed ? () => openVerifiedOpenClash(context, store, open) : null,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 8,
@@ -805,7 +833,7 @@ class _DashboardViewState extends State<DashboardView> {
                             StatusPill(
                               label: !oc.installed
                                   ? tr("未安装")
-                                  : (oc.running ? tr("运行中") : tr("已停止")),
+                                  : !oc.statusKnown ? tr("状态未知") : (oc.running ? tr("运行中") : tr("已停止")),
                               tone: !oc.installed
                                   ? StatusTone.muted
                                   : (oc.running
@@ -858,7 +886,7 @@ class _DashboardViewState extends State<DashboardView> {
                     busy: _busyProxyKeys.contains('openclash'),
                     size: 68,
                     tooltip: oc.running ? tr("停止 OpenClash") : tr("启动 OpenClash"),
-                    onPressed: _busyProxyKeys.contains('openclash')
+                    onPressed: !oc.statusKnown || _busyProxyKeys.contains('openclash')
                         ? null
                         : () => _runProxyAction(
                             'openclash',
@@ -913,7 +941,7 @@ class _DashboardViewState extends State<DashboardView> {
                           spacing: 2,
                           children: [
                             Text(
-                              !oc.running
+                              !oc.statusKnown ? tr('状态未知') : !oc.running
                                   ? tr("代理服务未运行")
                                   : (ipInfo != null && ipInfo.ip.isNotEmpty
                                         ? ipInfo.ip
@@ -927,7 +955,7 @@ class _DashboardViewState extends State<DashboardView> {
                                   .toTabular,
                             ),
                             Text(
-                              !oc.running
+                              !oc.statusKnown ? tr('无法确认 OpenClash 服务归属') : !oc.running
                                   ? tr("点击右侧按钮即可启动核心")
                                   : (ipInfo != null
                                         ? [
@@ -979,7 +1007,7 @@ class _DashboardViewState extends State<DashboardView> {
                           : tr("重启内核"),
                       glyph: AppIcons.reset,
                       size: ui.TonalButtonSize.section,
-                      onPressed: _busyProxyKeys.contains('openclash')
+                      onPressed: !oc.statusKnown || !oc.running || _busyProxyKeys.contains('openclash')
                           ? null
                           : () => _runProxyAction(
                               'openclash',
@@ -989,7 +1017,7 @@ class _DashboardViewState extends State<DashboardView> {
                   ),
                   Expanded(
                     child: ui.FilledButton(
-                      onPressed: open,
+                      onPressed: () => openVerifiedOpenClash(context, store, open),
                       child: Text(tr("控制面板")),
                     ),
                   ),
@@ -1035,7 +1063,8 @@ class _DashboardViewState extends State<DashboardView> {
       title: 'HomeProxy',
       notInstalledHint: tr("当前路由器未检测到 HomeProxy 插件"),
       installed: hp.installed,
-      running: hp.running,
+      running: hp.running && hp.statusKnown,
+      statusKnown: hp.statusKnown,
       busy: _busyProxyKeys.contains('homeproxy'),
       primaryPill: cleanCore.isNotEmpty
           ? 'sing-box $cleanCore'
@@ -1583,7 +1612,7 @@ class _DashboardViewState extends State<DashboardView> {
           children: [
             CardSectionTitle(
               title: tr("上网与接口"),
-              subtitle: '${wan?.name ?? snap.wan.name} · $proto',
+              subtitle: '${wan?.displayLabel ?? snap.wan.displayLabel} · $proto',
               glyph: AppIcons.globe,
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1610,7 +1639,7 @@ class _DashboardViewState extends State<DashboardView> {
                 children: [
                   for (final item in snap.wans)
                     ui.Chip(
-                      label: '${item.label}${item.up ? '' : tr(" (断)")}',
+                      label: '${item.displayLabel}${item.up ? '' : tr(" (断)")}',
                       selected: wan?.name == item.name,
                       onPressed: () => store.setSelectedWan(item.name),
                     ),
@@ -2062,6 +2091,7 @@ class _EditableBentoBoardState extends State<_EditableBentoBoard>
     DashboardCardId.openclash => 214,
     DashboardCardId.passwall => 206,
     DashboardCardId.homeproxy => 206,
+    DashboardCardId.nikki || DashboardCardId.momo => 156,
     _ => 124,
   };
 
@@ -2360,6 +2390,7 @@ class _AddDashboardCardSheet extends StatelessWidget {
     DashboardCardId.openclash => AppIcons.openclash,
     DashboardCardId.passwall => AppIcons.globe,
     DashboardCardId.homeproxy => AppIcons.homeProxy,
+    DashboardCardId.nikki || DashboardCardId.momo => AppIcons.globe,
   };
 
   @override
@@ -2482,6 +2513,8 @@ class _AddCardOptionTile extends StatelessWidget {
                 ),
                 alignment: Alignment.center,
                 child: switch (id) {
+                  DashboardCardId.nikki || DashboardCardId.momo =>
+                    PluginMonogram(id: id.key, size: 15, color: cs.onPrimaryContainer),
                   DashboardCardId.openclash => const OpenClashBrandIcon(
                     size: 24,
                     radius: 7,
@@ -2548,6 +2581,7 @@ class _NodeProxyMiniCard extends StatelessWidget {
     required this.notInstalledHint,
     required this.installed,
     required this.running,
+    this.statusKnown = true,
     required this.busy,
     required this.primaryPill,
     required this.secondaryPill,
@@ -2562,6 +2596,7 @@ class _NodeProxyMiniCard extends StatelessWidget {
   final String notInstalledHint;
   final bool installed;
   final bool running;
+  final bool statusKnown;
   final bool busy;
   final String primaryPill;
   final String? secondaryPill;
@@ -2606,7 +2641,7 @@ class _NodeProxyMiniCard extends StatelessWidget {
                             StatusPill(
                               label: !installed
                                   ? tr("未安装")
-                                  : (running ? tr("运行中") : tr("已停止")),
+                                  : !statusKnown ? tr("状态未知") : (running ? tr("运行中") : tr("已停止")),
                               tone: !installed
                                   ? StatusTone.muted
                                   : (running
@@ -2652,8 +2687,9 @@ class _NodeProxyMiniCard extends StatelessWidget {
                     running: running,
                     busy: busy,
                     size: 68,
-                    tooltip: running ? tr("停止 {0}", [title]) : tr("启动 {0}", [title]),
-                    onPressed: busy
+                    tooltip: !statusKnown ? tr("状态未知") :
+                        running ? tr("停止 {0}", [title]) : tr("启动 {0}", [title]),
+                    onPressed: busy || !statusKnown
                         ? null
                         : () => onControl(running ? 'stop' : 'start'),
                   ),
@@ -2691,7 +2727,7 @@ class _NodeProxyMiniCard extends StatelessWidget {
                         spacing: 2,
                         children: [
                           Text(
-                            running ? nodeTitle : tr("代理服务未运行"),
+                            !statusKnown ? tr("状态未知") : running ? nodeTitle : tr("代理服务未运行"),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: ui.AppTextStyle.subheadline.of(
@@ -2700,7 +2736,7 @@ class _NodeProxyMiniCard extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            running ? nodeSubtitle : tr("点击右侧按钮即可启动服务"),
+                            !statusKnown ? tr("确认对应服务已启动，稍后刷新再试") : running ? nodeSubtitle : tr("点击右侧按钮即可启动服务"),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: ui.AppTextStyle.caption2
@@ -2727,7 +2763,7 @@ class _NodeProxyMiniCard extends StatelessWidget {
                       label: busy ? tr("处理中…") : tr("重启服务"),
                       glyph: AppIcons.reset,
                       size: ui.TonalButtonSize.section,
-                      onPressed: busy ? null : () => onControl('restart'),
+                      onPressed: busy || !statusKnown ? null : () => onControl('restart'),
                     ),
                   ),
                   Expanded(

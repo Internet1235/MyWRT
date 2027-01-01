@@ -18,6 +18,8 @@ Check which devices are using your bandwidth, share Wi-Fi access with a QR code,
 
 [Download Android & iOS](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) · [Features](#features) · [Build from source](#build-from-source) · [Report an issue](https://github.com/liuayueeryuan0313/MyWRT/issues/new/choose)
 
+> Features below describe the current source tree. See Releases for the latest downloadable builds; a source update does not publish an installation package.
+
 ## Getting started
 
 1. Open [Releases](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) and select your platform: Android 7.0+ uses an APK (`arm64-v8a` for most phones, `x86_64` for compatible emulators); iOS 15+ uses an IPA requiring valid signing and device authorization. See the [iOS installation and build guide](ios/README.md).
@@ -32,8 +34,8 @@ Check which devices are using your bandwidth, share Wi-Fi access with a QR code,
 | --- | --- |
 | [MaoFan](https://github.com/huladabang/luci-theme-maofan) | Basic router access works without MaoFan. Install its backend for per-device traffic, connection tracking, NAT tests and detailed status data. |
 | Dropbear or OpenSSH | Terminal sessions, file management and fallback for supported operations when RPC permissions are limited. |
-| OpenClash, PassWall or HomeProxy | MyWRT detects installed services. For live OpenClash data, enable the Mihomo controller. |
-| Samba4, UPnP and Wake-on-LAN | Each feature needs the corresponding router service. The published 1.7.0 release uses `luci.wolultra` for wake requests. |
+| OpenClash, Nikki (including Concord), OpenWrt MoMo, PassWall or HomeProxy | Current source detects installed services independently. Live proxy data requires the corresponding control API and verifiable service ownership; an unverified or conflicting controller is not connected. |
+| Samba4, UPnP and Wake-on-LAN | Each feature needs the corresponding router service. Wake-on-LAN supports `luci.wolultra`, standard LuCI WoL and supported legacy RPC tools, subject to router permissions. |
 
 ## Features
 
@@ -57,8 +59,10 @@ Check which devices are using your bandwidth, share Wi-Fi access with a QR code,
 
 ![OpenClash, file sharing and SSH](docs/images/showcase_apps_openclash.png)
 
-- Switch OpenClash profiles, pin proxy groups, test node latency and inspect active connections, rules and logs.
+- Manage OpenClash, Nikki (including Concord) and OpenWrt MoMo using shared proxy panels for supported modes, groups, latency tests, connections, rules and logs. OpenClash also supports profile switching. Unsupported operations are not offered.
 - Manage Samba shares and permissions, transfer files and run commands in the built-in SSH terminal.
+- The current source supports MaoFan v1.3.6 data, including standalone physical ports, WAN traffic counter sources and NAT classification.
+- Start diagnostic capture only when needed from Settings or sign-in. Stop to save a local JSONL file; nothing is automatically uploaded. Review and redact before sharing.
 
 ### Profiles and appearance
 

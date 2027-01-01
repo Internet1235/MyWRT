@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:maofan_router/data/app_logger.dart';
 import 'package:maofan_router/data/format_utils.dart';
 import 'package:maofan_router/data/models.dart';
 import 'package:maofan_router/data/local_traffic.dart';
@@ -724,6 +723,15 @@ UbusClient _buildMockClient({
       if (obj == 'file' && method == 'exec') {
         final cmd = args['command']?.toString() ?? '';
         final execArgs = asList(args['params']);
+        if (cmd == '/bin/sh' && execArgs.length == 4 &&
+            execArgs[0] == '-c' && execArgs[2] == 'mywrt' &&
+            execArgs[3] == 'openclash') {
+          return jsonEncode(ok({
+            'code': 0,
+            'stdout': 'root 901\ncandidate 902\nowner 902 1234 8-100-700\nlisten 10.0.0.1:9090\nfd 10001\ntcp 0100000A:2382 10001\nlocal 10.0.0.1\ndone',
+            'stderr': '',
+          }));
+        }
         if (cmd.contains('package-manager-call')) {
           final sub = execArgs.isNotEmpty ? execArgs.first.toString() : '';
           if (sub == 'list-installed') {
@@ -2117,7 +2125,7 @@ void main() {
     );
 
     testWidgets(
-      'auto-login restores cached Home & Apps instantly without flashing LoginView, and Home OpenClash card renders Proxy IP & Restart Core',
+      'auto-login restores cached Home & safe Apps without reviving stale OpenClash ownership',
       (tester) async {
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1.0;
@@ -2154,7 +2162,7 @@ void main() {
         store1.dispose();
 
         // 2. Second launch with a delayed network: must enter RouterShell
-        // IMMEDIATELY (zero LoginView flash!) with remembered Home + Apps + Proxy IP!
+        // IMMEDIATELY (zero LoginView flash!) with remembered safe Home + Apps, but do not trust cached proxy ownership.
         final slowLogin = Completer<void>();
         final delayedClient = UbusClient(
           postOverride: (uri, body) async {
@@ -2187,9 +2195,9 @@ void main() {
         await store2.init();
         expect(store2.loggedIn, isTrue);
         expect(store2.snapshot, isNotNull);
-        expect(store2.openClash.installed, isTrue);
+        expect(store2.openClash.installed, isFalse);
         expect(store2.networkShare.installed, isTrue);
-        expect(store2.proxyOutboundIp?.ip, '103.21.244.10');
+        expect(store2.proxyOutboundIp, isNull);
 
         await tester.pumpWidget(MaofanRouterApp(store: store2));
         await settle(tester);
@@ -2198,28 +2206,18 @@ void main() {
         expect(find.text('连接中...'), findsNothing);
         expect(find.text('OpenWrt Reference Router'), findsOneWidget);
 
-        // Scroll to Home OpenClash card and verify Proxy IP + Restart Core + Control Panel!
-        await tester.scrollUntilVisible(
-          find.text('重启内核'),
-          240,
-          scrollable: find.descendant(
-            of: find.byType(DashboardView),
-            matching: find.byType(Scrollable),
-          ).first,
-        );
-        expect(find.text('OpenClash'), findsOneWidget);
-        expect(find.text('SG'), findsOneWidget);
-        expect(find.text('103.21.244.10'), findsOneWidget);
-        expect(find.text('重启内核'), findsOneWidget);
-        expect(find.text('控制面板'), findsOneWidget);
+        // The remembered router may display offline visuals, but the
+        // old proxy IP and service-control actions cannot be restored before
+        // live proc/socket ownership is established on this session.
+        expect(find.text('103.21.244.10'), findsNothing);
+        expect(find.text('重启内核'), findsNothing);
         expect(tester.takeException(), isNull);
 
-        // Switch to Apps tab BEFORE network completes: cached OpenClash & 网络共享 appear immediately!
         tester
             .widget<ui.NavigationDock>(find.byType(ui.NavigationDock))
             .onSelected(2);
         await settle(tester);
-        expect(find.text('OpenClash'), findsAtLeastNWidgets(1));
+        expect(find.text('OpenClash'), findsNothing);
         expect(find.text('网络共享'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
@@ -3567,6 +3565,30 @@ void main() {
       },
     );
 
+    testWidgets('About displays a separate build number only in the header', (
+      tester,
+    ) async {
+      final store = RouterStore(prefs: PrefsStore.inMemory())
+        ..appVersionName = '1.7.2.261227.4'
+        ..appBuildNumber = 31;
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        ui.PrismApp(
+          builder: (context, child) => ui.ViewScope(
+            size: MediaQuery.sizeOf(context),
+            isMobile: true,
+            child: child!,
+          ),
+          home: AboutPage(store: store),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('v1.7.2.261227.4 (31)'), findsOneWidget);
+      expect(find.text('v1.7.2.261227.4'), findsOneWidget);
+      expect(RouterStore.compareSemver(store.appVersionName, '1.7.2.261227(4)'), 0);
+      expect(RouterStore.compareSemver('1.7.2.261227.5', store.appVersionName), greaterThan(0));
+    });
+
     testWidgets(
       'AppSettingsPage supports auto/manual app update check, Appearance page, and About page',
       (WidgetTester tester) async {
@@ -3692,41 +3714,8 @@ void main() {
       },
     );
 
-    test(
-      'AppLogger retains strictly the latest 3 app launches, redacts secrets, and builds export text',
-      () async {
-        final prefs = PrefsStore.inMemory();
-        final logger = AppLogger.instance;
-        logger.resetForTest();
-        addTearDown(logger.resetForTest);
-
-        // Simulate 4 consecutive app launches.
-        for (var i = 1; i <= 4; i++) {
-          await logger.init(prefs, appVersion: 'v1.5.9 ($i)', platformLabel: 'android');
-          logger.info('Test', 'Launch #$i event password=supersecret token=abc123');
-          await logger.flush();
-        }
-
-        expect(logger.sessionCount, 3);
-        expect(logger.sessions.map((s) => s.appVersion).toList(), [
-          'v1.5.9 (2)',
-          'v1.5.9 (3)',
-          'v1.5.9 (4)',
-        ]);
-
-        final exported = logger.buildExportText();
-        expect(exported, isNot(contains('Launch #1 event')));
-        expect(exported, contains('Launch #2 event'));
-        expect(exported, contains('Launch #4 event'));
-        expect(exported, isNot(contains('supersecret')));
-        expect(exported, isNot(contains('abc123')));
-        expect(exported, contains('password=***'));
-        expect(exported, contains('token=***'));
-      },
-    );
-
     testWidgets(
-      'TopThemeGradient renders in light & dark themes and AppSettingsPage shows log export controls',
+      'TopThemeGradient renders in light & dark themes and AppSettingsPage offers manual diagnostics',
       (WidgetTester tester) async {
         final prefs = PrefsStore.inMemory();
         final store = RouterStore(prefs: prefs);
@@ -3761,9 +3750,9 @@ void main() {
           );
           await tester.pump();
           expect(find.byType(TopThemeGradient), findsOneWidget);
-          expect(find.text('运行日志'), findsOneWidget);
-          expect(find.text('查看日志'), findsOneWidget);
-          expect(find.text('导出日志'), findsOneWidget);
+          expect(find.text('诊断日志'), findsOneWidget);
+          expect(find.text('开始采集'), findsOneWidget);
+          expect(find.text('导出日志'), findsNothing);
           expect(tester.takeException(), isNull);
         }
       },

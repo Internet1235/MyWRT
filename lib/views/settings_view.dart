@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
-import '../data/app_logger.dart';
+import 'diagnostic_capture.dart';
 import '../data/format_utils.dart';
 import '../data/models.dart';
 import '../data/router_store.dart';
@@ -97,44 +97,6 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     return tr("自定义");
   }
 
-  Future<void> _exportAppLogs() async {
-    await AppLogger.instance.flush();
-    final content = AppLogger.instance.buildExportText();
-    final fileName = AppLogger.instance.suggestedExportFileName();
-    try {
-      final tmp = File('${Directory.systemTemp.path}/$fileName');
-      await tmp.writeAsString(content);
-      final saved = await widget.store.prefs.saveFile(
-        srcPath: tmp.path,
-        fileName: fileName,
-        mimeType: 'text/plain',
-      );
-      try {
-        await tmp.delete();
-      } catch (_) {}
-      if (!mounted) return;
-      if (saved) {
-        showToast(context, tr("已导出日志 {0}", [fileName]), level: ui.BannerLevel.success);
-        return;
-      }
-    } catch (_) {}
-    if (!mounted) return;
-    await copyWithToast(context, tr("最近 3 次启动日志"), content);
-  }
-
-  void _openAppLogsSheet() {
-    dismissKeyboardFocus();
-    unawaited(
-      ui.showSheet<void>(
-        context: context,
-        builder: (_) => _AppLaunchLogsSheet(
-          store: widget.store,
-          onExport: _exportAppLogs,
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
@@ -142,7 +104,6 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     final listenable = Listenable.merge([
       store.appRevision,
       store.profilesRevision,
-      AppLogger.instance.revision,
     ]);
 
     return ui.PrismScaffold(
@@ -229,41 +190,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
           ),
         ),
 
-        // 运行日志（保留最近 3 次启动日志 + 一键导出）
-        DashboardCard(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
-              CardSectionTitle(
-                title: tr("运行日志"),
-                subtitle:
-                    tr("保留最近 {0} 次启动 · 当前 {1} 次 / {2} 条", [AppLogger.maxSessions, AppLogger.instance.sessionCount, AppLogger.instance.totalEntryCount]),
-                glyph: AppIcons.logs,
-              ),
-              Row(
-                spacing: 8,
-                children: [
-                  Expanded(
-                    child: ui.TonalButton(
-                      label: tr("查看日志"),
-                      glyph: AppIcons.listLines,
-                      size: ui.TonalButtonSize.section,
-                      onPressed: _openAppLogsSheet,
-                    ),
-                  ),
-                  Expanded(
-                    child: ui.FilledButton(
-                      onPressed: _exportAppLogs,
-                      child: Text(tr("导出日志")),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+        DiagnosticCapture(store: store),
 
         DashboardCard(
           padding: const EdgeInsets.all(16),
@@ -946,150 +873,6 @@ class AboutPage extends StatelessWidget {
   }
 }
 
-class _AppLaunchLogsSheet extends StatefulWidget {
-  const _AppLaunchLogsSheet({
-    required this.store,
-    required this.onExport,
-  });
-
-  final RouterStore store;
-  final Future<void> Function() onExport;
-
-  @override
-  State<_AppLaunchLogsSheet> createState() => _AppLaunchLogsSheetState();
-}
-
-class _AppLaunchLogsSheetState extends State<_AppLaunchLogsSheet> {
-  int _selectedIdx = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = context.colorScheme;
-    return ListenableBuilder(
-      listenable: AppLogger.instance.revision,
-      builder: (context, _) {
-        // Show newest launch first for easy inspection.
-        final sessions = AppLogger.instance.sessions.reversed.toList();
-        if (_selectedIdx >= sessions.length) {
-          _selectedIdx = 0;
-        }
-        final active = sessions.isNotEmpty ? sessions[_selectedIdx] : null;
-        return FlClashSheetScaffold(
-          title: tr("应用启动日志（最近 {0} 次）", [AppLogger.maxSessions]),
-          pillActions: [
-            ui.IconButton(
-              tooltip: tr("复制全部日志"),
-              onPressed: () => copyWithToast(
-                context,
-                tr("启动日志"),
-                AppLogger.instance.buildExportText(),
-              ),
-              icon: const ui.GlyphIcon(ui.Glyphs.copy, size: 18),
-            ),
-            ui.IconButton(
-              tooltip: tr("导出日志文件"),
-              onPressed: () => unawaited(widget.onExport()),
-              icon: const ui.GlyphIcon(AppIcons.download, size: 18),
-            ),
-          ],
-          children: [
-            Row(
-              spacing: 8,
-              children: [
-                Expanded(
-                  child: ui.FilledButton(
-                    onPressed: () => unawaited(widget.onExport()),
-                    child: Text(tr("导出 .log 文件")),
-                  ),
-                ),
-                ui.TonalButton(
-                  label: tr("清空日志"),
-                  onPressed: () async {
-                    final ok = await showConfirmDialog(
-                      context,
-                      title: tr("清空运行日志"),
-                      message: tr("确定清空已保留的历史启动日志？"),
-                      confirmLabel: tr("清空"),
-                      destructive: true,
-                    );
-                    if (ok) {
-                      await AppLogger.instance.clearAll();
-                    }
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (sessions.isEmpty)
-              DashboardBlock(
-                padding: const EdgeInsets.all(20),
-                child: Center(
-                  child: Text(
-                    tr("暂无日志记录"),
-                    style: ui.AppTextStyle.footnote
-                        .of(context)
-                        .copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ),
-              )
-            else ...[
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (var i = 0; i < sessions.length; i++)
-                    ui.Chip(
-                      label: i == 0
-                          ? tr("本次启动 ({0})", [sessions[i].entries.length])
-                          : tr("前第 {0} 次 ({1})", [i, sessions[i].entries.length]),
-                      selected: _selectedIdx == i,
-                      onPressed: () => setState(() => _selectedIdx = i),
-                    ),
-                ],
-              ),
-              if (active != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  tr("启动时间：{0} · {1} ({2})", [active.startedAt, active.appVersion, active.platform]),
-                  style: ui.AppTextStyle.caption1
-                      .of(context)
-                      .toTabular
-                      .copyWith(color: cs.onSurfaceVariant),
-                ),
-                const SizedBox(height: 8),
-                DashboardCard(
-                  radius: 18,
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 5,
-                    children: [
-                      for (final line in active.entries.reversed)
-                        Text(
-                          line,
-                          style: ui.AppTextStyle.caption2
-                              .of(context)
-                              .copyWith(
-                                fontFamily: 'monospace',
-                                color: line.contains('[ERROR]')
-                                    ? cs.destructive
-                                    : (line.contains('[WARN]')
-                                          ? cs.warning
-                                          : cs.onSurfaceVariant),
-                              ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ],
-        );
-      },
-    );
-  }
-}
-
 class _SettingsNavRow extends StatelessWidget {
   const _SettingsNavRow({
     required this.glyph,
@@ -1313,22 +1096,24 @@ class _ServicesPageState extends State<ServicesPage> {
           }
           final q = _query.trim().toLowerCase();
           final all = store.services.where((s) {
-            if (_statusFilter == 'running' && !s.running) return false;
-            if (_statusFilter == 'stopped' && s.running) return false;
+            if (_statusFilter == 'running' && (!s.statusKnown || !s.running)) return false;
+            if (_statusFilter == 'stopped' && (!s.statusKnown || s.running)) return false;
             return q.isEmpty || s.name.toLowerCase().contains(q);
           }).toList();
           final core = all.where((s) => _coreNames.contains(s.name)).toList();
           final running = all
-              .where((s) => !_coreNames.contains(s.name) && s.running)
+              .where((s) => !_coreNames.contains(s.name) && s.statusKnown && s.running)
               .toList();
           final stopped = all
-              .where((s) => !_coreNames.contains(s.name) && !s.running)
+              .where((s) => !_coreNames.contains(s.name) && s.statusKnown && !s.running)
               .toList();
 
+          final unknown = all.where((s) => !_coreNames.contains(s.name) && !s.statusKnown).toList();
           final buckets = <(String key, String label, List<RouterService> list)>[
             if (core.isNotEmpty) ('core', tr("核心服务"), core),
             if (running.isNotEmpty) ('running', tr("运行中"), running),
             if (stopped.isNotEmpty) ('stopped', tr("已停止"), stopped),
+            if (unknown.isNotEmpty) ('unknown', tr("状态未知"), unknown),
           ];
 
           return CustomScrollView(
@@ -1392,9 +1177,13 @@ class _ServicesPageState extends State<ServicesPage> {
                                 width: 8,
                                 height: 8,
                                 decoration: BoxDecoration(
-                                  color: svc.running
-                                      ? cs.success
-                                      : cs.outlineVariant,
+                                  color: svc.name == 'homeproxy'
+                                      ? (svc.homeProxyStatus?.known == true &&
+                                          (svc.homeProxyStatus!.clientRunning ||
+                                              svc.homeProxyStatus!.serverRunning)
+                                          ? cs.success : cs.outlineVariant)
+                                      : (!svc.statusKnown ? cs.outlineVariant : svc.running
+                                          ? cs.success : cs.outlineVariant),
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -1414,7 +1203,7 @@ class _ServicesPageState extends State<ServicesPage> {
                                       ),
                                     ),
                                     Text(
-                                      '${svc.running ? tr("运行中") : tr("已停止")} · ${svc.enabled ? tr("自启") : tr("手动")}',
+                                      '${svc.statusDescription} · ${svc.enabled ? tr("自启") : tr("手动")}',
                                       style: ui.AppTextStyle.caption2
                                           .of(context)
                                           .copyWith(color: cs.onSurfaceVariant),
@@ -1427,7 +1216,7 @@ class _ServicesPageState extends State<ServicesPage> {
                                   padding: EdgeInsets.symmetric(horizontal: 10),
                                   child: ui.ActivityIndicator(size: 18),
                                 )
-                              else
+                              else if (svc.statusKnown)
                                 ui.PopupAnchor(
                                   targetBuilder: (open) => ui.TonalButton(
                                     label: svc.running ? tr("管理") : tr("启动"),
@@ -1838,7 +1627,11 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
   Future<void> _startOnlineUpgrade() async {
     dismissKeyboardFocus();
     final release = widget.store.maofanLatestRelease;
-    final targetVer = release?.version ?? '';
+    final installed = widget.store.maofanInstalledVersion;
+    final targetVer = release == null ? '' :
+        installed.isNotEmpty && RouterStore.compareSemver(release.version, installed) < 0
+            ? installed : release.version;
+    final targetGen = widget.store.sessionGen;
     final ok = await showConfirmDialog(
       context,
       title: tr("在线升级 MaoFan"),
@@ -1847,8 +1640,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
           : tr("即将在线升级路由器上的 MaoFan 插件（{0}）。\n升级末尾将自动重载服务，期间连接可能短暂中断。", [_useMirror ? tr("使用国内加速镜像") : tr("直连 GitHub")]),
       confirmLabel: tr("开始升级"),
     );
-    if (!ok || !mounted) return;
-    final targetGen = widget.store.sessionGen;
+    if (!ok || !mounted || widget.store.sessionGen != targetGen) return;
     setState(() {
       _startingUpgrade = true;
       _pollTransientErrors = 0;
@@ -1896,7 +1688,7 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
 
   Future<void> _runSshFallbackUpgrade() async {
     dismissKeyboardFocus();
-    final release = widget.store.maofanLatestRelease;
+    final targetGen = widget.store.sessionGen;
     final ok = await showConfirmDialog(
       context,
       title: tr("通过 SSH 一键升级 MaoFan"),
@@ -1904,13 +1696,11 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
           tr("当前路由器尚未包含 MaoFan 1.2.0 在线升级接口，将通过 SSH 执行官方安装脚本（{0}）升级至最新版本。", [_useMirror ? tr("国内镜像") : tr("GitHub 源")]),
       confirmLabel: tr("执行 SSH 升级"),
     );
-    if (!ok || !mounted) return;
-    final targetGen = widget.store.sessionGen;
+    if (!ok || !mounted || widget.store.sessionGen != targetGen) return;
     setState(() => _sshUpgrading = true);
     try {
       final res = await widget.store.runMaofanSshUpgrade(
         useMirror: _useMirror,
-        installCmd: _useMirror ? release?.installCmd : null,
       );
       if (!mounted || widget.store.sessionGen != targetGen) return;
       setState(() {
@@ -2097,8 +1887,8 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
     final hasNewer =
         release != null &&
         release.version.isNotEmpty &&
-        (installedVer.isEmpty ||
-            RouterStore.compareSemver(release.version, installedVer) > 0);
+        installedVer.isNotEmpty &&
+        RouterStore.compareSemver(release.version, installedVer) > 0;
     final upg = _upgradeStatus;
     final isUpgrading = _startingUpgrade || (upg?.isRunning ?? false);
     final bottomPad = MediaQuery.paddingOf(context).bottom;
@@ -2481,12 +2271,9 @@ class _MaofanSettingsPageState extends State<MaofanSettingsPage> {
                     ),
                     right: ui.OutlinedButton(
                       onPressed: () {
-                        final cmd =
-                            (release?.installCmd.trim().isNotEmpty ?? false)
-                            ? release!.installCmd.trim()
-                            : (_useMirror
+                        final cmd = _useMirror
                                   ? MaofanReleaseInfo.defaultInstallCmd
-                                  : MaofanReleaseInfo.directInstallCmd);
+                                  : MaofanReleaseInfo.directInstallCmd;
                         unawaited(copyWithToast(context, tr("安装命令"), cmd));
                       },
                       child: Text(tr("复制安装命令")),

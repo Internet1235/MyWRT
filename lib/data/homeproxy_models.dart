@@ -8,6 +8,7 @@ class HomeProxySummary {
   const HomeProxySummary({
     this.installed = false,
     this.running = false,
+    this.statusKnown = true,
     this.serverRunning = false,
     this.enabled = false,
     this.version,
@@ -24,6 +25,7 @@ class HomeProxySummary {
   });
 
   final bool installed;
+  final bool statusKnown;
   final bool running; // `sing-box-c` client instance
   final bool serverRunning; // `sing-box-s` server instance
   final bool enabled; // rc autostart
@@ -45,6 +47,7 @@ class HomeProxySummary {
   HomeProxySummary copyWith({
     bool? installed,
     bool? running,
+    bool? statusKnown,
     bool? serverRunning,
     bool? enabled,
     String? version,
@@ -61,6 +64,7 @@ class HomeProxySummary {
   }) => HomeProxySummary(
     installed: installed ?? this.installed,
     running: running ?? this.running,
+    statusKnown: statusKnown ?? this.statusKnown,
     serverRunning: serverRunning ?? this.serverRunning,
     enabled: enabled ?? this.enabled,
     version: version ?? this.version,
@@ -79,6 +83,7 @@ class HomeProxySummary {
   Map<String, dynamic> toJson() => {
     'installed': installed,
     'running': running,
+    'statusKnown': statusKnown,
     'serverRunning': serverRunning,
     'enabled': enabled,
     'version': version,
@@ -97,8 +102,10 @@ class HomeProxySummary {
   factory HomeProxySummary.fromJson(Map<String, dynamic> json) =>
       HomeProxySummary(
         installed: asBool(json['installed']),
-        running: asBool(json['running']),
-        serverRunning: asBool(json['serverRunning']),
+        running: asBool(json['statusKnown']) && asBool(json['running']),
+        statusKnown: asBool(json['statusKnown']),
+        serverRunning:
+            asBool(json['statusKnown']) && asBool(json['serverRunning']),
         enabled: asBool(json['enabled']),
         version: asStr(json['version']),
         coreVersion: asStr(json['coreVersion']),
@@ -323,6 +330,7 @@ class HomeProxyConfig {
   const HomeProxyConfig({
     this.installed = false,
     this.running = false,
+    this.statusKnown = true,
     this.serverRunning = false,
     this.enabled = false,
     this.version,
@@ -359,6 +367,7 @@ class HomeProxyConfig {
   });
 
   final bool installed;
+  final bool statusKnown;
   final bool running;
   final bool serverRunning;
   final bool enabled;
@@ -397,6 +406,7 @@ class HomeProxyConfig {
   HomeProxyConfig copyWith({
     bool? installed,
     bool? running,
+    bool? statusKnown,
     bool? serverRunning,
     bool? enabled,
     String? version,
@@ -433,6 +443,7 @@ class HomeProxyConfig {
   }) => HomeProxyConfig(
     installed: installed ?? this.installed,
     running: running ?? this.running,
+    statusKnown: statusKnown ?? this.statusKnown,
     serverRunning: serverRunning ?? this.serverRunning,
     enabled: enabled ?? this.enabled,
     version: version ?? this.version,
@@ -568,6 +579,7 @@ class HomeProxyConfig {
   HomeProxySummary toSummary() => HomeProxySummary(
     installed: installed,
     running: running,
+    statusKnown: statusKnown,
     serverRunning: serverRunning,
     enabled: enabled,
     version: version,
