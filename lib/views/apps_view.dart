@@ -28,12 +28,13 @@ export 'homeproxy/homeproxy_workspace.dart' show HomeProxyPage;
 export 'openclash/openclash_workspace.dart' show OpenClashPage;
 export 'passwall/passwall_workspace.dart' show PassWallPage;
 
-Future<void> openVerifiedOpenClash(
+void openVerifiedOpenClash(
   BuildContext context, RouterStore store, VoidCallback open,
-) async {
-  final allowed = await OpenClashController.canOpenManagement(store);
+) {
+  final allowed = OpenClashController.canShowManagementShell(store);
   if (!context.mounted || store.isDisposed) return;
   if (allowed) {
+    AppLogger.instance.event('openclash.entry.tap');
     open();
   } else {
     showToast(context, tr('无法确认 OpenClash 控制器归属'));
@@ -432,7 +433,7 @@ class _AppsViewState extends State<AppsView> {
                 restartLabel: tr("重启核心"),
                 openLabel: tr("控制面板"),
                 onOpen: (open) => openVerifiedOpenClash(context, store, open),
-                openBuilder: (_, _) => OpenClashPage(store: store),
+                openBuilder: (_, _) => OpenClashPage(store: store, verifyAtEntry: true),
               ),
             ],
             for (final plugin in store.plugins) ...[

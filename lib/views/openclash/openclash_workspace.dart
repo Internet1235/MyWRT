@@ -36,10 +36,12 @@ class OpenClashPage extends StatefulWidget {
     required this.store,
     this.mihomoClientFactory,
     this.plugin,
+    this.verifyAtEntry = false,
   });
 
   final RouterStore store;
   final PluginRuntime? plugin;
+  final bool verifyAtEntry;
   final MihomoClientFactory? mihomoClientFactory;
 
   @override
@@ -52,6 +54,7 @@ class _OpenClashPageState extends State<OpenClashPage>
     store: widget.store,
     clientFactory: widget.mihomoClientFactory,
     initialPlugin: widget.plugin,
+    verifyAtEntry: widget.verifyAtEntry,
   );
   late final PageController _pageController = PageController();
   final List<ScrollController> _scrolls = List.generate(
@@ -78,6 +81,26 @@ class _OpenClashPageState extends State<OpenClashPage>
   late final MergedListenable _barListenable;
 
   int _selected = 0;
+  Animation<double>? _navigation;
+  bool _navigationReported = false;
+  bool _trustedFrameScheduled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = ModalRoute.of(context)?.animation;
+    if (identical(next, _navigation)) return;
+    _navigation?.removeStatusListener(_navigationStatus);
+    _navigation = next;
+    next?.addStatusListener(_navigationStatus);
+    if (next != null) _navigationStatus(next.status);
+  }
+
+  void _navigationStatus(AnimationStatus status) {
+    if (_navigationReported || status != AnimationStatus.completed) return;
+    _navigationReported = true;
+    AppLogger.instance.event('openclash.page.navigationComplete');
+  }
 
   List<String> get _tabTitles => [
     _ctrl.panelTitle,
@@ -101,6 +124,12 @@ class _OpenClashPageState extends State<OpenClashPage>
       _rulesSearchVisible,
     ]);
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        AppLogger.instance.event('openclash.page.firstFrame',
+          {'entry':_ctrl.entry.value.name});
+      }
+    });
     unawaited(_ctrl.init());
   }
 
@@ -109,6 +138,7 @@ class _OpenClashPageState extends State<OpenClashPage>
     AppLogger.instance.event('openclash.page.close', {
       'plugin': _ctrl.initialPlugin?.id ?? 'openclash',
     });
+    _navigation?.removeStatusListener(_navigationStatus);
     WidgetsBinding.instance.removeObserver(this);
     _barListenable.dispose();
     _tabNotifier.dispose();
@@ -561,7 +591,137 @@ class _OpenClashPageState extends State<OpenClashPage>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<ManagementEntry>(
+    valueListenable: _ctrl.entry,
+    builder: (context, state, _) {
+      if (state == ManagementEntry.ready) {
+        if (!_trustedFrameScheduled && widget.verifyAtEntry) {
+          _trustedFrameScheduled = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _ctrl.entry.value == ManagementEntry.ready) {
+              AppLogger.instance.event('openclash.page.trustedFrame');
+            }
+          });
+        }
+        return Semantics(
+          container: true,
+          explicitChildNodes: true,
+          identifier: 'openclash_overview_ready',
+          child: _workspace(context),
+        );
+      }
+      // Never expose management menus, cached data or operations on a shell
+      // awaiting its *own* fresh router/service proof.
+      return ui.PrismScaffold(
+        backgroundColor: ui.SurfaceLevel.page.colorOf(context.colorScheme),
+        topBackdrop: const TopThemeGradient(),
+        bar: FlClashSearchScaffoldBar(
+          title: Text(_ctrl.panelTitle),
+          searchOpen: _idleSearchVisible,
+          searchController: _idleSearchCtrl,
+          searchHint: '',
+          onCloseSearch: () {},
+          pillActionsBuilder: (_) => const [],
+          menuBuilder: (_) => null,
+        ),
+        body: state == ManagementEntry.verifying
+            ? _unverifiedOverview(context)
+            : Center(child: Text(tr('无法确认 OpenClash 控制器归属'))),
+      );
+    },
+  );
+
+  List<ui.NavigationDockDestination> get _destinations => [
+    ui.NavigationDockDestination(glyph: AppIcons.dashboard, label: tr("概览")),
+    ui.NavigationDockDestination(glyph: AppIcons.globe, label: tr("代理")),
+    ui.NavigationDockDestination(
+      glyph: AppIcons.connections,
+      label: tr("实时连接"),
+    ),
+    ui.NavigationDockDestination(glyph: AppIcons.rules, label: tr("规则")),
+  ];
+
+  /// Only geometry and fixed labels: the real workspace is not mounted,
+  /// no service/network state can be painted, and no operation is reachable.
+  Widget _unverifiedOverview(BuildContext context) {
+    Widget metric(String title) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 5,
+        children: [
+          Text(tr(title), style: ui.AppTextStyle.caption1.of(context)),
+          Text('—', style: ui.AppTextStyle.headline.of(context)),
+        ],
+      ),
+    );
+    return Semantics(
+      container: true,
+      identifier: 'openclash_verifying',
+      explicitChildNodes: true,
+      child: Stack(
+        children: [
+          ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              MediaQuery.paddingOf(context).top + 8,
+              16,
+              114,
+            ),
+            children: [
+              DashboardCard(
+                radius: 24,
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 16,
+                  children: [
+                    Row(
+                      spacing: 10,
+                      children: [
+                        const ui.ActivityIndicator(),
+                        Expanded(
+                          child: Text(
+                            tr('正在验证服务归属'),
+                            style: ui.AppTextStyle.headline.of(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(children: [metric('上行'), metric('下行'), metric('核心内存')]),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              DashboardCard(
+                radius: 24,
+                padding: const EdgeInsets.all(16),
+                child: Row(children: [metric('出站模式'), metric('活动连接')]),
+              ),
+            ],
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: ExcludeSemantics(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0.65,
+                  child: ui.NavigationDock(
+                    destinations: _destinations,
+                    selectedIndex: 0,
+                    onSelected: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _workspace(BuildContext context) {
     final cs = context.colorScheme;
 
     return ui.PrismScaffold(
@@ -675,24 +835,7 @@ class _OpenClashPageState extends State<OpenClashPage>
               valueListenable: _dockCollapse,
               builder: (_, compact, _) => ui.NavigationDock(
                 compact: compact,
-                destinations: [
-                  ui.NavigationDockDestination(
-                    glyph: AppIcons.dashboard,
-                    label: tr("概览"),
-                  ),
-                  ui.NavigationDockDestination(
-                    glyph: AppIcons.globe,
-                    label: tr("代理"),
-                  ),
-                  ui.NavigationDockDestination(
-                    glyph: AppIcons.connections,
-                    label: tr("实时连接"),
-                  ),
-                  ui.NavigationDockDestination(
-                    glyph: AppIcons.rules,
-                    label: tr("规则"),
-                  ),
-                ],
+                destinations: _destinations,
                 selectedIndex: _selected,
                 onSelected: _selectTab,
               ),

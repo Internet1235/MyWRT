@@ -21,12 +21,15 @@ extension UbusOpenClashExtensions on UbusClient {
   /// service running status directly over `/ubus`.
   Future<OpenClashUciConfig> fetchOpenClashUciConfig({
     List<RouterService>? cachedServices,
+    void Function(Future<OpenClashUciConfig> Function() load)?
+    onDeferredInventory,
   }) => AppLogger.instance.trace(
     'openclash.uci.fetchOpenClashUciConfig',
     () async {
-      final svcs = cachedServices != null && cachedServices.isNotEmpty
-          ? cachedServices
-          : await fetchServices().catchError((_) => const <RouterService>[]);
+      final svcs =
+          cachedServices ??
+          await fetchInitRows(const {'openclash'})
+              .catchError((_) => const <RouterService>[]);
       RouterService? oc;
       for (final s in svcs) {
         if (s.name == 'openclash') {
@@ -36,12 +39,9 @@ extension UbusOpenClashExtensions on UbusClient {
       }
 
       final uciAllFuture = tryUciGet('openclash');
-      final filesFuture = _listOpenClashConfigs();
-      final verFuture = readOpenClashPluginVersion();
+      final stateFuture = isDemo ? null : openClashState(oc);
 
       final uciAll = await uciAllFuture;
-      final rawFiles = await filesFuture;
-      final pluginVersion = await verFuture;
 
       if (oc == null && uciAll.isEmpty) {
         return const OpenClashUciConfig(installed: false);
@@ -85,66 +85,85 @@ extension UbusOpenClashExtensions on UbusClient {
 
       final activePath = asStr(mainSec['config_path']) ?? '';
       final activeBase = activePath.split('/').last;
-      final profiles = <OpenClashConfigProfile>[
-        for (final f in rawFiles)
-          OpenClashConfigProfile(
-            name: f.name,
-            path: f.path,
-            size: f.size,
-            mtime: f.mtime,
-            active: f.path == activePath || f.name == activeBase,
-          ),
-      ];
+      final state = await stateFuture;
+      OpenClashUciConfig assemble(
+        List<OpenClashConfigProfile> rawFiles,
+        String? pluginVersion,
+      ) {
+        final profiles = <OpenClashConfigProfile>[
+          for (final f in rawFiles)
+            OpenClashConfigProfile(
+              name: f.name,
+              path: f.path,
+              size: f.size,
+              mtime: f.mtime,
+              active: f.path == activePath || f.name == activeBase,
+            ),
+        ];
 
-      final state = isDemo ? null : await openClashState(oc);
-      return OpenClashUciConfig(
-        installed: true,
-        owner: state?.owner,
-        statusKnown: state?.known ?? true,
-        running: isDemo ? (oc?.running ?? false) : state?.owner != null,
-        enabled: oc?.enabled ?? false,
-        uciEnable: asBool(mainSec['enable']),
-        enMode: asStr(mainSec['en_mode']) ?? 'fake-ip',
-        operationMode: asStr(mainSec['operation_mode']) ?? 'rule',
-        cnPort: asInt(mainSec['cn_port']) ?? 9090,
-        dashboardPassword: asStr(mainSec['dashboard_password']) ?? '',
-        configPath: activePath,
-        enableMetaCore: asBool(mainSec['enable_meta_core'], fallback: true),
-        enableUdpProxy: asBool(mainSec['enable_udp_proxy'], fallback: true),
-        ipv6Enable: asBool(mainSec['ipv6_enable']),
-        ipv6Dns: asBool(mainSec['ipv6_dns']),
-        enableCustomDns: asBool(mainSec['enable_custom_dns']),
-        disableUdpQuic: asBool(mainSec['disable_udp_quic']),
-        enableTcpConcurrent: asBool(mainSec['enable_tcp_concurrent']),
-        smallFlashMemory: asBool(mainSec['small_flash_memory']),
-        intranetAllowed: asBool(mainSec['intranet_allowed']),
-        findProcessMode: asStr(mainSec['find_process_mode']) ?? 'off',
-        logLevel: asStr(mainSec['log_level']) ?? 'info',
-        stackType: asStr(mainSec['stack_type']) ?? 'system',
-        httpPort: asInt(mainSec['http_port']) ?? 7890,
-        socksPort: asInt(mainSec['socks_port']) ?? 7891,
-        mixedPort: asInt(mainSec['mixed_port']) ?? 7893,
-        redirPort: asInt(mainSec['redir_port']) ?? 7892,
-        tproxyPort: asInt(mainSec['tproxy_port']) ?? 7895,
-        dnsPort: asInt(mainSec['dns_port']) ?? 7874,
-        autoUpdate: asBool(mainSec['auto_update']),
-        autoUpdateGeoip: asBool(
-          mainSec['geoip_auto_update'] ?? mainSec['auto_update_geoip'],
-        ),
-        autoUpdateGeosite: asBool(mainSec['geosite_auto_update']),
-        autoUpdateChnroute: asBool(mainSec['chnr_auto_update']),
-        releaseBranch:
-            (asStr(mainSec['release_branch']) ?? 'master')
-                    .trim()
-                    .toLowerCase() ==
-                'dev'
-            ? 'dev'
-            : 'master',
-        smartEnable: asBool(mainSec['smart_enable']),
-        pluginVersion: pluginVersion,
-        configFiles: profiles,
-        subscriptions: subs,
-      );
+        return OpenClashUciConfig(
+          installed: true,
+          owner: state?.owner,
+          statusKnown: state?.known ?? true,
+          running: isDemo ? (oc?.running ?? false) : state?.owner != null,
+          enabled: oc?.enabled ?? false,
+          uciEnable: asBool(mainSec['enable']),
+          enMode: asStr(mainSec['en_mode']) ?? 'fake-ip',
+          operationMode: asStr(mainSec['operation_mode']) ?? 'rule',
+          cnPort: asInt(mainSec['cn_port']) ?? 9090,
+          dashboardPassword: asStr(mainSec['dashboard_password']) ?? '',
+          configPath: activePath,
+          enableMetaCore: asBool(mainSec['enable_meta_core'], fallback: true),
+          enableUdpProxy: asBool(mainSec['enable_udp_proxy'], fallback: true),
+          ipv6Enable: asBool(mainSec['ipv6_enable']),
+          ipv6Dns: asBool(mainSec['ipv6_dns']),
+          enableCustomDns: asBool(mainSec['enable_custom_dns']),
+          disableUdpQuic: asBool(mainSec['disable_udp_quic']),
+          enableTcpConcurrent: asBool(mainSec['enable_tcp_concurrent']),
+          smallFlashMemory: asBool(mainSec['small_flash_memory']),
+          intranetAllowed: asBool(mainSec['intranet_allowed']),
+          findProcessMode: asStr(mainSec['find_process_mode']) ?? 'off',
+          logLevel: asStr(mainSec['log_level']) ?? 'info',
+          stackType: asStr(mainSec['stack_type']) ?? 'system',
+          httpPort: asInt(mainSec['http_port']) ?? 7890,
+          socksPort: asInt(mainSec['socks_port']) ?? 7891,
+          mixedPort: asInt(mainSec['mixed_port']) ?? 7893,
+          redirPort: asInt(mainSec['redir_port']) ?? 7892,
+          tproxyPort: asInt(mainSec['tproxy_port']) ?? 7895,
+          dnsPort: asInt(mainSec['dns_port']) ?? 7874,
+          autoUpdate: asBool(mainSec['auto_update']),
+          autoUpdateGeoip: asBool(
+            mainSec['geoip_auto_update'] ?? mainSec['auto_update_geoip'],
+          ),
+          autoUpdateGeosite: asBool(mainSec['geosite_auto_update']),
+          autoUpdateChnroute: asBool(mainSec['chnr_auto_update']),
+          releaseBranch:
+              (asStr(mainSec['release_branch']) ?? 'master')
+                      .trim()
+                      .toLowerCase() ==
+                  'dev'
+              ? 'dev'
+              : 'master',
+          smartEnable: asBool(mainSec['smart_enable']),
+          pluginVersion: pluginVersion,
+          configFiles: profiles,
+          subscriptions: subs,
+        );
+      }
+
+      Future<OpenClashUciConfig> readInventory() async {
+        final (files, version) = await (
+          _listOpenClashConfigs(),
+          readOpenClashPluginVersion(),
+        ).wait;
+        return assemble(files, version);
+      }
+
+      if (onDeferredInventory != null) {
+        onDeferredInventory(readInventory);
+        return assemble(const [], null);
+      }
+      return readInventory();
     },
   );
 

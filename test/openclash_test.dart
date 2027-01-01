@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -33,6 +34,8 @@ class _MockMihomoServer {
   final List<String> closedConnectionIds = [];
   final Set<WebSocket> _sockets = {};
   bool includeSecondConnection = true;
+  Completer<void>? holdHeavyData;
+  final heldPaths=<String>{};
 
   String get baseUrl => 'http://127.0.0.1:${server.port}';
 
@@ -63,6 +66,11 @@ class _MockMihomoServer {
       req.response.write(jsonEncode({'message': 'Unauthorized'}));
       await req.response.close();
       return;
+    }
+
+    if (method=='GET' && const {'/rules','/providers/proxies','/providers/rules'}.contains(path) && holdHeavyData != null) {
+      heldPaths.add(path);
+      await holdHeavyData!.future;
     }
 
     if (WebSocketTransformer.isUpgradeRequest(req)) {
@@ -488,6 +496,9 @@ class _FakeOpenClashUbusClient extends UbusClient {
     );
   }
 
+  Completer<void>? holdVersion, holdInventory, holdInitRows;
+  bool waitingOnVersion = false, waitingOnInventory = false;
+  bool advertiseUnrelated = false;
   final int cnPort;
   bool running = true;
   String activeConfigPath = '/etc/openclash/config/main.yaml';
@@ -516,7 +527,11 @@ class _FakeOpenClashUbusClient extends UbusClient {
     Map<String, dynamic> args = const {},
   ]) async {
     if (object == 'rc' && method == 'list') {
+      if (holdInitRows != null) await holdInitRows!.future;
       return {
+        if (advertiseUnrelated) ...{
+          'firewall':{'running':true},'homeproxy':{'running':true},
+        },
         'openclash': {'start': 99, 'enabled': true, 'running': running},
       };
     }
@@ -592,6 +607,10 @@ class _FakeOpenClashUbusClient extends UbusClient {
     if (object == 'file' &&
         method == 'list' &&
         args['path'] == '/etc/openclash/config') {
+      if (holdInventory != null) {
+        waitingOnInventory = true;
+        await holdInventory!.future;
+      }
       return {
         'entries': [
           for (final entry in yamlFiles.entries)
@@ -607,8 +626,13 @@ class _FakeOpenClashUbusClient extends UbusClient {
     if (object == 'file' && method == 'read') {
       final p = args['path']?.toString() ?? '';
       if (p == '/tmp/openclash.log') return {'data': runLog};
-      if (p == '/etc/openclash/openclash_version')
+      if (p == '/etc/openclash/openclash_version') {
+        if (holdVersion != null) {
+          waitingOnVersion = true;
+          await holdVersion!.future;
+        }
         return {'data': 'v0.46.086-beta'};
+      }
       if (yamlFiles.containsKey(p)) return {'data': yamlFiles[p]!};
       return {'data': ''};
     }
@@ -672,6 +696,111 @@ void main() {
   tearDownAll(() => HttpOverrides.global = prevHttpOverrides);
 
   group('OpenClash & Mihomo End-to-End Integration', () {
+    testWidgets(
+      'first frame has a read-only overview skeleton even with pending router RPC',
+      (tester) async {
+        final fake = _FakeOpenClashUbusClient(cnPort: 9090);
+        final store = RouterStore(client: fake, prefs: PrefsStore.inMemory())
+          ..host = 'http://127.0.0.1'
+          ..loggedIn = true
+          ..initialized = true;
+        addTearDown(store.dispose);
+        store.openClash = await fake.fetchOpenClashSummary(null);
+        final blocked = fake.holdInitRows = Completer<void>();
+        final scheme = ui.ColorScheme.fromSeed(
+          seedColor: const Color(0xff2763cc),
+        );
+        await tester.pumpWidget(
+          ui.PrismApp(
+            theme: ui.ThemeData(colorScheme: scheme),
+            locale: const Locale('zh', 'CN'),
+            supportedLocales: const [Locale('zh', 'CN')],
+            localizationsDelegates: const [
+              MaofanLocalizationsDelegate(),
+              GlobalWidgetsLocalizations.delegate,
+            ],
+            builder: (ctx, child) => ui.ViewScope(
+              size: MediaQuery.sizeOf(ctx),
+              isMobile: true,
+              child: child!,
+            ),
+            home: OpenClashPage(store: store, verifyAtEntry: true),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('正在验证服务归属'), findsOneWidget);
+        expect(find.text('上行'), findsOneWidget);
+        expect(find.text('main.yaml'), findsNothing);
+        expect(find.text('OpenClash 常用管理'), findsNothing);
+        expect(find.text('面板已连接'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        fake.running = false;
+        blocked.complete();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test('verified overview receives real WS samples while the inactive rules/providers stay blocked', () async {
+      final server = _MockMihomoServer()..holdHeavyData = Completer<void>();
+      await server.start();
+      addTearDown(server.close);
+      final fake = _FakeOpenClashUbusClient(cnPort: server.server.port);
+      final store = RouterStore(client: fake, prefs: PrefsStore.inMemory())
+        ..host = 'http://127.0.0.1'
+        ..loggedIn = true
+        ..initialized = true;
+      addTearDown(store.dispose);
+      store.openClash = await fake.fetchOpenClashSummary(null);
+      expect(OpenClashController.canShowManagementShell(store), isTrue);
+      fake.advertiseUnrelated = true;
+      fake.holdInventory = Completer<void>();
+      fake.holdVersion = Completer<void>();
+      final ctrl = OpenClashController(store: store, verifyAtEntry: true);
+      addTearDown(ctrl.dispose);
+      expect(ctrl.entry.value, ManagementEntry.verifying);
+      var finished = false;
+      final progress = ctrl.init().then((_) {
+        finished = true;
+      });
+      try {
+        final stop = DateTime.now().add(const Duration(seconds: 4));
+        while ((ctrl.trafficHistory.isEmpty ||
+                ctrl.memory.inuse != 38400000 ||
+                server.heldPaths.length < 2) &&
+            DateTime.now().isBefore(stop)) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(ctrl.entry.value, ManagementEntry.ready);
+        expect(ctrl.mihomoConnected, isTrue);
+        expect(server.heldPaths, containsAll(['/rules', '/providers/proxies']));
+        expect(finished, isFalse);
+        expect(fake.waitingOnVersion && fake.waitingOnInventory, isTrue);
+        expect(ctrl.loadingConfigInventory, isTrue);
+        expect(ctrl.uci.configFiles, isEmpty);
+        expect(
+          fake.executedScripts.any((line) => line.contains('__MYWRT_FW4__')),
+          isFalse,
+        );
+        expect(ctrl.trafficHistory, isNotEmpty);
+        expect(ctrl.memory.inuse, 38400000);
+        ctrl.setActiveTab(3);
+        expect(ctrl.rules, isEmpty);
+      } finally {
+        server.holdHeavyData!.complete();
+        fake.holdVersion!.complete();
+        fake.holdInventory!.complete();
+        await progress;
+      }
+      expect(ctrl.activeTab, 3);
+      expect(ctrl.loadingConfigInventory, isFalse);
+      expect(ctrl.uci.configFiles.length, 2);
+      expect(ctrl.uci.pluginVersion, 'v0.46.086-beta');
+      expect(ctrl.rules.length, 4);
+      expect(ctrl.proxyProviders.length, 1);
+      expect(ctrl.ruleProviders.length, 1);
+    });
+
     test('UbusOpenClashExtensions & OpenClashController cover all REST/WS/UCI operations', () async {
       final mihomoServer = _MockMihomoServer();
       await mihomoServer.start();

@@ -12,6 +12,7 @@ import 'models.dart';
 import 'plugin_runtime.dart';
 import 'security_utils.dart';
 import 'ubus_openclash_ext.dart';
+import 'ubus_openwrt_ext.dart' show CommandExecResult;
 import 'ssh_service.dart';
 
 part 'openwrt_fallback.dart';
@@ -72,6 +73,71 @@ class UbusClient {
   final Set<String> _sshStagedUciConfigs = <String>{};
   Future<void>? _loginInFlight;
 
+  // Login rotation alone doesn't change a router/account binding. Explicit
+  // login, logout, adoption, credentials, profile and client disposal do.
+  int _authBinding = 0;
+  int get authBinding => _authBinding;
+  final _inspectionParams = Set<Map<String, dynamic>>.identity();
+  final _inspectionSsh = RuntimeSshLease();
+  ({String sid, DateTime expires})? _restrictedShell;
+
+  void _endBinding() {
+    ++_authBinding;
+    _restrictedShell = null;
+    _inspectionSsh.clear();
+  }
+
+  Future<CommandExecResult> runRuntimeInspection(
+    RuntimeInspection inspection,
+  ) async {
+    final params = <String, dynamic>{
+      'command': '/bin/sh',
+      'params': ['-c', inspection.script, 'mywrt', inspection.id],
+    };
+    _inspectionParams.add(params);
+    try {
+      final result = await call('file', 'exec', params);
+      final code = asInt(result['code']) ?? -1;
+      return (
+        ok: code == 0,
+        code: code,
+        stdout: asStr(result['stdout']) ?? '',
+        stderr: asStr(result['stderr']) ?? '',
+      );
+    } finally {
+      _inspectionParams.remove(params);
+    }
+  }
+
+  // On rpcd an expired SID and an ACL-denied file.exec both return status
+  // 6/-32002. Check a protected, read-only operation with *both* SIDs:
+  // if the anonymous session can also read it, it proves nothing. Never
+  // use the system.board contents, a successful ping or an old verdict.
+  Future<bool> _sidActiveForFallback(String sid) async {
+    final binding = _authBinding, base = _baseUrl;
+    Future<bool> check(String id, bool anonymous) async {
+      try {
+        final res = await _rawCall(sid: id, object: 'system', method: 'board');
+        return !anonymous &&
+            (res['model'] is String || res['board_name'] is String);
+      } on UbusException catch (e) {
+        return anonymous && (e.code == -32002 || e.code == 6);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    final approvals = await Future.wait([
+      check(_zeroSid, true),
+      check(sid, false),
+    ]);
+    return !_disposed &&
+        _sid == sid &&
+        _baseUrl == base &&
+        _authBinding == binding &&
+        approvals.every((x) => x);
+  }
+
   String get baseUrl => _baseUrl;
   String get username => _username;
   String? get sessionId => _sid;
@@ -97,6 +163,8 @@ class UbusClient {
   String get pinnedTlsSha256 => _tlsPolicy.pinnedSha256;
 
   void updatePinnedTlsSha256(String sha256) {
+    final previous = _tlsPolicy.pinnedSha256;
+    if (previous.isNotEmpty && previous != sha256.trim().toLowerCase()) _endBinding();
     _tlsPolicy.updatePin(sha256);
   }
 
@@ -108,8 +176,16 @@ class UbusClient {
     required String password,
     String? pinnedTlsSha256,
   }) {
-    _baseUrl = FormatUtils.normalizeBaseUrl(baseUrl);
-    _username = username.trim().isEmpty ? 'root' : username.trim();
+    final b = FormatUtils.normalizeBaseUrl(baseUrl), u = username.trim().isEmpty ? 'root' : username.trim();
+    if (b != _baseUrl || u != _username || password != _password ||
+        (pinnedTlsSha256 != null && pinnedTlsSha256 != _tlsPolicy.pinnedSha256)) {
+      _endBinding();
+      _sid = null;
+      _aclObjects = const {};
+      _ubusAclMethods = const {};
+    }
+    _baseUrl = b;
+    _username = u;
     _password = password;
     if (pinnedTlsSha256 != null) {
       _tlsPolicy.updatePin(pinnedTlsSha256);
@@ -137,6 +213,7 @@ class UbusClient {
   }
 
   void adoptSession(UbusClient other) {
+    _endBinding();
     _baseUrl = other._baseUrl;
     _username = other._username;
     _password = other._password;
@@ -264,6 +341,7 @@ class UbusClient {
   }
 
   void dispose() {
+    _endBinding();
     _disposed = true;
     _http?.close(force: true);
     _http = null;
@@ -452,13 +530,23 @@ class UbusClient {
     };
   }
 
-  void updatePassword(String value) => _password = value;
+  void updatePassword(String value) {
+    if (_password != value) _endBinding();
+    _password = value;
+  }
 
   Future<void> login({
     required String baseUrl,
     required String username,
     required String password,
-  }) => AppLogger.instance.trace('ubus.login', () async {
+  }) => _login(baseUrl:baseUrl,username:username,password:password,renew:false);
+
+  Future<void> _login({required String baseUrl,required String username,
+      required String password,required bool renew}) => AppLogger.instance.trace('ubus.login', () async {
+    if (!renew) _endBinding();
+    _restrictedShell = null;
+    _inspectionSsh.clear();
+    final binding = _authBinding;
     _baseUrl = FormatUtils.normalizeBaseUrl(baseUrl);
     _username = username.trim().isEmpty ? 'root' : username.trim();
     _password = password;
@@ -478,6 +566,9 @@ class UbusClient {
       final sid = asStr(res['ubus_rpc_session']);
       if (sid == null) {
         throw const UbusException('登录失败：未获取到会话令牌', authError: true);
+      }
+      if (_disposed || binding != _authBinding || !identical(_loginInFlight,flight)) {
+        throw const UbusException('登录期间路由器已切换');
       }
       _sid = sid;
       final acls = asMap(asMap(res['acls'])['ubus']);
@@ -508,6 +599,7 @@ class UbusClient {
   });
 
   Future<void> logout() => AppLogger.instance.trace('ubus.logout', () async {
+    _endBinding();
     final sid = _sid;
     _sid = null;
     _aclObjects = const {};
@@ -538,7 +630,7 @@ class UbusClient {
       await existing;
       return;
     }
-    await login(baseUrl: _baseUrl, username: _username, password: _password);
+    await _login(baseUrl: _baseUrl, username: _username, password: _password, renew:true);
   });
 
   Future<Map<String, dynamic>> call(
@@ -549,10 +641,15 @@ class UbusClient {
     if (_disposed) {
       throw const UbusException('客户端会话已关闭');
     }
+    final binding = _authBinding;
+    void stillBound() {
+      if (_disposed || binding != _authBinding) throw const UbusException('请求期间路由器会话已切换');
+    }
     var sid = _sid;
     if (sid == null || sid.isEmpty) {
       if (_username.isNotEmpty && (_password.isNotEmpty || postOverride != null)) {
         await _deduplicatedRelogin();
+        stillBound();
         sid = _sid;
       }
       if (sid == null || sid.isEmpty) {
@@ -573,6 +670,18 @@ class UbusClient {
       return _callUciCommit(usedSid: usedSid, params: params);
     }
 
+    final proofRequest = _inspectionParams.contains(params);
+    final restricted = _restrictedShell;
+    if (proofRequest && restricted != null && restricted.sid == usedSid &&
+        restricted.expires.isAfter(DateTime.now()) && await _sidActiveForFallback(usedSid)) {
+      stillBound();
+      final answer = await _trySshFallbackForUbus(object,method,params);
+      stillBound();
+      if (answer != null) return answer;
+      _restrictedShell = null;
+    }
+
+    stillBound();
     try {
       return await _rawCall(
         sid: usedSid,
@@ -581,6 +690,32 @@ class UbusClient {
         params: params,
       );
     } on UbusException catch (e) {
+      stillBound();
+      // Status 6 is overloaded for ACL and session expiration. Do not
+      // rotate a proved-active SID during read-only background discovery
+      // (including a denied luci/service/UCI listing) or file operations.
+      // Writes outside file.* keep their existing retry/commit semantics.
+      final readOnly = const {'get','list','status','info','getInitList','getInitListFilter'}.contains(method);
+      if (postOverride == null && (object == 'file' || readOnly) &&
+          (e.code == -32002 || e.code == 6) && sshProfileProvider?.call() != null &&
+          await _sidActiveForFallback(usedSid)) {
+        stillBound();
+        final answer = await _trySshFallbackForUbus(object,method,params);
+        stillBound();
+        if (answer != null) {
+          if (proofRequest && usedSid == _sid) {
+            _restrictedShell = (sid:usedSid, expires:DateTime.now().add(const Duration(seconds: 45)));
+          }
+          return answer;
+        }
+        // The SID was accepted by a known-private method on this exact
+        // router. A method without SSH fallback (e.g. file.list) cannot gain
+        // permission by logging in again. Doing so concurrently would orphan
+        // UCI deltas and abort another channel's fresh identity checks.
+        if (_sid == usedSid) {
+          throw UbusException(_ubusStatusLabel(6,object,method),code:e.code,accessDenied:true);
+        }
+      }
       // If `session.login` already told us this ubus method is outside the
       // session ACL (e.g. `file.read` / `file.exec`), try SSH fallback first
       // without rotating `_sid` (which would orphan any staged ubus UCI delta).
@@ -588,6 +723,7 @@ class UbusClient {
           _ubusAclMethods.isNotEmpty &&
           !_hasUbusMethodAcl(object, method)) {
         final sshRes = await _trySshFallbackForUbus(object, method, params);
+        stillBound();
         if (sshRes != null) return sshRes;
       }
       // `-32002` or status 6 can mean either an expired session OR an rpcd ACL
@@ -596,7 +732,9 @@ class UbusClient {
       if ((e.authError || e.accessDenied || e.code == -32002 || e.code == 6) &&
           _username.isNotEmpty) {
         AppLogger.instance.event('ubus.retryLogin', {'code': e.code});
+        stillBound();
         await _deduplicatedRelogin(failedSid: usedSid);
+        stillBound();
         final freshSid = _sid;
         if (freshSid == null || freshSid.isEmpty) rethrow;
         try {
@@ -607,6 +745,7 @@ class UbusClient {
             params: params,
           );
         } on UbusException catch (retryErr) {
+          stillBound();
           // Even with a fresh valid session, ubus still returned -32002 or 6:
           // that proves an rpcd ACL restriction rather than an expired session.
           if (retryErr.code == -32002 || retryErr.code == 6) {
@@ -770,7 +909,43 @@ class UbusClient {
       Map<String, dynamic> Function(String stdout)? response,
     }) async {
       try {
-        final r = await sshService.runCommand(profile, command, timeout: timeout);
+        final sid = _sid, binding = _authBinding, base = _baseUrl;
+        final limited = _inspectionParams.contains(params);
+        final key = RuntimeSshLease.scope(profile,sid ?? '',base);
+        bool unchanged() {
+          final now = sshProfileProvider?.call();
+          return !_disposed && sid != null && _sid == sid && _authBinding == binding &&
+              _baseUrl == base && now != null && RuntimeSshLease.scope(now,sid,base) == key;
+        }
+        if (limited && !unchanged()) return null;
+        final pinned = profile.sshHostKeySha256.trim().isNotEmpty;
+        // Dropbear limits the exec request size. Stream our fixed inspection
+        // to sh's stdin instead of putting a long escaped script in argv.
+        final a = limited ? params['params'] as List<String> : const <String>[];
+        final input = limited ? a[1] : null;
+        final remote = limited ? '/bin/sh -s -- ${shellQuote(a[3])}' : command;
+        var r = limited && pinned
+            ? await _inspectionSsh.run(service:sshService,profile:profile,binding:key,current:unchanged,command:remote,timeout:timeout,input:input)
+            : await sshService.runCommand(profile, remote, timeout: timeout, stdinText:input);
+        if (limited && !unchanged()) {
+          final now = sshProfileProvider?.call();
+          // The old one-shot TOFU connection may just have installed this
+          // profile's first key. Discard its proof and freshly re-run over a
+          // pinned channel, only if every other binding component matches.
+          if (pinned || now == null || sid == null || _disposed || sid != _sid ||
+              binding != _authBinding || base != _baseUrl || now.sshHostKeySha256.isEmpty ||
+              RuntimeSshLease.scope(now.copyWith(sshHostKeySha256:''),sid,base) != key) {
+            return null;
+          }
+          final fixed = RuntimeSshLease.scope(now,sid,base);
+          bool fresh() {
+            final live = sshProfileProvider?.call();
+            return !_disposed && sid == _sid && binding == _authBinding && base == _baseUrl &&
+                live != null && RuntimeSshLease.scope(live,sid,base) == fixed;
+          }
+          r = await _inspectionSsh.run(service:sshService,profile:now,binding:fixed,current:fresh,command:remote,timeout:timeout,input:input);
+          if (!fresh()) return null;
+        }
         // file.exec must return the actual status code, even on command error.
         if (includeExitStatus) {
           return {'code': r.exitCode, 'stdout': r.stdout, 'stderr': r.stderr};
@@ -2069,6 +2244,10 @@ class UbusClient {
     } catch (_) {}
   });
 
+  // Cosmetic only: never use a version string/cache for a controller proof.
+  ({ControllerOwner owner, String? sid, String base, String version, DateTime at})?
+      _coreVersionHint;
+
   Future<OpenClashSummary> fetchOpenClashSummary(
     List<RouterService>? cachedServices, {
     OpenClashSummary? previous,
@@ -2142,7 +2321,14 @@ class UbusClient {
     }
     pluginVersion ??= forceVersionProbe ? null : previous?.pluginVersion;
 
-    String? coreVersion;
+    final versionHint = _coreVersionHint;
+    final probeOwner = state?.owner;
+    final versionSid = sessionId, versionBase = baseUrl;
+    String? coreVersion = !forceVersionProbe && versionHint != null &&
+            probeOwner != null && versionHint.owner == probeOwner &&
+            versionHint.sid == versionSid && versionHint.base == versionBase &&
+            DateTime.now().difference(versionHint.at) < const Duration(minutes: 1)
+        ? versionHint.version : null;
 
     // Only run heavier shell probes when version isn't cached yet, and run in parallel.
     final slowProbes = <Future<void>>[];
@@ -2156,7 +2342,7 @@ class UbusClient {
         } catch (_) {}
       }());
     }
-    if (isRunning) {
+    if (isRunning && coreVersion == null) {
       slowProbes.add(() async {
         try {
           final res = await call('file', 'exec', {
@@ -2171,7 +2357,12 @@ class UbusClient {
             final m = RegExp(
               r'(?:alpha-[a-zA-Z0-9]+|v\d+\.\d+(?:\.\d+)*[^\s]*)',
             ).firstMatch(out);
-            coreVersion = m?.group(0) ?? out.split('\n').first.trim();
+            final detected = m?.group(0) ?? out.split('\n').first.trim();
+            coreVersion = detected;
+            if (!isDisposed && probeOwner != null && sessionId == versionSid && baseUrl == versionBase) {
+              _coreVersionHint = (owner: probeOwner, sid: versionSid, base: versionBase,
+                version: detected, at: DateTime.now());
+            }
           }
         } catch (_) {}
       }());
@@ -2203,6 +2394,54 @@ class UbusClient {
       return HomeProxyProcessStatus.fromServiceList(data);
     } catch (_) {
       return const HomeProxyProcessStatus();
+    }
+  }
+
+  /// The rc records needed by an individual workspace. Enrichment (fw3/fw4
+  /// checks, HomeProxy status) belongs on the all-services screen and must
+  /// not block opening an unrelated plugin. No rc row proves ownership.
+  Future<List<RouterService>> fetchInitRows(Set<String> names) async {
+    if (names.isEmpty) return const [];
+    final binding = authBinding, router = baseUrl;
+    void guard() {
+      if (isDisposed || authBinding != binding || baseUrl != router) {
+        throw const UbusException('路由器已切换');
+      }
+    }
+
+    List<RouterService> filtered(Map<String, dynamic> raw) => parseServices({
+      for (final name in names)
+        if (raw.containsKey(name)) name: raw[name],
+    });
+    // rpcd rc.list without 'name' runs the status scripts of every procd
+    // service in this directory, not just a table read. Ask for one named
+    // service at a time; don't skip the running check or assume a PID/port.
+    final first = names.first;
+    try {
+      final rows = {
+        ...await call('rc', 'list', {'name': first}),
+      };
+      guard();
+      // Older backends may ignore the parameter and return the entire map.
+      if (names.length > 1 && rows.keys.every((key) => key == first)) {
+        final more = await Future.wait([
+          for (final name in names.skip(1)) call('rc', 'list', {'name': name}),
+        ]);
+        guard();
+        for (final r in more) {
+          rows.addAll(r);
+        }
+      }
+      return filtered(rows);
+    } on UbusException catch (e) {
+      guard();
+      // Invalid arguments or method-not-supported on older implementations:
+      // read the original full table once. Never retry a denied operation
+      // on a different account/session or interpret access failure as stopped.
+      if (e.code != 2 && e.code != 8 && e.code != -32602) rethrow;
+      final rows = await call('rc', 'list');
+      guard();
+      return filtered(rows);
     }
   }
 

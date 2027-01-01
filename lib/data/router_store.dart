@@ -2315,6 +2315,28 @@ class RouterStore extends ChangeNotifier {
 
   // ==================== Apps (OpenClash & Network Share) ====================
 
+  int _pluginRead = 0;
+
+  /// Refresh only the proxy app family on panel entry. A later global or
+  /// scoped load wins for plugin state, without clobbering other Apps cards.
+  Future<bool> refreshProxyPlugins() async {
+    if (!loggedIn || autoConnecting || _disposed) return false;
+    final gen = _sessionGen, ticket = ++_pluginRead;
+    final client = _client;
+    final detected = await client.pluginStates(await client.fetchInitRows(pluginIds));
+    if (_disposed || gen != _sessionGen || !identical(client, _client)) return false;
+    if (ticket != _pluginRead) return false;
+    plugins = [
+      ...detected,
+      // Keep menu-only discoveries visible but never promote them to trusted.
+      for (final p in plugins)
+        if (!p.manageable && !p.running && !p.conflict &&
+            !detected.any((item) => item.id == p.id || (item.isNikki && p.isNikki))) p,
+    ];
+    _bumpApps();
+    return true;
+  }
+
   Future<void> refreshApps({
     bool showIndicator = false,
     bool forceVersionProbe = false,
@@ -2322,6 +2344,7 @@ class RouterStore extends ChangeNotifier {
     if (!loggedIn || autoConnecting || _disposed) return;
     final gen = _sessionGen;
     final request = ++_appsRequest;
+    final pluginRead = ++_pluginRead;
     AppLogger.instance.event('apps.sync', {'request': request, 'session': gen, 'probeVersions': forceVersionProbe});
     bool isCurrent() => !_disposed && gen == _sessionGen && request == _appsRequest;
     final profId = activeProfileId;
@@ -2409,18 +2432,20 @@ class RouterStore extends ChangeNotifier {
       installedApps = res[5] as List<InstalledRouterApp>;
       final detected = res[6] as List<PluginRuntime>;
       // A visible LuCI menu alone does not grant control or prove a process.
-      plugins = [
-        ...detected,
-        if (dedicatedMenus.contains('momo') && !detected.any((p) => p.id == 'momo'))
-          const PluginRuntime('momo', message: '无法确认服务归属'),
-        if (dedicatedMenus.any((id) => id != 'momo') &&
-            !detected.any((p) => p.id != 'momo'))
-          PluginRuntime(
-            dedicatedMenus.contains('nikki') ? 'nikki' : 'nikkic',
-            conflict: dedicatedMenus.containsAll({'nikki', 'nikkic'}),
-            message: '无法确认服务归属',
-          ),
-      ];
+      if (pluginRead == _pluginRead) {
+        plugins = [
+          ...detected,
+          if (dedicatedMenus.contains('momo') && !detected.any((p) => p.id == 'momo'))
+            const PluginRuntime('momo', message: '无法确认服务归属'),
+          if (dedicatedMenus.any((id) => id != 'momo') &&
+              !detected.any((p) => p.id != 'momo'))
+            PluginRuntime(
+              dedicatedMenus.contains('nikki') ? 'nikki' : 'nikkic',
+              conflict: dedicatedMenus.containsAll({'nikki', 'nikkic'}),
+              message: '无法确认服务归属',
+            ),
+        ];
+      }
       appsEverLoaded = true;
       unawaited(_persistAppsCache(profileId: profId));
       if (openClash.running &&

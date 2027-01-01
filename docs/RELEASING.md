@@ -8,9 +8,9 @@ and `ios/`. Do not fork release histories by platform.
 
 Use one public release label for Android and iOS and keep the numeric build
 number increasing. The source version in `pubspec.yaml` may use a date and
-revision suffix. For example, `1.7.3-270101.1+38` maps to public label
+revision suffix. For example, `1.7.3-270101.1+39` maps to public label
 `1.7.3.270101.1`, the three-component iOS system marketing version
-`1.7.3` and build number `38`. The Android manifest uses the existing date
+`1.7.3` and build number `39`. The Android manifest uses the existing date
 and revision formatting and an ABI-specific offset to its internal version
 code. About shows the common release label on both platforms.
 

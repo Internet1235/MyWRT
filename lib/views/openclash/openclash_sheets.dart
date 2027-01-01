@@ -85,7 +85,7 @@ class _ConfigsSheetPageState extends State<_ConfigsSheetPage> {
       builder: (context, _) {
         final files = ctrl.uci.configFiles;
         return FlClashSheetScaffold(
-          title: tr("配置文件 ({0})", [files.length]),
+          title: ctrl.loadingConfigInventory ? tr("配置文件管理") : tr("配置文件 ({0})", [files.length]),
           loading: ctrl.busyNotifier,
           pillActions: [
             BarRefreshIconButton(
@@ -94,7 +94,9 @@ class _ConfigsSheetPageState extends State<_ConfigsSheetPage> {
             ),
           ],
           children: [
-            if (files.isEmpty)
+            if (ctrl.loadingConfigInventory)
+              const Center(child: ui.ActivityIndicator())
+            else if (files.isEmpty)
               DashboardCard(
                 radius: 22,
                 padding: const EdgeInsets.symmetric(

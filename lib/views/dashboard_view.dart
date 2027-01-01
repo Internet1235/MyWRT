@@ -1026,7 +1026,7 @@ class _DashboardViewState extends State<DashboardView> {
           ],
         ),
       ),
-      openBuilder: (_, _) => OpenClashPage(store: store),
+      openBuilder: (_, _) => OpenClashPage(store: store, verifyAtEntry: true),
     );
   }
 

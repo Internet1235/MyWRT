@@ -17,6 +17,109 @@ class SshServiceException implements Exception {
   String toString() => message;
 }
 
+/// Reuses only the authenticated, host-key-pinned SSH connection. Every
+/// read-only identity check gets a new channel and actually runs on the host.
+/// No command output, proof result, controller secret or channel is cached.
+class RuntimeSshLease {
+  RuntimeSshLease({this.idle = const Duration(seconds: 3)});
+  final Duration idle;
+  Future<SSHClient>? _flight;
+  SSHClient? _client;
+  Object? _scope;
+  int _generation = 0, _users = 0;
+  Timer? _timer;
+
+  static Object scope(RouterProfile p, String sid, String base) => (
+    sid,
+    base,
+    p.id,
+    p.normalizedBaseUrl,
+    p.sshHost,
+    p.sshPort,
+    p.username,
+    p.password,
+    p.sshAuthMode,
+    p.sshPrivateKey,
+    p.sshPassphrase,
+    p.tlsCertSha256,
+    p.sshHostKeySha256,
+  );
+
+  void clear() {
+    ++_generation;
+    _timer?.cancel();
+    _scope = null;
+    _users = 0;
+    _flight = null;
+    _client?.close().ignore();
+    _client = null;
+  }
+
+  Future<({bool ok, int exitCode, String stdout, String stderr})> run({
+    required SshService service,
+    required RouterProfile profile,
+    required Object binding,
+    required bool Function() current,
+    required String command,
+    required Duration timeout,
+    String? input,
+  }) async {
+    if (!current() || profile.sshHostKeySha256.trim().isEmpty) {
+      throw const SshServiceException('SSH 身份已变更');
+    }
+    if (_scope != binding || _client?.isClosed == true) clear();
+    _scope = binding;
+    final generation = _generation;
+    final opening = _flight ??= service
+        .connectClient(profile, persistHostKey: false)
+        .then((c) {
+          if (generation != _generation || !current()) {
+            c.close().ignore();
+            throw const SshServiceException('SSH 会话已切换');
+          }
+          return _client = c;
+        });
+    _timer?.cancel();
+    ++_users;
+    SSHSession? channel;
+    try {
+      final client = await opening;
+      if (generation != _generation || !current()) {
+        throw const SshServiceException('SSH 会话已切换');
+      }
+      channel = await client.execute(command).timeout(timeout);
+      if (input != null) {
+        channel.stdin.add(Uint8List.fromList(utf8.encode(input)));
+        await channel.stdin.close();
+      }
+      final out = <int>[], err = <int>[];
+      await Future.wait<void>([
+        channel.stdout.forEach(out.addAll),
+        channel.stderr.forEach(err.addAll),
+      ]).timeout(timeout);
+      await channel.done.timeout(const Duration(seconds: 5));
+      if (generation != _generation || !current()) {
+        throw const SshServiceException('SSH 会话已切换');
+      }
+      final code = channel.exitCode ?? -1;
+      return (
+        ok: code == 0,
+        exitCode: code,
+        stdout: utf8.decode(out, allowMalformed: true),
+        stderr: utf8.decode(err, allowMalformed: true),
+      );
+    } catch (_) {
+      if (generation == _generation) clear();
+      rethrow;
+    } finally {
+      channel?.close();
+      if (generation == _generation && --_users == 0) {
+        _timer = Timer(idle, clear);
+      }
+    }
+  }
+}
+
 /// Native Dart SSH connector for OpenWrt/ImmortalWrt (password + PEM/OpenSSH key auth).
 class SshService {
   const SshService();

@@ -868,7 +868,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
           glyph: AppIcons.logs,
           color: const Color(0xFF3B82F6),
           label: tr("配置文件管理"),
-          trailingText: tr("{0} 个", [uci.configFiles.length]),
+          trailingText: ctrl.loadingConfigInventory ? "…" : tr("{0} 个", [uci.configFiles.length]),
           onTap: () => showOpenClashConfigsSheet(context, ctrl),
         ),
         const ui.Divider(height: 1),

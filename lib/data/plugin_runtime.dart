@@ -56,6 +56,10 @@ class PluginRuntime {
 // The "done" trailer is mandatory, including on a stopped service.
 const _inspect = r'''
 s=$1
+# Data-only hints are filled by the session-bound client. They shortcut parsing
+# and locating the fd, never the fresh process/hash/listener/peer checks.
+hint_mark=; hint_addr=; hint_pid=; hint_start=; hint_fd=; hint_sock=
+inspect_listener=yes
 [ -x "/etc/init.d/$s" ] && [ -r "/etc/config/$s" ] || exit 1
 [ "$(id -u)" = 0 ] && [ -r /proc/1/status ] && [ -r /proc/net/tcp ] || exit 1
 command -v jsonfilter >/dev/null && command -v readlink >/dev/null || exit 1
@@ -93,8 +97,9 @@ config_mark() {
   else
     digest=$(busybox sha256sum "$1" 2>/dev/null) || return 1
   fi
-  digest=$(printf '%s\n' "$digest" | awk 'NR==1 {print $1}')
-  [ "${#digest}" = 64 ] && printf '%s\n' "$digest" | grep -Eq '^[0-9a-fA-F]+$' || return 1
+  digest=${digest%% *}
+  [ "${#digest}" = 64 ] || return 1
+  case "$digest" in *[!0-9a-fA-F]*) return 1;; esac
   # Detect a replacement during the read, including a changed symlink target.
   [ "$(ls -iLd "$1" 2>/dev/null | awk 'NR==1 {print $1}')" = "$inode" ] || return 1
   printf 'hash-%s-%s\n' "$inode" "$digest"
@@ -113,16 +118,15 @@ service_roots() {
   printf '%s\n' "$services" | jsonfilter -e '@' >/dev/null 2>&1 || return 1
   printf '%s\n' "$services" | jsonfilter -e "@.$s.instances.*.pid" 2>/dev/null || true
 }
-yaml_controller() {
-  # Prefer the parser shipped by the plugin, not a line-based YAML guess.
-  # JSON/YAML aliases, quoted keys, flow-style mappings and overrides must
-  # not bypass listener proof. Never print arbitrary parsed configuration.
+yaml_controller_pair() {
+  # Parse exactly one YAML document. TSV escapes embedded delimiters; an
+  # escaped/non-IP address will not pass the strictly numeric listener check.
   if [ "$s" = nikki ] && command -v yq >/dev/null 2>&1; then
-    yq -M -r ".[\"$2\"] // \"\"" "$1" 2>/dev/null
+    yq -M -r '[.["external-controller"] // "", ((.["external-controller-tls"] // "") != "")] | @tsv' "$1" 2>/dev/null
   elif command -v ruby >/dev/null 2>&1; then
-    ruby -ryaml -e 'doc=YAML.safe_load(File.read(ARGV[0]), aliases: true); raise unless doc.is_a?(Hash); val=doc[ARGV[1]]; raise unless val.nil? || val.is_a?(String); puts(val || "")' "$1" "$2" 2>/dev/null
+    ruby -ryaml -e 'doc=YAML.safe_load(File.read(ARGV[0]), aliases: true); raise unless doc.is_a?(Hash); a,t=doc.values_at("external-controller","external-controller-tls"); raise unless [a,t].all? {|v| v.nil? || v.is_a?(String)}; raise if a.to_s.match?(/[\r\n\t]/); printf "%s\t%s\n", a.to_s, !t.to_s.empty?' "$1" 2>/dev/null
   elif command -v yq >/dev/null 2>&1; then
-    yq -M -r ".[\"$2\"] // \"\"" "$1" 2>/dev/null
+    yq -M -r '[.["external-controller"] // "", ((.["external-controller-tls"] // "") != "")] | @tsv' "$1" 2>/dev/null
   else
     return 127
   fi
@@ -192,18 +196,33 @@ for p in /proc/[0-9]*; do
   case "$start" in ''|*[!0-9]*) exit 1;; esac
   mark=$(config_identity "$cfg" "$corecfg") || exit 1
   echo "owner $pid $start $mark"
+  if [ "$inspect_listener" = yes ]; then
   tlsaddr=
-  case "$s" in
-    momo) addr=$(jsonfilter -i "$cfg" -e '@.experimental.clash_api.external_controller');;
-    nikkic) addr=$(jsonfilter -i "$cfg" -e '@.Listen');;
-    *) addr=$(yaml_controller "$cfg" external-controller) &&
-       tlsaddr=$(yaml_controller "$cfg" external-controller-tls) || {
-         addr=; tlsaddr=; echo "unsupported yaml";
-       };;
-  esac
+  if [ "$mark" = "$hint_mark" ] && [ "$pid" = "$hint_pid" ] && [ "$start" = "$hint_start" ] && [ -n "$hint_addr" ]; then
+    # The bytes from which this listener was parsed, not a TTL, mtime
+    # or cached ownership verdict. All proof below still runs on this call.
+    addr=$hint_addr
+  else
+    case "$s" in
+      momo) addr=$(jsonfilter -i "$cfg" -e '@.experimental.clash_api.external_controller');;
+      nikkic) addr=$(jsonfilter -i "$cfg" -e '@.Listen');;
+      *) tab=$(printf '\t')
+         pair=$(yaml_controller_pair "$cfg") || pair=
+         case "$pair" in
+           *"$tab"true) addr=${pair%"$tab"true}; tlsaddr=yes;;
+           *"$tab"false) addr=${pair%"$tab"false};;
+           *) addr=; echo "unsupported yaml";;
+         esac;;
+    esac
+  fi
   if printf '%s\n' "$addr" | grep -Eq '^[][0-9a-fA-F.:*]+$' && [ "$(printf '%s\n' "$addr" | wc -l)" -eq 1 ]; then echo "listen $addr"; fi
   if [ -n "$tlsaddr" ]; then echo "unsupported tls"; fi
-  if [ -x "$p/fd" ]; then
+  if [ -n "$hint_fd" ] && [ -n "$hint_sock" ] && [ "$pid" = "$hint_pid" ] &&
+     [ "$start" = "$hint_start" ] && [ "$mark" = "$hint_mark" ] &&
+     [ "$(readlink "$p/fd/$hint_fd" 2>/dev/null)" = "socket:[$hint_sock]" ]; then
+    echo "fd $hint_sock"
+    echo "fdhint $hint_fd $hint_sock"
+  elif [ -x "$p/fd" ]; then
     set -- /proc/net/tcp
     [ ! -e /proc/net/tcp6 ] || set -- "$@" /proc/net/tcp6
     # Only return listening descriptors. A live connection may disappear
@@ -214,8 +233,12 @@ for p in /proc/[0-9]*; do
            $4=="0A" {listen[$10]=1}' "$@" -) || exit 1
     for link in $fds; do
       fd=${link%:*}; sock=${link#*:}
-      [ "$(readlink "$p/fd/$fd" 2>/dev/null)" = "socket:[$sock]" ] && echo "fd $sock"
+      if [ "$(readlink "$p/fd/$fd" 2>/dev/null)" = "socket:[$sock]" ]; then
+        echo "fd $sock"
+        echo "fdhint $fd $sock"
+      fi
     done
+  fi
   fi
   [ "$(readlink "$p/exe")" = "$exe" ] && trusted_exe "$exe" &&
     [ "$(awk '{print $22}' "$p/stat")" = "$start" ] &&
@@ -227,6 +250,7 @@ for p in /proc/[0-9]*; do
 done
 latestroots=$(service_roots) || exit 1
 [ "$latestroots" = "$roots" ] || exit 1
+if [ "$inspect_listener" != yes ]; then echo done; exit 0; fi
 set -- /proc/net/tcp
 [ ! -e /proc/net/tcp6 ] || set -- "$@" /proc/net/tcp6
 awk '$4=="0A"{print "tcp",$2,$10}' "$@" || exit 1
@@ -356,31 +380,124 @@ class _Evidence {
   }
 }
 
+// A per-service parsing/index hint, scoped to the ubus instance and login.
+// All values are bounded and quoted. No password, SID or config is sent as a
+// hint. Ambiguous/failing results never populate it. Socket identity and
+// uniqueness are read again by the current probe even on a hit.
+typedef _ParseHint = ({String scope, String? sid, String preamble});
+final _hints = Expando<Map<String, _ParseHint>>('plugin-parse-hints');
+
+String? _hintFor(_Evidence ev, String host) {
+  final owner = ev.owner;
+  final addr = ev.fields('listen');
+  if (owner == null ||
+      ev.fields('unsupported').isNotEmpty ||
+      !RegExp(
+        r'^hash-[0-9]+-[0-9a-fA-F]{64}(?:\+hash-[0-9]+-[0-9a-fA-F]{64})?$',
+      ).hasMatch(owner.config) ||
+      !RegExp(r'^[0-9]{1,24}$').hasMatch(owner.start) ||
+      addr.length != 1 ||
+      addr.single.length > 64 ||
+      !RegExp(r'^[0-9a-fA-F.*:\[\]]+$').hasMatch(addr.single)) {
+    return null;
+  }
+  final endpoint = ev.endpoint(host) ?? ev.endpoint('127.0.0.1');
+  if (endpoint == null) return null;
+  final inode = ev.listeners(endpoint.port).single.split(' ').last;
+  final links = ev
+      .fields('fdhint')
+      .map((v) => v.split(' '))
+      .where(
+        (v) =>
+            v.length == 2 &&
+            v[1] == inode &&
+            v.every((token) => RegExp(r'^[0-9]{1,24}$').hasMatch(token)),
+      );
+  final fd = links.firstOrNull?.first ?? '';
+  return 'hint_mark=${UbusClient.shellQuote(owner.config)}; '
+      'hint_addr=${UbusClient.shellQuote(addr.single)}; '
+      'hint_pid=${owner.pid}; hint_start=${owner.start}; '
+      'hint_fd=${UbusClient.shellQuote(fd)}; '
+      'hint_sock=${UbusClient.shellQuote(fd.isEmpty ? '' : inode)}';
+}
+
+/// Constructible only by the audited, read-only router inspection below.
+class RuntimeInspection {
+  const RuntimeInspection._(this.script, this.id);
+  final String script, id;
+}
+
 extension PluginProbe on UbusClient {
-  Future<_Evidence?> _inspectService(String id) async {
+  Future<_Evidence?> _inspectService(String id, {bool listener = true}) async {
     if (!pluginIds.contains(id) && id != 'openclash') return null;
-    try {
-      final r = await execCommand('/bin/sh', ['-c', _inspect, 'mywrt', id]);
-      final lines = r.stdout.trim().split('\n');
-      final complete = r.ok && lines.last == 'done';
-      final evidence = complete ? _Evidence(lines) : null;
-      if (AppLogger.instance.active) {
-        AppLogger.instance.event('plugins.inspect', {
-          'plugin': id,
-          'exitCode': r.code,
-          'complete': complete,
-          'roots': evidence?.fields('root').length,
-          'candidates': evidence?.fields('candidate').length,
-          'processVerified': evidence?.owner != null,
-          'listenConfigured': evidence?.fields('listen').isNotEmpty,
-          'controllerVerified':
-              evidence?.endpoint(Uri.parse(baseUrl).host) != null,
-          'loopbackVerified': evidence?.endpoint('127.0.0.1') != null,
-        });
+    final base = baseUrl, binding = authBinding;
+    for (int attempt = 0; attempt < 2; attempt++) {
+      if (isDisposed || baseUrl != base || binding != authBinding) return null;
+      try {
+        final sid = sessionId;
+        final cache = _hints[this] ??= {};
+        final hint = attempt == 0 ? cache[id] : null;
+        final script =
+            hint != null && sid != null && hint.sid == sid && base == hint.scope
+            ? _inspect.replaceFirst(
+                'hint_mark=; hint_addr=; hint_pid=; hint_start=; hint_fd=; hint_sock=',
+                hint.preamble,
+              )
+            : _inspect;
+        final r = await runRuntimeInspection(
+          RuntimeInspection._(
+            listener
+                ? script
+                : script.replaceFirst(
+                    'inspect_listener=yes',
+                    'inspect_listener=no',
+                  ),
+            id,
+          ),
+        );
+        if (isDisposed || baseUrl != base || authBinding != binding) {
+          return null;
+        }
+        if (!isMocked && sid != null && !hasSession) {
+          if (attempt == 0) continue;
+          return null;
+        }
+        final lines = r.stdout.trim().split('\n');
+        final complete = r.ok && lines.last == 'done';
+        final evidence = complete ? _Evidence(lines) : null;
+        final preamble = evidence == null
+            ? null
+            : _hintFor(evidence, Uri.parse(base).host);
+        if (preamble != null && sid != null && sessionId == sid) {
+          cache[id] = (scope: base, sid: sid, preamble: preamble);
+        } else if (listener) {
+          cache.remove(id);
+        }
+        if (AppLogger.instance.active) {
+          AppLogger.instance.event('plugins.inspect', {
+            'plugin': id,
+            'attempt': attempt + 1,
+            'mode': listener ? 'controller' : 'service',
+            'usedHint': hint != null && hint.sid == sid && hint.scope == base,
+            'exitCode': r.code,
+            'complete': complete,
+            'roots': evidence?.fields('root').length,
+            'candidates': evidence?.fields('candidate').length,
+            'processVerified': evidence?.owner != null,
+            'listenConfigured': evidence?.fields('listen').isNotEmpty,
+            'controllerVerified':
+                evidence?.endpoint(Uri.parse(baseUrl).host) != null,
+            'loopbackVerified': evidence?.endpoint('127.0.0.1') != null,
+          });
+        }
+        // A stable, completed negative proof (including a foreign listener,
+        // ambiguous roots or changed owner) is *never* converted into a yes.
+        // Only transport failures/incomplete snapshots may be retried, without
+        // hints or earlier results, on the still-current router.
+        if (complete || attempt > 0) return evidence;
+      } catch (e) {
+        AppLogger.instance.failure('plugins.inspect', e);
       }
-      return evidence;
-    } catch (e) {
-      AppLogger.instance.failure('plugins.inspect', e);
     }
     return null;
   }
@@ -388,7 +505,7 @@ extension PluginProbe on UbusClient {
   Future<({bool known, ControllerOwner? owner})> openClashState(
     RouterService? service,
   ) async {
-    final ev = await _inspectService('openclash');
+    final ev = await _inspectService('openclash', listener: false);
     return (
       known:
           ev?.owner != null ||

@@ -1,5 +1,6 @@
 // Simplified Chinese source strings and localized UI messages.
 const catalog = <String, ({String tw, String en, String ja})>{
+  "正在验证服务归属": (tw: "正在驗證服務歸屬", en: "Verifying service ownership", ja: "サービスの所有者を確認中"),
   "无法确认 OpenClash 控制器归属，不会发送密钥": (tw: "無法確認 OpenClash 控制器歸屬，不會傳送金鑰", en: "OpenClash controller ownership is unverified. No secret will be sent.", ja: "OpenClash コントローラーの所有者が未検証のため、シークレットは送信されません。"),
   "无法确认 OpenClash SSH 隧道归属": (tw: "無法確認 OpenClash SSH 隧道歸屬", en: "Unable to verify OpenClash SSH tunnel ownership.", ja: "OpenClash の SSH トンネルの所有者を確認できません。"),
   "路由器未连接": (tw: "路由器未連線", en: "Router not connected", ja: "ルーターに接続されていません"),

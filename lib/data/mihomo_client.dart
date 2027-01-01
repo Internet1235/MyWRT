@@ -8,6 +8,54 @@ import 'models.dart';
 import 'openclash_models.dart';
 import 'security_utils.dart';
 
+enum ControllerProofStage {
+  beforeConnect,
+  connectedPeer,
+  afterResponse,
+  watchdog,
+}
+
+/// Share only work whose fresh observation starts *after* every caller in
+/// the same security phase has arrived. Never return a completed/in-flight
+/// verdict to a later socket. Serialize expensive work on small routers.
+class FreshControllerProofs {
+  FreshControllerProofs(
+    this.verify, {
+    this.batch = const Duration(milliseconds: 6),
+  });
+  final Future<void> Function() verify;
+  final Duration batch;
+  final _waiting = <ControllerProofStage, Completer<void>>{};
+  bool _busy = false;
+  bool get pending => _busy || _waiting.isNotEmpty;
+
+  Future<void> require(ControllerProofStage stage) {
+    final existing = _waiting[stage];
+    if (existing != null) return existing.future;
+    final waiter = Completer<void>();
+    _waiting[stage] = waiter;
+    if (!_busy) {
+      _busy = true;
+      unawaited(_drain());
+    }
+    return waiter.future;
+  }
+
+  Future<void> _drain() async {
+    await Future<void>.delayed(batch);
+    while (_waiting.isNotEmpty) {
+      final group = _waiting.remove(_waiting.keys.first)!;
+      try {
+        await verify();
+        group.complete();
+      } catch (error, stack) {
+        group.completeError(error, stack);
+      }
+    }
+    _busy = false;
+  }
+}
+
 class MihomoException implements Exception {
   const MihomoException(this.message, {this.statusCode});
   final String message;
@@ -41,10 +89,10 @@ class MihomoClient {
       ..badCertificateCallback = _tlsPolicy.verifyBadCertificate;
   }
 
-  Future<void> Function()? authorize;
-  Future<void> _checkOwner() async {
+  Future<void> Function(ControllerProofStage stage)? authorize;
+  Future<void> _checkOwner(ControllerProofStage stage) async {
     if (_closed) throw const MihomoException('控制器已断开');
-    await authorize?.call();
+    await authorize?.call(stage);
     if (_closed) throw const MihomoException('控制器已断开');
   }
 
@@ -63,7 +111,7 @@ class MihomoClient {
           throw const MihomoException('控制器连接地址与已验证端点不一致');
         }
       }
-      await _checkOwner();
+      await _checkOwner(ControllerProofStage.connectedPeer);
     } catch (_) {
       // abort completes done with an exception; a request which was never
       // handed to the caller must not leak that unobserved future.
@@ -165,7 +213,7 @@ class MihomoClient {
       });
     }
     try {
-      await _checkOwner();
+      await _checkOwner(ControllerProofStage.beforeConnect);
       final req = await _http.openUrl(method, uri).timeout(effectiveTimeout);
       await _prepare(req);
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
@@ -188,7 +236,7 @@ class MihomoClient {
         'status': resp.statusCode,
         'chars': text.length,
       });
-      await _checkOwner();
+      await _checkOwner(ControllerProofStage.afterResponse);
       if (resp.statusCode == 401 || resp.statusCode == 403) {
         throw MihomoException(
           '控制面板认证失败 (${resp.statusCode})，请检查面板密钥 (Secret)',
@@ -249,7 +297,7 @@ class MihomoClient {
         StreamSubscription<String>? sub;
         Timer? timer;
         try {
-          await _checkOwner();
+          await _checkOwner(ControllerProofStage.beforeConnect);
           req = await _http.getUrl(uri).timeout(const Duration(seconds: 4));
           await _prepare(req);
           if (secret.isNotEmpty) {
@@ -286,7 +334,7 @@ class MihomoClient {
             if (!completer.isCompleted) completer.complete(null);
           });
           final line = await completer.future;
-          await _checkOwner();
+          await _checkOwner(ControllerProofStage.afterResponse);
           if (line == null || line.trim().isEmpty) return null;
           final m = asMap(jsonDecode(line));
           return MihomoMemorySample(
@@ -659,7 +707,7 @@ class MihomoClient {
     if (_closed) throw const MihomoException('Mihomo 客户端已关闭');
     AppLogger.instance.event('mihomo.ws.connect', {'resource': path});
     final uri = _buildWsUri(path, query);
-    await _checkOwner();
+    await _checkOwner(ControllerProofStage.beforeConnect);
     var timedOutOrClosed = false;
     final connectFuture = WebSocket.connect(
       uri.toString(),
@@ -678,7 +726,7 @@ class MihomoClient {
     try {
       final ws = await connectFuture.timeout(_connectTimeout);
       try {
-        await _checkOwner();
+        await _checkOwner(ControllerProofStage.afterResponse);
       } catch (_) {
         unawaited(ws.close());
         rethrow;

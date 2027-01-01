@@ -440,15 +440,16 @@ ubus() { echo '{}'; }
 jsonfilter() {
   case "$*" in
     *instances.*.pid*) echo 555;;
-    *external_controller*) echo '192.0.2.2:9090';;
+    *external_controller*) [ "$parser_ok" != no ] || return 127; echo '192.0.2.2:9090';;
     *) cat >/dev/null; echo '{}';;
   esac
 }
 ip() { echo 'inet 192.0.2.2/24'; }
 stat() { if [ "$core" = sing-box ]; then echo '1-2-3'; else return 127; fi; }
 yq() {
+  [ "$parser_ok" != no ] || return 127
   case "$*" in
-    *external-controller-tls*) echo '';;
+    *external-controller-tls*) printf '192.0.2.2:9090\tfalse\n';;
     *external-controller*) echo '192.0.2.2:9090';;
     *) return 1;;
   esac
@@ -456,12 +457,13 @@ yq() {
 readlink() {
   case "$*" in
     "$fixture/proc/555/exe"|"-f $fixture/usr/bin/"*|"-f $fixture/usr/libexec/"*) echo "$fixture/$actual";;
-    "$fixture/proc/555/fd/9") echo 'socket:[2222]';;
+    "$fixture/proc/555/fd/9") echo "socket:[${record_fd:-2222}]";;
     *) return 1;;
   esac
 }
 ls() {
   if [ "$*" = "-l $fixture/proc/555/fd/" ]; then
+    [ "$scan_ok" != no ] || return 1
     echo 'lrwx------ 1 root root 64 Jan 1 00:00 9 -> socket:[2222]'
   else
     command ls "$@"
@@ -484,6 +486,30 @@ chmod +x "$fixture/etc/init.d/$1" "$fixture/usr/bin/$core" "$fixture/$actual" ||
       expect(output, contains('fd 2222'));
       expect(output.trim().endsWith('done'), isTrue);
       expect(output, isNot(contains('private-test')));
+      final mark=RegExp(r'^owner 555 12345 (hash-[0-9]+-[0-9a-f]{64})$',multiLine:true)
+          .firstMatch(output.replaceAll('\r',''))!.group(1)!;
+      final script=File('${dir.path}/probe.sh').readAsStringSync();
+      final warm=script.replaceFirst('hint_mark=; hint_addr=; hint_pid=; hint_start=; hint_fd=; hint_sock=',
+          'hint_mark=$mark; hint_addr=192.0.2.2:9090; hint_pid=555; hint_start=12345; hint_fd=9; hint_sock=2222');
+      write('warm.sh',warm);
+      Future<String> inspect(Map<String,String> flags) async {
+        final r=await Process.run(shell,['$fixture/warm.sh',service],environment:{
+          'fixture':fixture,'actual':actual,'core':core,'scan_ok':'no','parser_ok':'no',...flags});
+        expect(r.exitCode,0);
+        return r.stdout as String;
+      }
+      // No process, socket, or owner result was cached. Only the expensive
+      // parser and fd enumeration can be skipped with the same proof.
+      final hit=await inspect({});
+      expect(hit,contains('listen $_router:9090')); expect(hit,contains('fd 2222'));
+      final replaced=await inspect({'record_fd':'3333'});
+      expect(replaced,isNot(contains('fd 2222')));
+      final config=File('${dir.path}/etc/$service/run/${service == 'nikki' ? 'config.yaml' : 'config.json'}');
+      config.writeAsStringSync(config.readAsStringSync().replaceFirst('private-test','changed-test'));
+      final changed=await inspect({});
+      expect(changed,isNot(contains('listen $_router:9090')));
+      expect(changed,isNot(contains('fd 2222')));
+      expect(changed,isNot(contains('changed-test')));
     }, skip: !File(shell).existsSync());
   }
 }

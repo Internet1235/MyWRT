@@ -20,6 +20,8 @@ import 'app_logger.dart';
 
 export 'proxy_icon_library.dart';
 
+enum ManagementEntry { verifying, ready, denied }
+
 typedef MihomoClientFactory = MihomoClient Function(
   String baseUrl,
   String secret,
@@ -34,11 +36,16 @@ class OpenClashController {
   OpenClashController({
     required this.store,
     this.initialPlugin,
+    this.verifyAtEntry = false,
     MihomoClientFactory? clientFactory,
     this.iconUrlFetcher,
-  }) : _boundSessionGen = store.sessionGen,
+  }) : entry = ValueNotifier(verifyAtEntry && !store.client.isDemo
+           ? ManagementEntry.verifying : ManagementEntry.ready),
+       _entryOwner = store.openClash.owner,
+       _boundSessionGen = store.sessionGen,
        _boundRouter = store.client,
        _boundBase = store.client.baseUrl,
+       _boundAuth = store.client.authBinding,
        _boundProfile = store.activeProfileId,
        _clientFactory =
            clientFactory ??
@@ -55,6 +62,9 @@ class OpenClashController {
            });
 
   final RouterStore store;
+  final bool verifyAtEntry;
+  final ValueNotifier<ManagementEntry> entry;
+  final ControllerOwner? _entryOwner;
 
   /// An explicitly selected plugin never falls back to OpenClash, or to
   /// another plugin variant. Only a freshly verified instance may obtain
@@ -144,6 +154,7 @@ class OpenClashController {
   OpenClashEndpointOverride endpointOverride =
       const OpenClashEndpointOverride();
   bool loadingUci = false;
+  bool loadingConfigInventory = false;
   String? uciError;
 
   // Mihomo panel state
@@ -310,8 +321,10 @@ class OpenClashController {
 
   final UbusClient _boundRouter;
   final String _boundBase;
+  final int _boundAuth;
   final String _boundProfile;
   Timer? _ownerWatch;
+  Timer? _memoryFallbackTimer;
   int _connectionEpoch = 0;
   int _uciEpoch = 0;
   bool get _current =>
@@ -320,6 +333,7 @@ class OpenClashController {
       store.sessionGen == _boundSessionGen &&
       identical(store.client, _boundRouter) &&
       store.client.baseUrl == _boundBase &&
+      store.client.authBinding == _boundAuth &&
       store.activeProfileId == _boundProfile &&
       (store.activeProfile == null ||
           _boundRouter.isDemo ||
@@ -333,6 +347,14 @@ class OpenClashController {
 
   void _sessionChanged() {
     if (_current || _disposed) return;
+    if (verifyAtEntry) {
+      AppLogger.instance.event('openclash.routeChanged',{
+        'sameGeneration': store.sessionGen==_boundSessionGen,
+        'sameRouter':identical(store.client,_boundRouter),'sameBase':store.client.baseUrl==_boundBase,
+        'sameProfile':store.activeProfileId==_boundProfile,
+      });
+      entry.value = ManagementEntry.denied;
+    }
     uci = const OpenClashUciConfig(statusKnown: false);
     endpointOverride = const OpenClashEndpointOverride();
     openClashRunLog = const [];
@@ -452,30 +474,21 @@ class OpenClashController {
     Future<void> Function() check, {
     required bool watch,
   }) async {
-    Future<void>? pending;
-    // Batch only requests waiting before the probe starts. A new TCP
-    // connection cannot rely on a probe that was already in flight.
-    client.authorize = () =>
-        pending ??= Future<void>.delayed(const Duration(milliseconds: 10), () {
-          pending = null;
-          return check();
-        });
-    await client.authorize!();
-    if (watch) _watchController(client);
-  }
-
-  void _watchController(MihomoClient client) {
-    if (_live(client)) {
-      _ownerWatch?.cancel();
-      _ownerWatch = Timer.periodic(const Duration(seconds: 4), (timer) {
-        if (!_live(client)) {
-          timer.cancel();
-          return;
-        }
-        if (!_appPaused)
-          unawaited(client.authorize!().catchError((Object _) {}));
-      });
-    }
+    final gate = FreshControllerProofs(check);
+    client.authorize = gate.require;
+    // Installation itself sends nothing; the first REST/WS *always* checks
+    // before opening, after connecting (before auth), and after its response.
+    // A separate eager probe immediately before the first preflight gave no
+    // extra protection and made every fresh workspace pay an extra RTT.
+    if (!watch || !_live(client)) return;
+    _ownerWatch?.cancel();
+    _ownerWatch = Timer.periodic(const Duration(seconds: 4), (timer) {
+      if (!_live(client)) {
+        timer.cancel();
+      } else if (!_appPaused && mihomoConnected && !gate.pending) {
+        unawaited(gate.require(ControllerProofStage.watchdog).catchError((Object _) {}));
+      }
+    });
   }
 
   static OpenClashEndpointOverride _readEndpoint(
@@ -495,42 +508,14 @@ class OpenClashController {
     }
   }
 
-  /// The workspace itself only needs verified OpenClash service ownership.
-  /// Its API transport has a separate, stronger controller/listener gate, so
-  /// users can inspect or repair connection settings without sending a key.
-  static Future<bool> canOpenManagement(RouterStore store) async {
-    if (store.isDisposed || !store.loggedIn) return false;
-    final router = store.client;
-    if (router.isDemo) return true;
-    final session = store.sessionGen;
-    final base = router.baseUrl;
-    final profile = store.activeProfileId;
-    final summary = store.openClash;
-    if (!summary.installed || !summary.statusKnown) return false;
-    bool current() =>
-        !store.isDisposed &&
-        store.loggedIn &&
-        session == store.sessionGen &&
-        identical(router, store.client) &&
-        base == router.baseUrl &&
-        profile == store.activeProfileId &&
-        (store.activeProfile == null ||
-            store.activeProfile!.normalizedBaseUrl == base);
-    if (!current()) return false;
-    try {
-      final service = (await router.fetchServices())
-          .where((service) => service.name == 'openclash')
-          .firstOrNull;
-      final state = await router.openClashState(service);
-      return current() &&
-          state.known &&
-          state.owner == summary.owner &&
-          store.openClash.statusKnown &&
-          store.openClash.owner == summary.owner;
-    } catch (_) {
-      return false;
-    }
-  }
+  /// The route may paint its title, back button and spinner immediately.
+  /// It does not grant access. The first fresh service/UCI/owner proof below
+  /// releases the management UI; transport and actions retain separate gates.
+  static bool canShowManagementShell(RouterStore store) =>
+      !store.isDisposed && store.loggedIn && (store.client.isDemo ||
+        (store.openClash.installed && store.openClash.statusKnown &&
+         (store.activeProfile == null ||
+          store.activeProfile!.normalizedBaseUrl == store.client.baseUrl)));
 
   Future<void> _verifyTunnelTarget(String host, int port) async {
     final expected = uci.owner;
@@ -648,7 +633,7 @@ class OpenClashController {
     store.appsRevision.addListener(_serviceChanged);
     _loadPrefs();
     await refreshAll(showIndicator: true);
-    if (!_disposed && !isPlugin) {
+    if (_current && !isPlugin && entry.value == ManagementEntry.ready) {
       unawaited(checkForUpdates(silent: true));
     }
   });
@@ -887,12 +872,35 @@ class OpenClashController {
         try {
           if (isPlugin) {
             if (!_current) return;
-            await store.refreshApps(showIndicator: showIndicator);
-            if (_current) await _connectPlugin();
+            // Only the three proxy plugins are relevant here. A full Apps
+            // refresh also interrogates SSH, packages, shares and accelerators.
+            if (!store.loggedIn || store.autoConnecting) return;
+            final pluginEpoch = ++_uciEpoch;
+            try {
+              final refreshed = await store.refreshProxyPlugins();
+              if (!_current || pluginEpoch != _uciEpoch) return;
+              if (!refreshed) {
+                await _disconnectMihomo(clearError: false);
+                if (_current) {
+                  mihomoError = tr('无法确认服务归属');
+                  _bumpStatus();
+                }
+                return;
+              }
+              await _connectPlugin();
+            } catch (error) {
+              if (!_current || pluginEpoch != _uciEpoch) return;
+              AppLogger.instance.failure('plugins.refresh', error);
+              await _disconnectMihomo(clearError: false);
+              if (_current) {
+                mihomoError = tr('无法确认服务归属');
+                _bumpStatus();
+              }
+            }
             return;
           }
           await refreshUciConfig();
-          if (_disposed) return;
+          if (!_current || entry.value != ManagementEntry.ready) return;
           if (uci.running || endpointOverride.hasOverride) {
             await connectMihomo(forceReconnect: false);
           } else {
@@ -903,74 +911,142 @@ class OpenClashController {
         }
       });
 
-  Future<void> refreshUciConfig() => AppLogger.instance.trace(
-    'openclash.refreshUciConfig',
-    () async {
-      if (isPlugin || !_current) return;
-      final gen = _boundSessionGen;
-      final fetch = ++_uciEpoch;
-      final client = store.client;
-      if (store.sessionGen != gen) return;
-      loadingUci = true;
-      uciError = null;
-      _bumpStatus();
-      try {
-        final svcs = await client.fetchServices().catchError(
-          (_) => const <RouterService>[],
-        );
-        if (_disposed || store.isDisposed || store.sessionGen != gen) return;
-        if (svcs.isNotEmpty) store.services = svcs;
-        final next = await client.fetchOpenClashUciConfig(cachedServices: svcs);
-        if (!_current || fetch != _uciEpoch) return;
-        if (next.releaseBranch != uci.releaseBranch ||
-            next.smartEnable != uci.smartEnable) {
-          latestPluginVersion = null;
-          latestCoreVersion = null;
-          lastUpdateCheckedAt = null;
-        }
-        if (!_current) return;
-        if (!next.running ||
-            next.owner != uci.owner ||
-            next.cnPort != uci.cnPort ||
-            next.dashboardPassword != uci.dashboardPassword) {
-          await _disconnectMihomo();
-          if (!_current) return;
-        }
-        if (!_current || fetch != _uciEpoch) return;
-        uci = next;
-        if (_disposed || store.isDisposed || store.sessionGen != gen) return;
-        // Keep store's summary synced for Home / Apps cards.
-        store.openClash = OpenClashSummary(
-          installed: uci.installed,
-          owner: uci.owner,
-          statusKnown: uci.statusKnown,
-          running: uci.running,
-          enabled: uci.enabled,
-          enMode: uci.enMode,
-          operationMode: uci.operationMode,
-          dashboardPort: uci.cnPort.toString(),
-          dashboardPassword: uci.dashboardPassword,
-          metaCore: uci.enableMetaCore,
-          configPath: uci.configPath,
-          coreVersion:
-              version?.version ??
-              (store.openClash.owner == uci.owner
-                  ? store.openClash.coreVersion
-                  : null),
-          pluginVersion: uci.pluginVersion ?? store.openClash.pluginVersion,
-        );
-        store.notifyAppsUpdated();
-      } catch (e) {
-        if (!_current || fetch != _uciEpoch) return;
-        uci = const OpenClashUciConfig(statusKnown: false);
-        await _disconnectMihomo();
-        if (!_disposed) uciError = e.toString();
-      } finally {
-        if (fetch == _uciEpoch) loadingUci = false;
+  Future<void> refreshUciConfig() =>
+      AppLogger.instance.trace('openclash.refreshUciConfig', () async {
+        if (isPlugin || !_current) return;
+        final gen = _boundSessionGen;
+        final fetch = ++_uciEpoch;
+        final client = store.client;
+        if (store.sessionGen != gen) return;
+        loadingUci = true;
+        uciError = null;
         _bumpStatus();
-      }
-    },
-  );
+        try {
+          final atEntry = entry.value == ManagementEntry.verifying;
+          Future<OpenClashUciConfig> Function()? inventory;
+          loadingConfigInventory = atEntry;
+          final rows = await client
+              .fetchInitRows(const {'openclash'})
+              .catchError((_) => const <RouterService>[]);
+          if (!_current || fetch != _uciEpoch) return;
+          if (rows.isNotEmpty &&
+              store.services.any((s) => s.name == 'openclash')) {
+            store.services = [
+              for (final current in store.services)
+                if (current.name == 'openclash') rows.first else current,
+            ];
+          }
+          final next = await client.fetchOpenClashUciConfig(
+            cachedServices: rows,
+            onDeferredInventory: atEntry
+                ? (pending) => inventory = pending
+                : null,
+          );
+          if (!_current || fetch != _uciEpoch) return;
+          if (entry.value != ManagementEntry.ready) {
+            if (entry.value == ManagementEntry.denied ||
+                !canShowManagementShell(store) ||
+                !next.installed ||
+                !next.statusKnown ||
+                next.owner != _entryOwner ||
+                store.openClash.owner != _entryOwner) {
+              AppLogger.instance.event('openclash.entryDenied', {
+                'routeCurrent': _current,
+                'shell': canShowManagementShell(store),
+                'installed': next.installed,
+                'known': next.statusKnown,
+                'hadOwner': _entryOwner != null,
+                'freshOwner': next.owner != null,
+                'sameAtTap': next.owner == _entryOwner,
+                'sameInStore': store.openClash.owner == _entryOwner,
+              });
+              entry.value = ManagementEntry.denied;
+              unawaited(store.refreshApps());
+              return;
+            }
+            entry.value = ManagementEntry.ready;
+          }
+          if (next.releaseBranch != uci.releaseBranch ||
+              next.smartEnable != uci.smartEnable) {
+            latestPluginVersion = null;
+            latestCoreVersion = null;
+            lastUpdateCheckedAt = null;
+          }
+          if (!_current) return;
+          if (!next.running ||
+              next.owner != uci.owner ||
+              next.cnPort != uci.cnPort ||
+              next.dashboardPassword != uci.dashboardPassword) {
+            await _disconnectMihomo();
+            if (!_current) return;
+          }
+          if (!_current || fetch != _uciEpoch) return;
+          uci = next;
+          if (_disposed || store.isDisposed || store.sessionGen != gen) return;
+          // Keep store's summary synced for Home / Apps cards.
+          store.openClash = OpenClashSummary(
+            installed: uci.installed,
+            owner: uci.owner,
+            statusKnown: uci.statusKnown,
+            running: uci.running,
+            enabled: uci.enabled,
+            enMode: uci.enMode,
+            operationMode: uci.operationMode,
+            dashboardPort: uci.cnPort.toString(),
+            dashboardPassword: uci.dashboardPassword,
+            metaCore: uci.enableMetaCore,
+            configPath: uci.configPath,
+            coreVersion:
+                version?.version ??
+                (store.openClash.owner == uci.owner
+                    ? store.openClash.coreVersion
+                    : null),
+            pluginVersion: uci.pluginVersion ?? store.openClash.pluginVersion,
+          );
+          store.notifyAppsUpdated();
+          final remaining = inventory;
+          if (remaining != null) {
+            unawaited(() async {
+              try {
+                final full = await remaining();
+                if (!serviceCurrent ||
+                    fetch != _uciEpoch ||
+                    !identical(uci, next))
+                  return;
+                uci = full; // Only the file list and installed version differ.
+                if (full.pluginVersion != null &&
+                    store.openClash.pluginVersion != full.pluginVersion) {
+                  store.openClash = store.openClash.copyWith(
+                    pluginVersion: full.pluginVersion,
+                  );
+                  store.notifyAppsUpdated();
+                }
+              } catch (e) {
+                AppLogger.instance.failure('openclash.inventory', e);
+              } finally {
+                if (_current && fetch == _uciEpoch) {
+                  loadingConfigInventory = false;
+                  _bumpStatus();
+                }
+              }
+            }());
+          }
+        } catch (e) {
+          if (!_current || fetch != _uciEpoch) return;
+          if (entry.value == ManagementEntry.verifying) {
+            AppLogger.instance.event('openclash.entryError', {
+              'type': e.runtimeType.toString(),
+            });
+            entry.value = ManagementEntry.denied;
+          }
+          uci = const OpenClashUciConfig(statusKnown: false);
+          await _disconnectMihomo();
+          if (!_disposed) uciError = e.toString();
+        } finally {
+          if (fetch == _uciEpoch) loadingUci = false;
+          _bumpStatus();
+        }
+      });
 
   Future<void> connectMihomo({
     bool forceReconnect = false,
@@ -1176,15 +1252,24 @@ class OpenClashController {
       connectingMihomo = false;
       _bumpStatus();
 
-      // Load proxies, providers, initial memory, and overview snapshot in parallel.
+      // These subscriptions only start after verified metadata, but do not
+      // wait for the entire ruleset, a full connections list or a silent
+      // streaming HTTP /memory response before showing live traffic.
+      _syncWebSocketsForActiveTab();
+      _memoryFallbackTimer?.cancel();
+      if (memory.inuse <= 0) {
+        _memoryFallbackTimer = Timer(const Duration(milliseconds: 1100), () {
+          if (_live(client) && !_appPaused && memory.inuse <= 0) {
+            unawaited(_fetchOneShotMemoryFallback());
+          }
+        });
+      }
+
       await Future.wait<void>([
         refreshProxies(),
         _fetchOneShotConnectionsSummary(),
-        _fetchOneShotMemoryFallback(),
         if (_activeTab == 3 || !rulesLoaded) refreshRules(silent: true),
       ]);
-      if (!_live(client)) return;
-      _syncWebSocketsForActiveTab();
     } catch (e) {
       if (!_live(client)) return;
       mihomoError = e.toString();
@@ -1300,6 +1385,7 @@ class OpenClashController {
     _connectionEpoch++;
     connectingMihomo = connecting;
     _ownerWatch?.cancel();
+    _memoryFallbackTimer?.cancel();
     _tunnelReconnect?.cancel();
     _tunnelReconnect = null;
     _stopAllSockets();
@@ -3930,6 +4016,7 @@ class OpenClashController {
     store.appsRevision.removeListener(_serviceChanged);
     _disposed = true;
     _ownerWatch?.cancel();
+    _memoryFallbackTimer?.cancel();
     _tunnelReconnect?.cancel();
     _tunnelReconnect = null;
     _stopAllSockets();
@@ -3953,6 +4040,7 @@ class OpenClashController {
     logsRevision.dispose();
     logsUiRevision.dispose();
     busyNotifier.dispose();
+    entry.dispose();
   }
 }
 
