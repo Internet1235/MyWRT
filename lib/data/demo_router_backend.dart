@@ -107,7 +107,9 @@ class DemoRouterBackend {
 
   Map<String, dynamic> get uuStatus {
     final running = asBool(_services['uuplugin']?['running']);
-    final console = _clients.where((c) => c['hostname'] == 'PS5-Pro').firstOrNull;
+    final console = _clients
+        .where((c) => c['hostname'] == 'PS5-Pro')
+        .firstOrNull;
     return {
       'running': running,
       'ready': running,
@@ -122,6 +124,7 @@ class DemoRouterBackend {
   /// Restores all simulated UCI configs, clients, packages, OpenClash state,
   /// and counters back to clean initial defaults.
   void reset() {
+    _pluginDemos.clear();
     _uptimeBaseSec = 3 * 86400 + 11 * 3600 + 24 * 60 + 18;
     _totalRxBytes = 842 * 1024 * 1024 * 1024;
     _totalTxBytes = 128 * 1024 * 1024 * 1024;
@@ -164,6 +167,8 @@ class DemoRouterBackend {
     _natUpdatedEpoch = nowSec - 180;
 
     _services = {
+      'nikki': {'enabled': true, 'running': true, 'start': 99},
+      'momo': {'enabled': true, 'running': true, 'start': 99},
       'openclash': {'enabled': true, 'running': true, 'start': 99},
       'passwall': {'enabled': true, 'running': true, 'start': 99},
       'homeproxy': {'enabled': true, 'running': true, 'start': 99},
@@ -185,12 +190,7 @@ class DemoRouterBackend {
       'zerotier': {'enabled': false, 'running': false, 'start': 93},
     };
 
-    _ifaceUp = {
-      'lan': true,
-      'wan': true,
-      'wan6': true,
-      'guest': false,
-    };
+    _ifaceUp = {'lan': true, 'wan': true, 'wan6': true, 'guest': false};
 
     _uci = {
       'maofan': {
@@ -858,7 +858,8 @@ log-level: info
 2026-12-10 19:20:02 [INFO] DNS 分流引擎 chinadns-ng 已就绪，远程 DNS：1.1.1.1
 2026-12-10 19:20:03 [INFO] TCP/UDP 透明代理规则写入完成（绕过大陆模式）
 ''',
-      '/var/run/homeproxy/homeproxy.log': '''2026-12-16 18:10:01 [DAEMON] Reloading service...
+      '/var/run/homeproxy/homeproxy.log':
+          '''2026-12-16 18:10:01 [DAEMON] Reloading service...
 2026-12-16 18:10:02 [DAEMON] sing-box 1.11.4 started.
 ''',
       '/var/run/homeproxy/sing-box-c.log': '''+0800 2026-12-16 18:10:02 INFO [0 0ms] router: loaded 4 rule-sets (bypass_mainland_china)
@@ -875,7 +876,8 @@ https://downloads.immortalwrt.org/releases/24.10.2/packages/aarch64_cortex-a53/p
       '/etc/apk/repositories.d/customfeeds.list': '''# 自定义软件源（示例）
 # https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/24.10.2/packages/aarch64_cortex-a53/packages/packages.adb
 ''',
-      '/etc/crontabs/root': '''0 3 * * * /usr/share/openclash/openclash_geoip.sh >/dev/null 2>&1
+      '/etc/crontabs/root':
+          '''0 3 * * * /usr/share/openclash/openclash_geoip.sh >/dev/null 2>&1
 */15 * * * * /usr/libexec/maofan/collector --flush >/dev/null 2>&1
 30 4 * * * sleep 5 && touch /etc/banner && reboot #autoreboot_cfg016bf2
 ''',
@@ -886,8 +888,7 @@ CONF="autoreboot"
 setup_cron() { :; }
 start_service() { config_foreach setup_cron schedule; }
 ''',
-      '/etc/dropbear/authorized_keys':
-          'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoKeyForMyWRTTestingOnly88888888888888 admin@macbook-pro\n',
+      '/etc/dropbear/authorized_keys': 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoKeyForMyWRTTestingOnly88888888888888 admin@macbook-pro\n',
       '/etc/sysupgrade.conf': '''## 刷机/备份时保留的自定义路径
 /etc/openclash/config/
 /etc/crontabs/root
@@ -1396,7 +1397,8 @@ start_service() { config_foreach setup_cron schedule; }
       'luci-app-homeproxy': {
         'version': '2026.11.18-r1',
         'size': 143360,
-        'description': 'The modern ImmortalWrt proxy platform (powered by sing-box)',
+        'description':
+            'The modern ImmortalWrt proxy platform (powered by sing-box)',
       },
       'sing-box': {
         'version': '1.11.4-r1',
@@ -1541,16 +1543,66 @@ start_service() { config_foreach setup_cron schedule; }
     };
 
     _syslog = [
-      _logEntry(nowSec - 420, 'kern', 'notice', 'Linux version 6.6.73 (ImmortalWrt 24.10.2 Demo)'),
-      _logEntry(nowSec - 360, 'daemon', 'info', 'netifd: Interface \'wan\' is now up (pppoe-wan 113.88.142.65)'),
-      _logEntry(nowSec - 310, 'daemon', 'info', 'dnsmasq-dhcp[2140]: DHCPACK(br-lan) 10.0.0.101 a4:83:e7:11:22:01 iPhone-16-Pro'),
-      _logEntry(nowSec - 280, 'daemon', 'info', 'hostapd: phy0-ap0: STA 3c:22:fb:44:55:02 IEEE 802.11: associated (HT/VHT/HE 160MHz)'),
-      _logEntry(nowSec - 220, 'daemon', 'notice', 'maofan-collector[3012]: hardware flow offload active, collector interval=3s'),
-      _logEntry(nowSec - 190, 'daemon', 'info', 'miniupnpd[2890]: HTTP listening on port 5000 (UPnP + NAT-PMP)'),
-      _logEntry(nowSec - 140, 'daemon', 'info', 'openclash: Mihomo Meta v1.19.12 started in fake-ip-tun mode'),
-      _logEntry(nowSec - 95, 'daemon', 'info', 'samba4: smbd ready on br-lan (WORKGROUP, 2 shares)'),
-      _logEntry(nowSec - 42, 'authpriv', 'info', 'dropbear[4201]: Pubkey auth succeeded for \'root\' from 10.0.0.102:51244'),
-      _logEntry(nowSec - 12, 'daemon', 'info', 'maofan: STUN NAT probe completed -> Full Cone (NAT1)'),
+      _logEntry(
+        nowSec - 420,
+        'kern',
+        'notice',
+        'Linux version 6.6.73 (ImmortalWrt 24.10.2 Demo)',
+      ),
+      _logEntry(
+        nowSec - 360,
+        'daemon',
+        'info',
+        'netifd: Interface \'wan\' is now up (pppoe-wan 113.88.142.65)',
+      ),
+      _logEntry(
+        nowSec - 310,
+        'daemon',
+        'info',
+        'dnsmasq-dhcp[2140]: DHCPACK(br-lan) 10.0.0.101 a4:83:e7:11:22:01 iPhone-16-Pro',
+      ),
+      _logEntry(
+        nowSec - 280,
+        'daemon',
+        'info',
+        'hostapd: phy0-ap0: STA 3c:22:fb:44:55:02 IEEE 802.11: associated (HT/VHT/HE 160MHz)',
+      ),
+      _logEntry(
+        nowSec - 220,
+        'daemon',
+        'notice',
+        'maofan-collector[3012]: hardware flow offload active, collector interval=3s',
+      ),
+      _logEntry(
+        nowSec - 190,
+        'daemon',
+        'info',
+        'miniupnpd[2890]: HTTP listening on port 5000 (UPnP + NAT-PMP)',
+      ),
+      _logEntry(
+        nowSec - 140,
+        'daemon',
+        'info',
+        'openclash: Mihomo Meta v1.19.12 started in fake-ip-tun mode',
+      ),
+      _logEntry(
+        nowSec - 95,
+        'daemon',
+        'info',
+        'samba4: smbd ready on br-lan (WORKGROUP, 2 shares)',
+      ),
+      _logEntry(
+        nowSec - 42,
+        'authpriv',
+        'info',
+        'dropbear[4201]: Pubkey auth succeeded for \'root\' from 10.0.0.102:51244',
+      ),
+      _logEntry(
+        nowSec - 12,
+        'daemon',
+        'info',
+        'maofan: STUN NAT probe completed -> Full Cone (NAT1)',
+      ),
     ];
 
     _initMihomoState();
@@ -1637,7 +1689,13 @@ start_service() { config_foreach setup_cron schedule; }
         'name': '📺 流媒体',
         'type': 'Selector',
         'now': '🇹🇼 台北 HiNet 01',
-        'all': ['🇭🇰 香港 IPLC 01', '🇹🇼 台北 HiNet 01', '🇯🇵 东京 BGP 01', '🇸🇬 新加坡 GIA 01', '🇺🇸 洛杉矶 CN2 01'],
+        'all': [
+          '🇭🇰 香港 IPLC 01',
+          '🇹🇼 台北 HiNet 01',
+          '🇯🇵 东京 BGP 01',
+          '🇸🇬 新加坡 GIA 01',
+          '🇺🇸 洛杉矶 CN2 01',
+        ],
         'udp': true,
         'alive': true,
         'hidden': false,
@@ -1646,7 +1704,13 @@ start_service() { config_foreach setup_cron schedule; }
         'name': '🤖 AI 服务',
         'type': 'Selector',
         'now': '🇺🇸 洛杉矶 CN2 01',
-        'all': ['🇺🇸 洛杉矶 CN2 01', '🇺🇸 硅谷 专线 02', '🇯🇵 东京 BGP 01', '🇸🇬 新加坡 GIA 01', '🇬🇧 伦敦 节点 01'],
+        'all': [
+          '🇺🇸 洛杉矶 CN2 01',
+          '🇺🇸 硅谷 专线 02',
+          '🇯🇵 东京 BGP 01',
+          '🇸🇬 新加坡 GIA 01',
+          '🇬🇧 伦敦 节点 01',
+        ],
         'udp': true,
         'alive': true,
         'hidden': false,
@@ -1679,20 +1743,70 @@ start_service() { config_foreach setup_cron schedule; }
         'alive': true,
         'hidden': false,
       },
-      'DIRECT': {'name': 'DIRECT', 'type': 'Direct', 'udp': true, 'alive': true},
-      'REJECT': {'name': 'REJECT', 'type': 'Reject', 'udp': true, 'alive': true},
-      '🇭🇰 香港 IPLC 01': nodeEntry('🇭🇰 香港 IPLC 01', 'Vless', provider: '高速专线'),
-      '🇭🇰 香港 IPLC 02': nodeEntry('🇭🇰 香港 IPLC 02', 'Trojan', provider: '高速专线'),
-      '🇭🇰 香港 BGP 03': nodeEntry('🇭🇰 香港 BGP 03', 'Hysteria2', provider: '高速专线'),
+      'DIRECT': {
+        'name': 'DIRECT',
+        'type': 'Direct',
+        'udp': true,
+        'alive': true,
+      },
+      'REJECT': {
+        'name': 'REJECT',
+        'type': 'Reject',
+        'udp': true,
+        'alive': true,
+      },
+      '🇭🇰 香港 IPLC 01': nodeEntry(
+        '🇭🇰 香港 IPLC 01',
+        'Vless',
+        provider: '高速专线',
+      ),
+      '🇭🇰 香港 IPLC 02': nodeEntry(
+        '🇭🇰 香港 IPLC 02',
+        'Trojan',
+        provider: '高速专线',
+      ),
+      '🇭🇰 香港 BGP 03': nodeEntry(
+        '🇭🇰 香港 BGP 03',
+        'Hysteria2',
+        provider: '高速专线',
+      ),
       '🇯🇵 东京 BGP 01': nodeEntry('🇯🇵 东京 BGP 01', 'Vless', provider: '高速专线'),
-      '🇯🇵 大阪 IIJ 02': nodeEntry('🇯🇵 大阪 IIJ 02', 'Shadowsocks', provider: '高速专线'),
-      '🇸🇬 新加坡 GIA 01': nodeEntry('🇸🇬 新加坡 GIA 01', 'AnyTLS', provider: '高速专线'),
-      '🇸🇬 新加坡 AWS 02': nodeEntry('🇸🇬 新加坡 AWS 02', 'Trojan', provider: '高速专线'),
-      '🇹🇼 台北 HiNet 01': nodeEntry('🇹🇼 台北 HiNet 01', 'Vless', provider: '流媒体精选'),
-      '🇺🇸 洛杉矶 CN2 01': nodeEntry('🇺🇸 洛杉矶 CN2 01', 'Vless', provider: '高速专线'),
-      '🇺🇸 硅谷 专线 02': nodeEntry('🇺🇸 硅谷 专线 02', 'Hysteria2', provider: '流媒体精选'),
+      '🇯🇵 大阪 IIJ 02': nodeEntry(
+        '🇯🇵 大阪 IIJ 02',
+        'Shadowsocks',
+        provider: '高速专线',
+      ),
+      '🇸🇬 新加坡 GIA 01': nodeEntry(
+        '🇸🇬 新加坡 GIA 01',
+        'AnyTLS',
+        provider: '高速专线',
+      ),
+      '🇸🇬 新加坡 AWS 02': nodeEntry(
+        '🇸🇬 新加坡 AWS 02',
+        'Trojan',
+        provider: '高速专线',
+      ),
+      '🇹🇼 台北 HiNet 01': nodeEntry(
+        '🇹🇼 台北 HiNet 01',
+        'Vless',
+        provider: '流媒体精选',
+      ),
+      '🇺🇸 洛杉矶 CN2 01': nodeEntry(
+        '🇺🇸 洛杉矶 CN2 01',
+        'Vless',
+        provider: '高速专线',
+      ),
+      '🇺🇸 硅谷 专线 02': nodeEntry(
+        '🇺🇸 硅谷 专线 02',
+        'Hysteria2',
+        provider: '流媒体精选',
+      ),
       '🇬🇧 伦敦 节点 01': nodeEntry('🇬🇧 伦敦 节点 01', 'Trojan', provider: '流媒体精选'),
-      '🇩🇪 法兰克福 01': nodeEntry('🇩🇪 法兰克福 01', 'Shadowsocks', provider: '流媒体精选'),
+      '🇩🇪 法兰克福 01': nodeEntry(
+        '🇩🇪 法兰克福 01',
+        'Shadowsocks',
+        provider: '流媒体精选',
+      ),
       '🇰🇷 首尔 KT 01': nodeEntry('🇰🇷 首尔 KT 01', 'Vless', provider: '流媒体精选'),
       '🇦🇺 悉尼 备用 01': nodeEntry('🇦🇺 悉尼 备用 01', 'Trojan', provider: '流媒体精选'),
     };
@@ -1707,7 +1821,9 @@ start_service() { config_foreach setup_cron schedule; }
           'Upload': 18 * 1024 * 1024 * 1024,
           'Download': 142 * 1024 * 1024 * 1024,
           'Total': 500 * 1024 * 1024 * 1024,
-          'Expire': (now.add(const Duration(days: 128)).millisecondsSinceEpoch ~/ 1000),
+          'Expire':
+              (now.add(const Duration(days: 128)).millisecondsSinceEpoch ~/
+              1000),
         },
         'proxyNames': [
           '🇭🇰 香港 IPLC 01',
@@ -1728,7 +1844,9 @@ start_service() { config_foreach setup_cron schedule; }
           'Upload': 4 * 1024 * 1024 * 1024,
           'Download': 38 * 1024 * 1024 * 1024,
           'Total': 200 * 1024 * 1024 * 1024,
-          'Expire': (now.add(const Duration(days: 64)).millisecondsSinceEpoch ~/ 1000),
+          'Expire':
+              (now.add(const Duration(days: 64)).millisecondsSinceEpoch ~/
+              1000),
         },
         'proxyNames': [
           '🇹🇼 台北 HiNet 01',
@@ -1777,21 +1895,111 @@ start_service() { config_foreach setup_cron schedule; }
     ];
 
     _mihomoRules = [
-      {'type': 'RuleSet', 'payload': 'RejectAds', 'proxy': 'REJECT', 'size': 51890, 'hitCount': 1842},
-      {'type': 'RuleSet', 'payload': 'OpenAI', 'proxy': '🤖 AI 服务', 'size': 148, 'hitCount': 312},
-      {'type': 'DomainSuffix', 'payload': 'googleapis.com', 'proxy': '🤖 AI 服务', 'size': 1, 'hitCount': 194},
-      {'type': 'DomainSuffix', 'payload': 'github.com', 'proxy': '🚀 节点选择', 'size': 1, 'hitCount': 528},
-      {'type': 'DomainSuffix', 'payload': 'githubusercontent.com', 'proxy': '🚀 节点选择', 'size': 1, 'hitCount': 246},
-      {'type': 'RuleSet', 'payload': 'StreamingMedia', 'proxy': '📺 流媒体', 'size': 2410, 'hitCount': 745},
-      {'type': 'DomainSuffix', 'payload': 'youtube.com', 'proxy': '📺 流媒体', 'size': 1, 'hitCount': 610},
-      {'type': 'DomainSuffix', 'payload': 'netflix.com', 'proxy': '📺 流媒体', 'size': 1, 'hitCount': 128},
-      {'type': 'DomainSuffix', 'payload': 'apple.com', 'proxy': '🎯 全球直连', 'size': 1, 'hitCount': 910},
-      {'type': 'DomainSuffix', 'payload': 'icloud.com', 'proxy': '🎯 全球直连', 'size': 1, 'hitCount': 435},
-      {'type': 'RuleSet', 'payload': 'ChinaDirect', 'proxy': '🎯 全球直连', 'size': 86420, 'hitCount': 14280},
-      {'type': 'GeoIP', 'payload': 'CN', 'proxy': '🎯 全球直连', 'size': 1, 'hitCount': 9420},
-      {'type': 'IPCIDR', 'payload': '10.0.0.0/8', 'proxy': 'DIRECT', 'size': 1, 'hitCount': 3120},
-      {'type': 'IPCIDR', 'payload': '192.168.0.0/16', 'proxy': 'DIRECT', 'size': 1, 'hitCount': 860},
-      {'type': 'Match', 'payload': '', 'proxy': '🚀 节点选择', 'size': 1, 'hitCount': 2640},
+      {
+        'type': 'RuleSet',
+        'payload': 'RejectAds',
+        'proxy': 'REJECT',
+        'size': 51890,
+        'hitCount': 1842,
+      },
+      {
+        'type': 'RuleSet',
+        'payload': 'OpenAI',
+        'proxy': '🤖 AI 服务',
+        'size': 148,
+        'hitCount': 312,
+      },
+      {
+        'type': 'DomainSuffix',
+        'payload': 'googleapis.com',
+        'proxy': '🤖 AI 服务',
+        'size': 1,
+        'hitCount': 194,
+      },
+      {
+        'type': 'DomainSuffix',
+        'payload': 'github.com',
+        'proxy': '🚀 节点选择',
+        'size': 1,
+        'hitCount': 528,
+      },
+      {
+        'type': 'DomainSuffix',
+        'payload': 'githubusercontent.com',
+        'proxy': '🚀 节点选择',
+        'size': 1,
+        'hitCount': 246,
+      },
+      {
+        'type': 'RuleSet',
+        'payload': 'StreamingMedia',
+        'proxy': '📺 流媒体',
+        'size': 2410,
+        'hitCount': 745,
+      },
+      {
+        'type': 'DomainSuffix',
+        'payload': 'youtube.com',
+        'proxy': '📺 流媒体',
+        'size': 1,
+        'hitCount': 610,
+      },
+      {
+        'type': 'DomainSuffix',
+        'payload': 'netflix.com',
+        'proxy': '📺 流媒体',
+        'size': 1,
+        'hitCount': 128,
+      },
+      {
+        'type': 'DomainSuffix',
+        'payload': 'apple.com',
+        'proxy': '🎯 全球直连',
+        'size': 1,
+        'hitCount': 910,
+      },
+      {
+        'type': 'DomainSuffix',
+        'payload': 'icloud.com',
+        'proxy': '🎯 全球直连',
+        'size': 1,
+        'hitCount': 435,
+      },
+      {
+        'type': 'RuleSet',
+        'payload': 'ChinaDirect',
+        'proxy': '🎯 全球直连',
+        'size': 86420,
+        'hitCount': 14280,
+      },
+      {
+        'type': 'GeoIP',
+        'payload': 'CN',
+        'proxy': '🎯 全球直连',
+        'size': 1,
+        'hitCount': 9420,
+      },
+      {
+        'type': 'IPCIDR',
+        'payload': '10.0.0.0/8',
+        'proxy': 'DIRECT',
+        'size': 1,
+        'hitCount': 3120,
+      },
+      {
+        'type': 'IPCIDR',
+        'payload': '192.168.0.0/16',
+        'proxy': 'DIRECT',
+        'size': 1,
+        'hitCount': 860,
+      },
+      {
+        'type': 'Match',
+        'payload': '',
+        'proxy': '🚀 节点选择',
+        'size': 1,
+        'hitCount': 2640,
+      },
     ];
 
     _mihomoConnections = [
@@ -1929,14 +2137,13 @@ start_service() { config_foreach setup_cron schedule; }
     String facility,
     String priority,
     String text,
-  ) => {
-    'time': ts,
-    'facility': facility,
-    'priority': priority,
-    'text': text,
-  };
+  ) => {'time': ts, 'facility': facility, 'priority': priority, 'text': text};
 
-  void _appendSyslog(String text, {String facility = 'daemon', String priority = 'info'}) {
+  void _appendSyslog(
+    String text, {
+    String facility = 'daemon',
+    String priority = 'info',
+  }) {
     final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     _syslog.add(_logEntry(nowSec, facility, priority, text));
     if (_syslog.length > 200) {
@@ -1948,15 +2155,23 @@ start_service() { config_foreach setup_cron schedule; }
 
   Future<String> handleUbusPost(Uri uri, String body) async {
     final decoded = jsonDecode(body);
-    final req = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+    final req = decoded is Map
+        ? Map<String, dynamic>.from(decoded)
+        : <String, dynamic>{};
     final id = req['id'] ?? 1;
     final paramsList = asList(req['params']);
     if (paramsList.length < 3) {
-      return jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': [2, {}]});
+      return jsonEncode({
+        'jsonrpc': '2.0',
+        'id': id,
+        'result': [2, {}],
+      });
     }
     final object = paramsList[1]?.toString() ?? '';
     final method = paramsList[2]?.toString() ?? '';
-    final callParams = paramsList.length >= 4 ? asMap(paramsList[3]) : const <String, dynamic>{};
+    final callParams = paramsList.length >= 4
+        ? asMap(paramsList[3])
+        : const <String, dynamic>{};
 
     final response = _dispatchUbus(object, method, callParams);
     return jsonEncode({
@@ -2090,6 +2305,14 @@ start_service() { config_foreach setup_cron schedule; }
     if (object == 'iwinfo') {
       return _handleIwinfo(method, params);
     }
+    if (object.startsWith('hostapd.') && method == 'get_clients') {
+      final dev = object.substring('hostapd.'.length);
+      return (code: 0, data: {'clients': {
+        for (final c in _clients)
+          if (c['online'] == true && asMap(c['wireless'])['device'] == dev)
+            c['mac'].toString(): <String,dynamic>{}
+      }});
+    }
     if (object.startsWith('hostapd.') && method == 'del_client') {
       final mac = (asStr(params['addr']) ?? '').toLowerCase();
       for (final c in _clients) {
@@ -2118,7 +2341,10 @@ start_service() { config_foreach setup_cron schedule; }
     }
     if (object == 'luci.upnp') {
       if (method == 'get_status') {
-        final enabled = asBool(_uci['upnpd']?['config']?['enabled'], fallback: true);
+        final enabled = asBool(
+          _uci['upnpd']?['config']?['enabled'],
+          fallback: true,
+        );
         return (code: 0, data: {'rules': enabled ? _upnpRules : const []});
       }
       if (method == 'delete_rule') {
@@ -2166,10 +2392,7 @@ start_service() { config_foreach setup_cron schedule; }
             'valid': true,
             'forceable': true,
             'allow_backup': true,
-            'tests': {
-              'fwtool_signature': true,
-              'fwtool_device_match': true,
-            },
+            'tests': {'fwtool_signature': true, 'fwtool_device_match': true},
           },
         );
       case 'sysupgrade':
@@ -2213,17 +2436,22 @@ start_service() { config_foreach setup_cron schedule; }
             } else {
               c['custom_access'] = null;
               c['access'] = c['wireless'] != null
-                  ? ((c['wireless'] as Map)['band'] == '5 GHz' ? 'Wi-Fi 5G' : 'Wi-Fi 2.4G')
+                  ? ((c['wireless'] as Map)['band'] == '5 GHz'
+                        ? 'Wi-Fi 5G'
+                        : 'Wi-Fi 2.4G')
                   : '有线';
             }
-            _appendSyslog('maofan: updated device $mac -> name=${c['name']} icon=${c['icon']}');
+            _appendSyslog(
+              'maofan: updated device $mac -> name=${c['name']} icon=${c['icon']}',
+            );
             return (code: 0, data: {'ok': true});
           }
         }
         return (code: 0, data: {'ok': false, 'error': '未找到设备 $mac'});
       case 'static_ip_get':
         final mac = (asStr(params['mac']) ?? '').toLowerCase();
-        final binding = _staticBindings[mac] ??
+        final binding =
+            _staticBindings[mac] ??
             const {
               'bound': false,
               'source': 'none',
@@ -2286,9 +2514,14 @@ start_service() { config_foreach setup_cron schedule; }
         _maofanSettings['wan'] = asStr(params['wan']) ?? 'auto';
         _maofanSettings['nav_layout'] = asStr(params['nav_layout']) ?? 'side';
         _maofanSettings['temp_layout'] = asStr(params['temp_layout']) ?? 'grid';
-        _maofanSettings['brand_title'] = (params['brand_title'] ?? '').toString();
-        _maofanSettings['wallpaper_mode'] = asStr(params['wallpaper_mode']) ?? 'bing';
-        _maofanSettings['update_check'] = asBool(params['update_check'], fallback: true);
+        _maofanSettings['brand_title'] = (params['brand_title'] ?? '')
+            .toString();
+        _maofanSettings['wallpaper_mode'] =
+            asStr(params['wallpaper_mode']) ?? 'bing';
+        _maofanSettings['update_check'] = asBool(
+          params['update_check'],
+          fallback: true,
+        );
         _uci['maofan']?['main']?.addAll({
           'wan': _maofanSettings['wan'],
           'nav_layout': _maofanSettings['nav_layout'],
@@ -2339,7 +2572,10 @@ start_service() { config_foreach setup_cron schedule; }
             (parsed['settings'] is! Map && parsed['devices'] is! List)) {
           return (
             code: 0,
-            data: {'ok': false, 'error': '备份 JSON 格式不正确，缺少 devices 或 settings 字段'},
+            data: {
+              'ok': false,
+              'error': '备份 JSON 格式不正确，缺少 devices 或 settings 字段',
+            },
           );
         }
         var updatedSettings = false;
@@ -2386,7 +2622,9 @@ start_service() { config_foreach setup_cron schedule; }
             importedDevices++;
           }
         }
-        _appendSyslog('maofan: imported config backup ($importedDevices devices)');
+        _appendSyslog(
+          'maofan: imported config backup ($importedDevices devices)',
+        );
         return (
           code: 0,
           data: {
@@ -2405,10 +2643,15 @@ start_service() { config_foreach setup_cron schedule; }
         });
         return (code: 0, data: {'started': true});
       case 'upgrade_start':
-        final target = (asStr(params['target']) ?? '1.3.0').replaceFirst(RegExp(r'^[vV]'), '');
+        final target = (asStr(params['target']) ?? '1.3.0').replaceFirst(
+          RegExp(r'^[vV]'),
+          '',
+        );
         _upgradeTarget = target.isEmpty ? '1.3.0' : target;
         _upgradeStartedAt = DateTime.now();
-        _appendSyslog('maofan: started simulated online upgrade to v$_upgradeTarget');
+        _appendSyslog(
+          'maofan: started simulated online upgrade to v$_upgradeTarget',
+        );
         return (
           code: 0,
           data: {
@@ -2461,7 +2704,8 @@ start_service() { config_foreach setup_cron schedule; }
         'percent': 45,
         'version': _upgradeTarget,
         'message': '正在下载 luci-theme-maofan v$_upgradeTarget...',
-        'log': '[1/5] Manifest OK\n[2/5] Downloading maofan-v$_upgradeTarget.tar.gz (100%)',
+        'log':
+            '[1/5] Manifest OK\n[2/5] Downloading maofan-v$_upgradeTarget.tar.gz (100%)',
       };
     }
     if (elapsedMs < 2300) {
@@ -2522,14 +2766,17 @@ start_service() { config_foreach setup_cron schedule; }
         : 0.0;
     final txRate = wanUp
         ? (4600000.0 * (1.0 + wave * 0.6) + _rng.nextDouble() * 1400000.0)
-            .clamp(350000.0, 18000000.0)
+              .clamp(350000.0, 18000000.0)
         : 0.0;
 
     _totalRxBytes += (rxRate * 3).round();
     _totalTxBytes += (txRate * 3).round();
 
-    final cpuPct = (14.5 + (rxRate / 68000000.0) * 18.0 + _rng.nextDouble() * 4.5)
-        .clamp(6.0, 58.0);
+    final cpuPct =
+        (14.5 + (rxRate / 68000000.0) * 18.0 + _rng.nextDouble() * 4.5).clamp(
+          6.0,
+          58.0,
+        );
     final deltaTicks = 400;
     final deltaIdle = (deltaTicks * (1.0 - cpuPct / 100.0)).round();
     _cpuTotalTicks += deltaTicks;
@@ -2608,7 +2855,10 @@ start_service() { config_foreach setup_cron schedule; }
             ],
         ],
       };
-      final dailySeed = (c['today_rx'] as int? ?? 1000000).clamp(1024 * 1024, 20 * 1024 * 1024 * 1024);
+      final dailySeed = (c['today_rx'] as int? ?? 1000000).clamp(
+        1024 * 1024,
+        20 * 1024 * 1024 * 1024,
+      );
       accDailyByMac[mac] = [
         for (var d = 0; d < 7; d++)
           [
@@ -2639,9 +2889,15 @@ start_service() { config_foreach setup_cron schedule; }
       'gateway': wanUp ? '113.88.128.1' : null,
       'gateway_latency_ms': wanUp ? (3.8 + _rng.nextDouble() * 1.4) : null,
       'dns': wanDns,
-      'ipv6': wanUp && (_ifaceUp['wan6'] ?? true) ? '240e:3b4:1a20::1/64' : null,
-      'ipv6_addr': wanUp && (_ifaceUp['wan6'] ?? true) ? '240e:3b4:1a20::1' : null,
-      'ipv6_prefix': wanUp && (_ifaceUp['wan6'] ?? true) ? '240e:3b4:1a20::/56' : null,
+      'ipv6': wanUp && (_ifaceUp['wan6'] ?? true)
+          ? '240e:3b4:1a20::1/64'
+          : null,
+      'ipv6_addr': wanUp && (_ifaceUp['wan6'] ?? true)
+          ? '240e:3b4:1a20::1'
+          : null,
+      'ipv6_prefix': wanUp && (_ifaceUp['wan6'] ?? true)
+          ? '240e:3b4:1a20::/56'
+          : null,
       'counters': {'rx': _totalRxBytes, 'tx': _totalTxBytes},
       'rate': {'rx': rxRate, 'tx': txRate},
       'nat': {
@@ -2661,13 +2917,15 @@ start_service() { config_foreach setup_cron schedule; }
                 nowSec - i * 3,
                 wanUp
                     ? (16500000 +
-                            math.sin((_tick - i) * 0.45) * 6800000 +
-                            math.cos((_tick - i) * 0.21) * 3200000)
-                        .clamp(1200000.0, 58000000.0)
+                              math.sin((_tick - i) * 0.45) * 6800000 +
+                              math.cos((_tick - i) * 0.21) * 3200000)
+                          .clamp(1200000.0, 58000000.0)
                     : 0.0,
                 wanUp
-                    ? (4200000 + math.sin((_tick - i) * 0.35) * 1800000)
-                        .clamp(400000.0, 14000000.0)
+                    ? (4200000 + math.sin((_tick - i) * 0.35) * 1800000).clamp(
+                        400000.0,
+                        14000000.0,
+                      )
                     : 0.0,
               ],
           ]
@@ -2694,9 +2952,15 @@ start_service() { config_foreach setup_cron schedule; }
         'gateway': wanUp ? '113.88.128.1' : null,
         'gateway_latency_ms': wanUp ? (3.8 + _rng.nextDouble() * 1.4) : null,
         'dns': wanDns,
-        'ipv6': wanUp && (_ifaceUp['wan6'] ?? true) ? '240e:3b4:1a20::1/64' : null,
-        'ipv6_addr': wanUp && (_ifaceUp['wan6'] ?? true) ? '240e:3b4:1a20::1' : null,
-        'ipv6_prefix': wanUp && (_ifaceUp['wan6'] ?? true) ? '240e:3b4:1a20::/56' : null,
+        'ipv6': wanUp && (_ifaceUp['wan6'] ?? true)
+            ? '240e:3b4:1a20::1/64'
+            : null,
+        'ipv6_addr': wanUp && (_ifaceUp['wan6'] ?? true)
+            ? '240e:3b4:1a20::1'
+            : null,
+        'ipv6_prefix': wanUp && (_ifaceUp['wan6'] ?? true)
+            ? '240e:3b4:1a20::/56'
+            : null,
         'online_count': wanUp ? 1 : 0,
         'total_count': 1,
         'multi': false,
@@ -2779,7 +3043,10 @@ start_service() { config_foreach setup_cron schedule; }
         'rates': accRates,
       },
       'collector': {
-        'running': asBool(_services['maofan-collector']?['running'], fallback: true),
+        'running': asBool(
+          _services['maofan-collector']?['running'],
+          fallback: true,
+        ),
         'interval': 3,
         'updated': nowSec,
         'samples': 1420 + _tick,
@@ -2855,8 +3122,18 @@ start_service() { config_foreach setup_cron schedule; }
       'settings': {
         ..._maofanSettings,
         'interfaces': [
-          {'name': 'wan', 'up': wanUp, 'proto': wanProto, 'device': 'pppoe-wan'},
-          {'name': 'wan6', 'up': _ifaceUp['wan6'] ?? true, 'proto': 'dhcpv6', 'device': 'eth1'},
+          {
+            'name': 'wan',
+            'up': wanUp,
+            'proto': wanProto,
+            'device': 'pppoe-wan',
+          },
+          {
+            'name': 'wan6',
+            'up': _ifaceUp['wan6'] ?? true,
+            'proto': 'dhcpv6',
+            'device': 'eth1',
+          },
           {'name': 'lan', 'up': true, 'proto': 'static', 'device': 'br-lan'},
         ],
       },
@@ -3331,14 +3608,18 @@ start_service() { config_foreach setup_cron schedule; }
         'udp': udpCount,
         'udp_assured': udpAss,
         'other': 0,
-        'client_count': devAggMap.values.where((d) => d['is_router'] != true).length,
+        'client_count': devAggMap.values
+            .where((d) => d['is_router'] != true)
+            .length,
         'remote_count': 0,
       },
       'devices': devAggMap.values.toList(),
       'devices_total': devAggMap.length,
       'matched': filtered.length,
       'limit': limit,
-      'entries': viewMode == 'graph' ? const <Map<String, dynamic>>[] : filtered.take(limit).toList(),
+      'entries': viewMode == 'graph'
+          ? const <Map<String, dynamic>>[]
+          : filtered.take(limit).toList(),
       'graph': ?graphPayload,
     };
   }
@@ -3506,7 +3787,9 @@ start_service() { config_foreach setup_cron schedule; }
         return (code: 0, data: {'status': 0});
       case 'log_clean':
         final type = asStr(params['type']) ?? '';
-        if (type == 'homeproxy' || type == 'sing-box-c' || type == 'sing-box-s') {
+        if (type == 'homeproxy' ||
+            type == 'sing-box-c' ||
+            type == 'sing-box-s') {
           _files['/var/run/homeproxy/$type.log'] = '';
           return (code: 0, data: {'result': true});
         }
@@ -3648,7 +3931,9 @@ start_service() { config_foreach setup_cron schedule; }
       final dev = asStr(sec['device']) ?? name;
       final dnsList = sec['dns'] is List
           ? (sec['dns'] as List).map((e) => e.toString()).toList()
-          : (name == 'wan' ? const ['223.5.5.5', '119.29.29.29'] : const <String>[]);
+          : (name == 'wan'
+                ? const ['223.5.5.5', '119.29.29.29']
+                : const <String>[]);
 
       List<Map<String, dynamic>> ipv4 = const [];
       List<Map<String, dynamic>> ipv6 = const [];
@@ -3661,7 +3946,11 @@ start_service() { config_foreach setup_cron schedule; }
             {'address': asStr(sec['ipaddr']) ?? '113.88.142.65', 'mask': 32},
           ];
           routes = [
-            {'target': '0.0.0.0', 'mask': 0, 'nexthop': asStr(sec['gateway']) ?? '113.88.128.1'},
+            {
+              'target': '0.0.0.0',
+              'mask': 0,
+              'nexthop': asStr(sec['gateway']) ?? '113.88.128.1',
+            },
           ];
         } else if (name == 'wan6') {
           ipv6 = [
@@ -3671,7 +3960,9 @@ start_service() { config_foreach setup_cron schedule; }
             {'address': '240e:3b4:1a20::', 'mask': 56},
           ];
         } else {
-          final ip = asStr(sec['ipaddr']) ?? (name == 'lan' ? '10.0.0.1' : '192.168.60.1');
+          final ip =
+              asStr(sec['ipaddr']) ??
+              (name == 'lan' ? '10.0.0.1' : '192.168.60.1');
           ipv4 = [
             {'address': ip, 'mask': 24},
           ];
@@ -3716,7 +4007,9 @@ start_service() { config_foreach setup_cron schedule; }
       case 'devices':
         return (
           code: 0,
-          data: {'devices': ['phy0-ap0', 'phy1-ap0']},
+          data: {
+            'devices': ['phy0-ap0', 'phy1-ap0'],
+          },
         );
       case 'assoclist':
         final band = is2g ? '2.4 GHz' : '5 GHz';
@@ -3732,7 +4025,16 @@ start_service() { config_foreach setup_cron schedule; }
           data: {
             'htmodes': is2g
                 ? ['HT20', 'HT40', 'HE20', 'HE40']
-                : ['VHT20', 'VHT40', 'VHT80', 'VHT160', 'HE20', 'HE40', 'HE80', 'HE160'],
+                : [
+                    'VHT20',
+                    'VHT40',
+                    'VHT80',
+                    'VHT160',
+                    'HE20',
+                    'HE40',
+                    'HE80',
+                    'HE160',
+                  ],
             'hwmodes': is2g ? ['g', 'n', 'ax'] : ['a', 'n', 'ac', 'ax'],
             'txpower': is2g ? 20 : 23,
             'country': 'CN',
@@ -3754,7 +4056,21 @@ start_service() { config_foreach setup_cron schedule; }
                       },
                   ]
                 : [
-                    for (final ch in const [36, 40, 44, 48, 52, 56, 60, 64, 149, 153, 157, 161, 165])
+                    for (final ch in const [
+                      36,
+                      40,
+                      44,
+                      48,
+                      52,
+                      56,
+                      60,
+                      64,
+                      149,
+                      153,
+                      157,
+                      161,
+                      165,
+                    ])
                       {
                         'channel': ch,
                         'mhz': 5000 + ch * 5,
@@ -3770,7 +4086,8 @@ start_service() { config_foreach setup_cron schedule; }
           code: 0,
           data: {
             'results': [
-              for (final dbm in is2g ? const [10, 14, 17, 20] : const [14, 17, 20, 23, 27])
+              for (final dbm
+                  in is2g ? const [10, 14, 17, 20] : const [14, 17, 20, 23, 27])
                 {
                   'dbm': dbm,
                   'mw': math.pow(10, dbm / 10.0).round(),
@@ -3808,7 +4125,12 @@ start_service() { config_foreach setup_cron schedule; }
       final name = asStr(params['name']);
       if (name != null) {
         final entry = _services[name];
-        return (code: 0, data: entry == null ? const {} : {name: Map<String, dynamic>.from(entry)});
+        return (
+          code: 0,
+          data: entry == null
+              ? const {}
+              : {name: Map<String, dynamic>.from(entry)},
+        );
       }
       final out = <String, dynamic>{};
       _services.forEach((k, v) => out[k] = Map<String, dynamic>.from(v));
@@ -3852,10 +4174,13 @@ start_service() { config_foreach setup_cron schedule; }
           break;
       }
       if (name == 'uuplugin' && action != 'enable' && action != 'disable') {
-        _uci['uuplugin']?['cfg01bea0']?['enabled'] =
-            asBool(entry['running']) ? '1' : '0';
+        _uci['uuplugin']?['cfg01bea0']?['enabled'] = asBool(entry['running'])
+            ? '1'
+            : '0';
       }
-      _appendSyslog('rc: /etc/init.d/$name $action -> running=${entry['running']}');
+      _appendSyslog(
+        'rc: /etc/init.d/$name $action -> running=${entry['running']}',
+      );
       return (code: 0, data: const {});
     }
     return (code: 0, data: const {});
@@ -3864,7 +4189,9 @@ start_service() { config_foreach setup_cron schedule; }
   void _syncAutorebootCrontab({bool clearOnly = false}) {
     final existing = (_files['/etc/crontabs/root'] ?? '')
         .split('\n')
-        .where((line) => line.trim().isNotEmpty && !line.contains('#autoreboot_'))
+        .where(
+          (line) => line.trim().isNotEmpty && !line.contains('#autoreboot_'),
+        )
         .toList();
     if (!clearOnly) {
       final auto = _uci['autoreboot'] ?? const {};
@@ -3957,9 +4284,21 @@ start_service() { config_foreach setup_cron schedule; }
         return (
           code: 0,
           data: {
-            'sys:blue': {'brightness': 1, 'max_brightness': 1, 'active_trigger': 'default-on'},
-            'wan:green': {'brightness': 1, 'max_brightness': 1, 'active_trigger': 'netdev'},
-            'wlan5g:white': {'brightness': 1, 'max_brightness': 1, 'active_trigger': 'phy0tpt'},
+            'sys:blue': {
+              'brightness': 1,
+              'max_brightness': 1,
+              'active_trigger': 'default-on',
+            },
+            'wan:green': {
+              'brightness': 1,
+              'max_brightness': 1,
+              'active_trigger': 'netdev',
+            },
+            'wlan5g:white': {
+              'brightness': 1,
+              'max_brightness': 1,
+              'active_trigger': 'phy0tpt',
+            },
           },
         );
       case 'getRealtimeStats':
@@ -3968,8 +4307,14 @@ start_service() { config_foreach setup_cron schedule; }
         if (mode == 'load') {
           for (var i = 29; i >= 0; i--) {
             final t = nowSec - i * 3;
-            final l1 = (24 + math.sin((_tick - i) * 0.35) * 14).round().clamp(5, 180);
-            final l5 = (28 + math.cos((_tick - i) * 0.2) * 8).round().clamp(5, 150);
+            final l1 = (24 + math.sin((_tick - i) * 0.35) * 14).round().clamp(
+              5,
+              180,
+            );
+            final l5 = (28 + math.cos((_tick - i) * 0.2) * 8).round().clamp(
+              5,
+              150,
+            );
             final l15 = 25;
             rows.add([t, l1, l5, l15]);
           }
@@ -3987,13 +4332,21 @@ start_service() { config_foreach setup_cron schedule; }
           var txPkt = 3100000.0;
           for (var i = 30; i >= 0; i--) {
             final t = nowSec - i * 3;
-            final rxStep = (16500000 + math.sin((_tick - i) * 0.4) * 7500000) * 3;
-            final txStep = (4200000 + math.cos((_tick - i) * 0.35) * 1800000) * 3;
+            final rxStep =
+                (16500000 + math.sin((_tick - i) * 0.4) * 7500000) * 3;
+            final txStep =
+                (4200000 + math.cos((_tick - i) * 0.35) * 1800000) * 3;
             rxAcc += rxStep;
             txAcc += txStep;
             rxPkt += rxStep / 1200;
             txPkt += txStep / 1100;
-            rows.add([t, rxAcc.round(), rxPkt.round(), txAcc.round(), txPkt.round()]);
+            rows.add([
+              t,
+              rxAcc.round(),
+              rxPkt.round(),
+              txAcc.round(),
+              txPkt.round(),
+            ]);
           }
         } else if (mode == 'wireless') {
           final dev = asStr(params['device']) ?? 'phy0-ap0';
@@ -4003,7 +4356,8 @@ start_service() { config_foreach setup_cron schedule; }
             final rate = is5g
                 ? (1720 + math.sin((_tick - i) * 0.25) * 320).round()
                 : (144 + math.sin((_tick - i) * 0.25) * 24).round();
-            final rssi = (is5g ? -49 : -61) + (math.sin((_tick - i) * 0.4) * 3).round();
+            final rssi =
+                (is5g ? -49 : -61) + (math.sin((_tick - i) * 0.4) * 3).round();
             final noise = is5g ? -94 : -92;
             rows.add([t, rate, rssi, noise]);
           }
@@ -4028,7 +4382,11 @@ start_service() { config_foreach setup_cron schedule; }
           final bytes = _binaryFiles[path]!;
           return (
             code: 0,
-            data: {'data': b64 ? base64Encode(bytes) : utf8.decode(bytes, allowMalformed: true)},
+            data: {
+              'data': b64
+                  ? base64Encode(bytes)
+                  : utf8.decode(bytes, allowMalformed: true),
+            },
           );
         }
         final text = _files[path];
@@ -4059,24 +4417,38 @@ start_service() { config_foreach setup_cron schedule; }
       case 'stat':
         final path = asStr(params['path']) ?? '';
         if (path == '/usr/bin/apk' || path == '/lib/apk/db/installed') {
-          return (code: 0, data: {'path': path, 'type': 'file', 'size': 409600});
+          return (
+            code: 0,
+            data: {'path': path, 'type': 'file', 'size': 409600},
+          );
         }
         if (_binaryFiles.containsKey(path)) {
           return (
             code: 0,
-            data: {'path': path, 'type': 'file', 'size': _binaryFiles[path]!.length},
+            data: {
+              'path': path,
+              'type': 'file',
+              'size': _binaryFiles[path]!.length,
+            },
           );
         }
         if (_files.containsKey(path)) {
           return (
             code: 0,
-            data: {'path': path, 'type': 'file', 'size': utf8.encode(_files[path]!).length},
+            data: {
+              'path': path,
+              'type': 'file',
+              'size': utf8.encode(_files[path]!).length,
+            },
           );
         }
         return (code: 4, data: const {});
 
       case 'list':
-        final dir = (asStr(params['path']) ?? '').replaceAll(RegExp(r'/+$'), '');
+        final dir = (asStr(params['path']) ?? '').replaceAll(
+          RegExp(r'/+$'),
+          '',
+        );
         final prefix = '$dir/';
         final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
         final entries = <Map<String, dynamic>>[];
@@ -4124,10 +4496,18 @@ start_service() { config_foreach setup_cron schedule; }
       final sub = args.isNotEmpty ? args.first : '';
       final target = args.length > 1 ? args[1] : '';
       if (sub == 'list-installed') {
-        return {'code': 0, 'stdout': _encodeApkJson(_installedPkgs), 'stderr': ''};
+        return {
+          'code': 0,
+          'stdout': _encodeApkJson(_installedPkgs),
+          'stderr': '',
+        };
       }
       if (sub == 'list-available') {
-        return {'code': 0, 'stdout': _encodeApkJson(_availablePkgs), 'stderr': ''};
+        return {
+          'code': 0,
+          'stdout': _encodeApkJson(_availablePkgs),
+          'stderr': '',
+        };
       }
       if (sub == 'update') {
         _appendSyslog('apk: package index refreshed (demo)');
@@ -4135,7 +4515,8 @@ start_service() { config_foreach setup_cron schedule; }
           'code': 0,
           'stdout': jsonEncode({
             'code': 0,
-            'stdout': 'fetch https://downloads.immortalwrt.org/releases/24.10.2/packages.adb\nOK: ${_availablePkgs.length + _installedPkgs.length} distinct packages available',
+            'stdout':
+                'fetch https://downloads.immortalwrt.org/releases/24.10.2/packages.adb\nOK: ${_availablePkgs.length + _installedPkgs.length} distinct packages available',
             'stderr': '',
           }),
           'stderr': '',
@@ -4145,7 +4526,8 @@ start_service() { config_foreach setup_cron schedule; }
         final pkgName = target.contains('/')
             ? target.split('/').last.replaceAll(RegExp(r'\.(apk|ipk)$'), '')
             : target;
-        final info = _availablePkgs[pkgName] ??
+        final info =
+            _availablePkgs[pkgName] ??
             {
               'version': '1.0.0-r1',
               'size': 98304,
@@ -4157,7 +4539,8 @@ start_service() { config_foreach setup_cron schedule; }
           'code': 0,
           'stdout': jsonEncode({
             'code': 0,
-            'stdout': '(1/1) Installing $pkgName (${info['version']})\nOK: package installed successfully (demo)',
+            'stdout':
+                '(1/1) Installing $pkgName (${info['version']})\nOK: package installed successfully (demo)',
             'stderr': '',
           }),
           'stderr': '',
@@ -4173,7 +4556,8 @@ start_service() { config_foreach setup_cron schedule; }
           'code': 0,
           'stdout': jsonEncode({
             'code': 0,
-            'stdout': '(1/1) Upgrading $target -> ${avail?['version'] ?? 'latest'}\nOK: upgraded successfully (demo)',
+            'stdout':
+                '(1/1) Upgrading $target -> ${avail?['version'] ?? 'latest'}\nOK: upgraded successfully (demo)',
             'stderr': '',
           }),
           'stderr': '',
@@ -4225,11 +4609,15 @@ start_service() { config_foreach setup_cron schedule; }
 
     if (cmd.startsWith('/usr/share/openclash/')) {
       final script = cmd.split('/').last;
-      final now = DateTime.now().toIso8601String().substring(0, 19).replaceFirst('T', ' ');
+      final now = DateTime.now()
+          .toIso8601String()
+          .substring(0, 19)
+          .replaceFirst('T', ' ');
       var msg = '脚本 $script 模拟执行成功';
       if (script == 'openclash_update.sh') {
         _files['/etc/openclash/openclash_version'] = 'v0.46.090-beta\n';
-        _files['/usr/share/openclash/res/openclash_version'] = 'v0.46.090-beta\n';
+        _files['/usr/share/openclash/res/openclash_version'] =
+            'v0.46.090-beta\n';
         msg = 'OpenClash 插件已模拟更新至 v0.46.090-beta';
       } else if (script == 'openclash_core.sh') {
         _mihomoCoreVersion = 'v1.19.14';
@@ -4268,7 +4656,11 @@ start_service() { config_foreach setup_cron schedule; }
         _appendSyslog('sysupgrade: simulated configuration restore completed');
         return {'code': 0, 'stdout': 'Backup restored (demo)\n', 'stderr': ''};
       }
-      return {'code': 0, 'stdout': 'Sysupgrade completed (demo)\n', 'stderr': ''};
+      return {
+        'code': 0,
+        'stdout': 'Sysupgrade completed (demo)\n',
+        'stderr': '',
+      };
     }
 
     if (cmd == '/bin/tar' && args.contains('-tzf')) {
@@ -4282,7 +4674,8 @@ start_service() { config_foreach setup_cron schedule; }
     if (cmd == '/usr/bin/sha256sum') {
       return {
         'code': 0,
-        'stdout': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ${args.isNotEmpty ? args.first : 'image.bin'}\n',
+        'stdout':
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ${args.isNotEmpty ? args.first : 'image.bin'}\n',
         'stderr': '',
       };
     }
@@ -4296,12 +4689,17 @@ start_service() { config_foreach setup_cron schedule; }
     if (cmd == '/bin/sh' && args.length >= 2) {
       final scriptLine = args[1];
       if (scriptLine.contains('clash_meta -v')) {
-        return {'code': 0, 'stdout': 'Mihomo Meta $_mihomoCoreVersion linux arm64\n', 'stderr': ''};
+        return {
+          'code': 0,
+          'stdout': 'Mihomo Meta $_mihomoCoreVersion linux arm64\n',
+          'stderr': '',
+        };
       }
       if (scriptLine.contains('luci-app-openclash')) {
         return {
           'code': 0,
-          'stdout': 'luci-app-openclash-${(_files['/etc/openclash/openclash_version'] ?? 'v0.46.086-beta').trim()}\n',
+          'stdout':
+              'luci-app-openclash-${(_files['/etc/openclash/openclash_version'] ?? 'v0.46.086-beta').trim()}\n',
           'stderr': '',
         };
       }
@@ -4344,7 +4742,9 @@ start_service() { config_foreach setup_cron schedule; }
     } else {
       _binaryFiles[remotePath] = data;
     }
-    _appendSyslog('cgi-upload: stored $remotePath (${data.length} bytes, demo)');
+    _appendSyslog(
+      'cgi-upload: stored $remotePath (${data.length} bytes, demo)',
+    );
     return {'size': data.length, 'checksum': 'demo-ok'};
   }
 
@@ -4381,7 +4781,8 @@ start_service() { config_foreach setup_cron schedule; }
   }
 
   ProxyOutboundIpInfo getDemoProxyOutboundIp() {
-    final selected = asStr(_mihomoProxies['🚀 节点选择']?['now']) ?? '🇭🇰 香港 IPLC 01';
+    final selected =
+        asStr(_mihomoProxies['🚀 节点选择']?['now']) ?? '🇭🇰 香港 IPLC 01';
     if (selected.contains('东京') || selected.contains('大阪')) {
       return const ProxyOutboundIpInfo(
         ip: '103.152.220.48',
@@ -4463,7 +4864,8 @@ start_service() { config_foreach setup_cron schedule; }
       case 'uname':
         return 'Linux $hostname 6.6.73 #0 SMP PREEMPT aarch64 GNU/Linux';
       case 'uptime':
-        final up = _uptimeBaseSec + DateTime.now().difference(_createdAt).inSeconds;
+        final up =
+            _uptimeBaseSec + DateTime.now().difference(_createdAt).inSeconds;
         final days = up ~/ 86400;
         final hrs = (up % 86400) ~/ 3600;
         final mins = (up % 3600) ~/ 60;
@@ -4511,7 +4913,9 @@ start_service() { config_foreach setup_cron schedule; }
             '${openClashRunning ? ' 3488 root     54200 S    /etc/openclash/core/clash_meta -d /etc/openclash\r\n' : ''}'
             ' 4201 root      1860 S    /usr/sbin/dropbear -F -P /var/run/dropbear.1.pid';
       case 'logread':
-        final slice = _syslog.length > 12 ? _syslog.sublist(_syslog.length - 12) : _syslog;
+        final slice = _syslog.length > 12
+            ? _syslog.sublist(_syslog.length - 12)
+            : _syslog;
         return slice
             .map((e) => '[${e['facility']}.${e['priority']}] ${e['text']}')
             .join('\r\n');
@@ -4547,6 +4951,15 @@ start_service() { config_foreach setup_cron schedule; }
 
   /// Creates a zero-network [MihomoClient] bound to this demo router's state.
   MihomoClient createMihomoClient() => DemoMihomoClient(this);
+
+  // Keep simulated choices, modes and connection closures independent of OpenClash.
+  final Map<String, DemoRouterBackend> _pluginDemos = {};
+  MihomoClient createPluginClient(String id) => DemoMihomoClient(
+    _pluginDemos.putIfAbsent(
+      id,
+      () => DemoRouterBackend(profileName: id == 'momo' ? 'MoMo' : 'Nikki'),
+    ),
+  );
 }
 
 /// Zero-network [MihomoClient] subclass backed by [DemoRouterBackend] with
@@ -4582,6 +4995,7 @@ class DemoMihomoClient extends MihomoClient {
   Future<MihomoConfigs> getConfigs() async {
     return MihomoConfigs(
       mode: backend._mihomoMode,
+      modeList: const ['rule', 'global', 'direct'],
       port: 7890,
       socksPort: 7891,
       redirPort: 7892,
@@ -4601,18 +5015,22 @@ class DemoMihomoClient extends MihomoClient {
   Future<void> patchConfigs(Map<String, dynamic> patch) async {
     if (patch.containsKey('mode')) {
       backend._mihomoMode = patch['mode'].toString().toLowerCase();
-      backend._uci['openclash']?['config']?['operation_mode'] = backend._mihomoMode;
+      backend._uci['openclash']?['config']?['operation_mode'] =
+          backend._mihomoMode;
     }
     if (patch.containsKey('allow-lan')) {
       backend._mihomoAllowLan = asBool(patch['allow-lan'], fallback: true);
     }
     if (patch.containsKey('log-level')) {
       backend._mihomoLogLevel = patch['log-level'].toString();
-      backend._uci['openclash']?['config']?['log_level'] = backend._mihomoLogLevel;
+      backend._uci['openclash']?['config']?['log_level'] =
+          backend._mihomoLogLevel;
     }
     if (patch.containsKey('ipv6')) {
       backend._mihomoIpv6 = asBool(patch['ipv6']);
-      backend._uci['openclash']?['config']?['ipv6_enable'] = backend._mihomoIpv6 ? '1' : '0';
+      backend._uci['openclash']?['config']?['ipv6_enable'] = backend._mihomoIpv6
+          ? '1'
+          : '0';
     }
     if (patch.containsKey('sniffing')) {
       backend._mihomoSniffing = asBool(patch['sniffing']);
@@ -4668,7 +5086,9 @@ class DemoMihomoClient extends MihomoClient {
           name: clean,
           type: isV6 ? 28 : 1,
           ttl: 300,
-          data: isV6 ? '2404:6800:4008:c07::6a' : '198.18.0.${12 + backend._rng.nextInt(180)}',
+          data: isV6
+              ? '2404:6800:4008:c07::6a'
+              : '198.18.0.${12 + backend._rng.nextInt(180)}',
         ),
         if (!isV6)
           MihomoDnsAnswer(
@@ -4790,17 +5210,19 @@ class DemoMihomoClient extends MihomoClient {
   Future<List<MihomoProxyProvider>> getProxyProviders() async {
     final out = <MihomoProxyProvider>[];
     for (final raw in backend._mihomoProxyProviders) {
-      final pNames = asList(raw['proxyNames']).map((e) => e.toString()).toList();
+      final pNames = asList(raw['proxyNames'])
+          .map((e) => e.toString())
+          .toList();
       final providerJson = <String, dynamic>{
         'name': raw['name'],
         'vehicleType': raw['vehicleType'],
         'updatedAt': raw['updatedAt'],
         'subscriptionInfo': raw['subscriptionInfo'],
-        'proxies': [
-          for (final n in pNames) ?backend._mihomoProxies[n],
-        ],
+        'proxies': [for (final n in pNames) ?backend._mihomoProxies[n]],
       };
-      out.add(MihomoProxyProvider.fromJson(raw['name'].toString(), providerJson));
+      out.add(
+        MihomoProxyProvider.fromJson(raw['name'].toString(), providerJson),
+      );
     }
     return out;
   }
@@ -4871,7 +5293,8 @@ class DemoMihomoClient extends MihomoClient {
   }
 
   MihomoConnectionsSnapshot _snapshotConnections() {
-    final activeNode = asStr(backend._mihomoProxies['🚀 节点选择']?['now']) ?? '🇭🇰 香港 IPLC 01';
+    final activeNode =
+        asStr(backend._mihomoProxies['🚀 节点选择']?['now']) ?? '🇭🇰 香港 IPLC 01';
     for (final c in backend._mihomoConnections) {
       final chains = asList(c['chains']).map((e) => e.toString()).toList();
       if (chains.length >= 2 && chains[1] == '🚀 节点选择') {
@@ -4907,16 +5330,18 @@ class DemoMihomoClient extends MihomoClient {
     return _DemoWebSocket(
       period: const Duration(seconds: 1),
       emitPayload: (tick) {
-        final down = (2800000 +
-                math.sin(tick * 0.6) * 1400000 +
-                backend._rng.nextInt(900000))
-            .round()
-            .clamp(120000, 18000000);
-        final up = (540000 +
-                math.cos(tick * 0.5) * 260000 +
-                backend._rng.nextInt(180000))
-            .round()
-            .clamp(45000, 5000000);
+        final down =
+            (2800000 +
+                    math.sin(tick * 0.6) * 1400000 +
+                    backend._rng.nextInt(900000))
+                .round()
+                .clamp(120000, 18000000);
+        final up =
+            (540000 +
+                    math.cos(tick * 0.5) * 260000 +
+                    backend._rng.nextInt(180000))
+                .round()
+                .clamp(45000, 5000000);
         backend._mihomoDownTotal += down;
         backend._mihomoUpTotal += up;
         return jsonEncode({
@@ -4959,12 +5384,27 @@ class DemoMihomoClient extends MihomoClient {
   @override
   Future<WebSocket> connectLogsSocket({String level = 'info'}) async {
     const sampleLogs = <(String, String)>[
-      ('info', '[TCP] 10.0.0.102:53812 --> api.github.com:443 match DomainSuffix(github.com) using 🚀 节点选择[🇭🇰 香港 IPLC 01]'),
-      ('info', '[UDP] 10.0.0.115:61204 --> googlevideo.com:443 match RuleSet(StreamingMedia) using 📺 流媒体[🇹🇼 台北 HiNet 01]'),
+      (
+        'info',
+        '[TCP] 10.0.0.102:53812 --> api.github.com:443 match DomainSuffix(github.com) using 🚀 节点选择[🇭🇰 香港 IPLC 01]',
+      ),
+      (
+        'info',
+        '[UDP] 10.0.0.115:61204 --> googlevideo.com:443 match RuleSet(StreamingMedia) using 📺 流媒体[🇹🇼 台北 HiNet 01]',
+      ),
       ('debug', '[DNS] resolve api.openai.com -> Fake-IP 198.18.0.42 (TTL 1s)'),
-      ('info', '[TCP] 10.0.0.20:49152 --> api.openai.com:443 match RuleSet(OpenAI) using 🤖 AI 服务[🇺🇸 洛杉矶 CN2 01]'),
-      ('info', '[TCP] 10.0.0.101:51890 --> p42-caldav.icloud.com:443 match DomainSuffix(icloud.com) using 🎯 全球直连[DIRECT]'),
-      ('warning', '[UDP] 10.0.0.120:9308 QUIC fallback retry via 🇭🇰 香港 IPLC 01 (34ms)'),
+      (
+        'info',
+        '[TCP] 10.0.0.20:49152 --> api.openai.com:443 match RuleSet(OpenAI) using 🤖 AI 服务[🇺🇸 洛杉矶 CN2 01]',
+      ),
+      (
+        'info',
+        '[TCP] 10.0.0.101:51890 --> p42-caldav.icloud.com:443 match DomainSuffix(icloud.com) using 🎯 全球直连[DIRECT]',
+      ),
+      (
+        'warning',
+        '[UDP] 10.0.0.120:9308 QUIC fallback retry via 🇭🇰 香港 IPLC 01 (34ms)',
+      ),
     ];
     return _DemoWebSocket(
       period: const Duration(milliseconds: 1400),

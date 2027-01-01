@@ -30,32 +30,56 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
   List<RouterFileEntry>? _entries;
   String? _loadError;
   bool _busy = false;
+  late final int _session;
+  late final String _endpoint;
+  bool _bindingInvalid = false;
+  String _currentEndpoint() {
+    final p = widget.store.terminalProfile;
+    return '${p.id}|${p.sshHost}|${p.sshPort}|${p.username}|${p.sshAuthMode}';
+  }
+  bool get _bindingCurrent => !_bindingInvalid &&
+      !widget.store.isDisposed && widget.store.sessionGen == _session &&
+      _currentEndpoint() == _endpoint;
+  void _validateBinding() {
+    if (!mounted || _bindingCurrent || _bindingInvalid) return;
+    _bindingInvalid = true;
+    _files.close();
+    setState(() {
+      _entries = null;
+      _loadError = tr("路由器连接已切换，请重新打开文件管理");
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     final store = widget.store;
-    final session = store.sessionGen;
+    _session = store.sessionGen;
+    _endpoint = _currentEndpoint();
     _files =
         store.activeDemoBackend?.fileManager ??
         SftpRouterFileService(store.sshService, () {
-          if (store.isDisposed || store.sessionGen != session) {
+          if (!_bindingCurrent) {
             throw RouterFileException(tr("路由器连接已切换，请重新打开文件管理"));
           }
-          return store.sshProfile;
+          return store.terminalProfile;
         });
+    store.sessionRevision.addListener(_validateBinding);
+    store.profilesRevision.addListener(_validateBinding);
     unawaited(_load(_path));
   }
 
   @override
   void dispose() {
+    widget.store.sessionRevision.removeListener(_validateBinding);
+    widget.store.profilesRevision.removeListener(_validateBinding);
     _files.close();
     _scrollController.dispose();
     super.dispose();
   }
 
   Future<T?> _perform<T>(Future<T> Function() operation) async {
-    if (_busy || !mounted) return null;
+    if (_busy || !mounted || !_bindingCurrent) return null;
     setState(() {
       _busy = true;
       _loadError = null;
@@ -77,7 +101,7 @@ class _RouterFileManagerPageState extends State<RouterFileManagerPage> {
 
   Future<void> _readDirectory(String path) async {
     final entries = await _files.list(path);
-    if (!mounted) return;
+    if (!mounted || !_bindingCurrent) return;
     if (path != _path && _scrollController.hasClients) {
       _scrollController.jumpTo(0);
     }

@@ -562,6 +562,11 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
     final parsedSshPort = int.tryParse(_sshPortCtrl.text.trim()) ?? 22;
     final hostChanged =
         widget.initial != null && widget.initial!.cleanHost != cleanHost;
+    final tlsEndpointChanged = hostChanged || (widget.initial != null &&
+        (widget.initial!.effectivePort != parsedPort.clamp(1,65535) ||
+         widget.initial!.useHttps != _useHttps));
+    final sshEndpointChanged = hostChanged || (widget.initial != null &&
+        widget.initial!.sshPort != parsedSshPort.clamp(1,65535));
     return RouterProfile(
       id: widget.initial?.id ?? '',
       name: _nameCtrl.text.trim(),
@@ -577,8 +582,8 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
       logoKey: _logoKey,
       colorArgb: _colorArgb,
       routerModel: widget.initial?.routerModel ?? '',
-      tlsCertSha256: hostChanged ? '' : _tlsCertSha256,
-      sshHostKeySha256: hostChanged ? '' : _sshHostKeySha256,
+      tlsCertSha256: tlsEndpointChanged ? '' : _tlsCertSha256,
+      sshHostKeySha256: sshEndpointChanged ? '' : _sshHostKeySha256,
       isDemo: widget.initial?.isDemo ?? false,
     );
   }
@@ -663,11 +668,17 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
       return;
     }
 
-    await widget.store.saveRouterProfile(draft);
-    if (!mounted) return;
-    setState(() => _saving = false);
-    Navigator.of(context).pop();
-    showToast(context, tr("已保存路由器配置"), level: ui.BannerLevel.success);
+    try {
+      await widget.store.saveRouterProfile(draft);
+      if (!mounted) return;
+      setState(() => _saving = false);
+      Navigator.of(context).pop();
+      showToast(context, tr("已保存路由器配置"), level: ui.BannerLevel.success);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showToast(context, e.toString(), level: ui.BannerLevel.error);
+    }
   }
 
   Future<void> _resetDemoState() async {
@@ -797,8 +808,15 @@ class _RouterProfileEditorPageState extends State<_RouterProfileEditorPage> {
       );
     }
     setState(() => _saving = true);
-    await widget.store.saveTerminalProfile(draft);
-    if (mounted) Navigator.of(context).pop();
+    try {
+      await widget.store.saveTerminalProfile(draft);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        showToast(context, e.toString(), level: ui.BannerLevel.error);
+      }
+    }
   }
 
   Widget _terminalEditor() {

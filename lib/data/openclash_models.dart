@@ -205,6 +205,8 @@ class OpenClashSubscription {
 
 /// Complete OpenClash UCI configuration + router config files & subscriptions.
 class OpenClashUciConfig {
+  final ControllerOwner? owner;
+  final bool statusKnown;
   final bool installed;
   final bool running;
   final bool enabled;
@@ -243,6 +245,8 @@ class OpenClashUciConfig {
   final List<OpenClashSubscription> subscriptions;
 
   const OpenClashUciConfig({
+    this.owner,
+    this.statusKnown = true,
     this.installed = false,
     this.running = false,
     this.enabled = false,
@@ -322,6 +326,7 @@ class MihomoVersion {
 
 class MihomoConfigs {
   final String mode;
+  final List<String> modeList;
   final int port;
   final int socksPort;
   final int redirPort;
@@ -337,6 +342,7 @@ class MihomoConfigs {
 
   const MihomoConfigs({
     this.mode = 'rule',
+    this.modeList = const [],
     this.port = 0,
     this.socksPort = 0,
     this.redirPort = 0,
@@ -361,6 +367,11 @@ class MihomoConfigs {
     final tun = asMap(json['tun']);
     return MihomoConfigs(
       mode: asStr(json['mode']) ?? 'rule',
+      modeList: asList(json['mode-list'])
+          .whereType<String>()
+          .where((mode) => mode.trim().isNotEmpty)
+          .toSet()
+          .toList(growable: false),
       port: asInt(json['port']) ?? 0,
       socksPort: asInt(json['socks-port']) ?? 0,
       redirPort: asInt(json['redir-port']) ?? 0,
@@ -386,6 +397,7 @@ class MihomoConfigs {
   }) {
     return MihomoConfigs(
       mode: mode ?? this.mode,
+      modeList: modeList,
       port: port,
       socksPort: socksPort,
       redirPort: redirPort,
@@ -516,7 +528,10 @@ class MihomoProxyNode {
 
   bool get isAutoGroup {
     final t = type.toLowerCase();
-    return t == 'urltest' || t == 'fallback' || t == 'loadbalance' || t == 'smart';
+    return t == 'urltest' ||
+        t == 'fallback' ||
+        t == 'loadbalance' ||
+        t == 'smart';
   }
 
   static bool isBuiltinName(String name) =>
@@ -810,9 +825,7 @@ class MihomoConnection {
         ? host
         : (sniffHost.isNotEmpty
               ? sniffHost
-              : (destinationIP.isNotEmpty
-                    ? destinationIP
-                    : remoteDestination));
+              : (destinationIP.isNotEmpty ? destinationIP : remoteDestination));
     if (destinationPort.isNotEmpty && !h.contains(':$destinationPort')) {
       return '$h:$destinationPort';
     }
@@ -1004,7 +1017,8 @@ class MihomoDnsResult {
     final qList = asList(json['Question'] ?? json['question']);
     String qName = '';
     if (qList.isNotEmpty && qList.first is Map) {
-      qName = asStr(asMap(qList.first)['Name'] ?? asMap(qList.first)['name']) ?? '';
+      qName =
+          asStr(asMap(qList.first)['Name'] ?? asMap(qList.first)['name']) ?? '';
     }
     return MihomoDnsResult(
       status: asInt(json['Status'] ?? json['status']) ?? 0,

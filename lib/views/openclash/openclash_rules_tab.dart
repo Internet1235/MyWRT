@@ -9,6 +9,7 @@ import '../../ui/app_icons.dart';
 import '../../ui/dashboard_chrome.dart';
 import '../../ui/perf_utils.dart';
 import 'openclash_sheets.dart';
+
 import 'package:maofan_router/ui/language.dart';
 
 /// Tab 3: Zashboard RulesPage (Routing Rules + Rule Providers) in native Prism UI.
@@ -69,10 +70,7 @@ class _OpenClashRulesTabState extends State<OpenClashRulesTab> {
     return _cachedProviderByName;
   }
 
-  List<MihomoRule> _filteredRulesFor(
-    List<MihomoRule> rules,
-    String query,
-  ) {
+  List<MihomoRule> _filteredRulesFor(List<MihomoRule> rules, String query) {
     if (identical(_cachedRulesRef, rules) &&
         _cachedRuleType == _typeFilter &&
         _cachedRuleQuery == query) {
@@ -111,10 +109,7 @@ class _OpenClashRulesTabState extends State<OpenClashRulesTab> {
   ];
 
   TabVisibilityListenable _createListenable() => TabVisibilityListenable(
-    sources: [
-      widget.ctrl.statusRevision,
-      widget.ctrl.rulesRevision,
-    ],
+    sources: [widget.ctrl.statusRevision, widget.ctrl.rulesRevision],
     pageController: widget.pageController,
     activeTabListenable: widget.activeTabListenable,
     tabIndex: widget.tabIndex,
@@ -246,7 +241,12 @@ class _OpenClashRulesTabState extends State<OpenClashRulesTab> {
                   value: _section,
                   onChanged: (v) => setState(() => _section = v),
                   segments: [
-                    (0, tr("分流规则 ({0})", [ctrl.rules.length])),
+                    (
+                      0,
+                      tr("分流规则 ({0})", [
+                        ctrl.rulesLoaded ? ctrl.rules.length : '—',
+                      ]),
+                    ),
                     (1, tr("规则集合 ({0})", [ctrl.ruleProviders.length])),
                   ],
                 ),
@@ -292,7 +292,9 @@ class _OpenClashRulesTabState extends State<OpenClashRulesTab> {
                       ),
                       child: Center(
                         child: Text(
-                          tr("没有匹配的分流规则"),
+                          ctrl.rulesUnreported
+                              ? tr("内核未提供分流规则列表")
+                              : tr("没有匹配的分流规则"),
                           style: ui.AppTextStyle.footnote
                               .of(context)
                               .copyWith(color: cs.onSurfaceVariant),
@@ -317,6 +319,7 @@ class _OpenClashRulesTabState extends State<OpenClashRulesTab> {
                           matchedProvider?.name ??
                           (isSet && r.payload.isNotEmpty ? r.payload : null);
                       final canUpdate =
+                          ctrl.supportsProviderActions &&
                           providerName != null &&
                           (matchedProvider == null ||
                               matchedProvider.vehicleType.toLowerCase() !=
@@ -375,6 +378,7 @@ class _OpenClashRulesTabState extends State<OpenClashRulesTab> {
                       final p = filteredProviders[idx];
                       final busy = ctrl.updatingRuleProviders.contains(p.name);
                       final canUpdate =
+                          ctrl.supportsProviderActions &&
                           p.vehicleType.toLowerCase() != 'inline';
                       return _RuleProviderCard(
                         provider: p,
@@ -458,11 +462,7 @@ class _RuleCard extends StatelessWidget {
                   ),
                 ),
               ),
-              StatusPill(
-                label: rule.proxy,
-                tone: proxyTone,
-                compact: true,
-              ),
+              StatusPill(label: rule.proxy, tone: proxyTone, compact: true),
             ],
           ),
           Row(

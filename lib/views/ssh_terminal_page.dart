@@ -13,6 +13,7 @@ import 'package:xterm/core.dart';
 import '../data/demo_router_backend.dart';
 import '../data/router_store.dart';
 import '../data/ssh_service.dart';
+import '../data/app_logger.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
 
@@ -53,6 +54,30 @@ class _SshTerminalPageState extends State<SshTerminalPage>
   int get _cols => _terminal.viewWidth;
   int get _rows => _terminal.viewHeight;
   bool _connecting = false;
+  late final int _boundSession;
+  late final String _boundEndpoint;
+  bool _connectionInvalid = false;
+  String _endpoint() {
+    final p = widget.store.terminalProfile;
+    return '${p.id}|${p.sshHost}|${p.sshPort}|${p.username}|${p.sshAuthMode}';
+  }
+  bool get _bindingCurrent => !_connectionInvalid &&
+      !widget.store.isDisposed && widget.store.sessionGen == _boundSession &&
+      _endpoint() == _boundEndpoint;
+  void _validateBinding() {
+    if (!mounted || _bindingCurrent || _connectionInvalid) return;
+    _connectionInvalid = true;
+    _connectGen++;
+    _demoMode = false;
+    _connecting = false;
+    _session?.close();
+    _sshClient?.close();
+    unawaited(_disconnect(silent: true));
+    setState(() {
+      _connState = _SshConnState.disconnected;
+      _errorMsg = tr("路由器连接已切换，请重新打开终端");
+    });
+  }
   int _connectGen = 0;
   bool _autoFollow = true;
   final _bufferRevision = ValueNotifier(0);
@@ -85,6 +110,10 @@ class _SshTerminalPageState extends State<SshTerminalPage>
   @override
   void initState() {
     super.initState();
+    _boundSession = widget.store.sessionGen;
+    _boundEndpoint = _endpoint();
+    widget.store.sessionRevision.addListener(_validateBinding);
+    widget.store.profilesRevision.addListener(_validateBinding);
     _terminal = Terminal(maxLines: 3000);
     _terminal.onOutput = _handleTerminalOutput;
     _terminal.onResize = _handleTerminalResize;
@@ -95,6 +124,8 @@ class _SshTerminalPageState extends State<SshTerminalPage>
 
   @override
   void dispose() {
+    widget.store.sessionRevision.removeListener(_validateBinding);
+    widget.store.profilesRevision.removeListener(_validateBinding);
     _connectGen++;
     _terminal.removeListener(_onTerminalBufferChanged);
     _scrollCtrl.removeListener(_onScrollChanged);
@@ -148,7 +179,7 @@ class _SshTerminalPageState extends State<SshTerminalPage>
   }
 
   Future<void> _connect() async {
-    if (_connecting) return;
+    if (_connecting || !_bindingCurrent) return;
     _connecting = true;
     final gen = ++_connectGen;
     if (mounted) {
@@ -212,8 +243,12 @@ class _SshTerminalPageState extends State<SshTerminalPage>
           );
 
       _stdoutSub = res.session.stdout.listen(
-        stdoutDecoder.add,
+        (bytes) {
+          AppLogger.instance.event('terminal.stdout', {'bytes': bytes.length});
+          stdoutDecoder.add(bytes);
+        },
         onDone: () {
+          AppLogger.instance.event('terminal.closed');
           stdoutDecoder.close();
           if (mounted && gen == _connectGen) {
             setState(() => _connState = _SshConnState.disconnected);
@@ -222,7 +257,10 @@ class _SshTerminalPageState extends State<SshTerminalPage>
         },
       );
       _stderrSub = res.session.stderr.listen(
-        stderrDecoder.add,
+        (bytes) {
+          AppLogger.instance.event('terminal.stderr', {'bytes': bytes.length});
+          stderrDecoder.add(bytes);
+        },
         onDone: stderrDecoder.close,
       );
 
@@ -317,6 +355,10 @@ class _SshTerminalPageState extends State<SshTerminalPage>
   }
 
   void _handleTerminalOutput(String data) {
+    if (!_bindingCurrent) { _validateBinding(); return; }
+    if (data.contains('\r') || data.contains('\n')) {
+      AppLogger.instance.event('terminal.submit', {'demo': _demoMode});
+    }
     if (_demoMode) {
       _handleDemoTerminalOutput(data);
       return;

@@ -6,6 +6,7 @@ import 'package:prism_ui/ios_scroll.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
+import '../../data/app_logger.dart';
 import '../../data/router_store.dart';
 import '../../data/ubus_homeproxy_ext.dart';
 import '../../ui/app_icons.dart';
@@ -73,10 +74,12 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
   @override
   void initState() {
     super.initState();
+    AppLogger.instance.event('homeproxy.page.open');
     final sum = widget.store.homeProxy;
     _config = HomeProxyConfig(
       installed: sum.installed,
       running: sum.running,
+      statusKnown: sum.statusKnown,
       serverRunning: sum.serverRunning,
       enabled: sum.enabled,
       version: sum.version,
@@ -96,6 +99,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
 
   @override
   void dispose() {
+    AppLogger.instance.event('homeproxy.page.close');
     _reloadTimer?.cancel();
     if (_pendingRestartOnDispose) {
       _pendingRestartOnDispose = false;
@@ -135,13 +139,16 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
   void _syncStoreSummary(HomeProxyConfig cfg) {
     _config = cfg;
     widget.store.homeProxy = cfg.toSummary();
-    widget.store.appsRevision.value++;
+    widget.store.notifyAppsUpdated();
   }
 
   Future<void> _refresh({
     bool silent = false,
     bool includeStatic = true,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.refresh', () async {
+    AppLogger.instance.event('homeproxy.sync', {
+      'silent': silent, 'includeStatic': includeStatic,
+    });
     if (!silent) {
       _busyNotifier.value = true;
       _loadError = null;
@@ -165,9 +172,12 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
         _bump();
       }
     }
-  }
+  });
 
   void _scheduleBackgroundReload(int seq, {required bool alreadyTriggered}) {
+    AppLogger.instance.event('homeproxy.reloadScheduled', {
+      'sequence':seq, 'restart':!alreadyTriggered, 'coalesced':_reloadTimer?.isActive ?? false,
+    });
     _reloadTimer?.cancel();
     _pendingRestartOnDispose = !alreadyTriggered;
     final client = widget.store.client;
@@ -220,6 +230,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
   }
 
   void _selectTab(int idx) {
+    AppLogger.instance.event('homeproxy.tab', {'from': _selected, 'to': idx});
     _closeSearch();
     _dockCollapse.expand();
     if (idx == _selected) {
@@ -255,6 +266,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
   }
 
   Future<void> _toggleService() async {
+    if (!_config.statusKnown) return;
     final running = _config.running;
     if (running) {
       final ok = await showConfirmDialog(
@@ -297,6 +309,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
   }
 
   Future<void> _restartService() async {
+    if (!_config.statusKnown) return;
     if (!_config.canStartClient && !_config.serverEnabled) {
       showToast(context, tr("请先选择主节点"), level: ui.BannerLevel.warning);
       return;
@@ -1016,9 +1029,10 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                           children: [
                             const HomeProxyBrandIcon(size: 26, radius: 7),
                             StatusPill(
-                              label: running ? tr("运行中") : tr("已停止"),
-                              tone: running
-                                  ? StatusTone.success
+                              label: !_config.statusKnown ? tr("状态未知") : running ? tr("运行中") : tr("已停止"),
+                              tone: !_config.statusKnown
+                                  ? StatusTone.warning
+                                  : running ? StatusTone.success
                                   : StatusTone.muted,
                               showDot: true,
                               compact: true,
@@ -1061,7 +1075,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                     running: running,
                     busy: _serviceBusy,
                     tooltip: running ? tr("停止 HomeProxy") : tr("启动 HomeProxy"),
-                    onPressed: _serviceBusy ? null : _toggleService,
+                    onPressed: _serviceBusy || !_config.statusKnown ? null : _toggleService,
                   ),
                 ],
               ),
@@ -1073,7 +1087,7 @@ class _HomeProxyPageState extends State<HomeProxyPage> {
                       label: _serviceBusy ? tr("处理中") : tr("重启服务"),
                       glyph: AppIcons.refresh,
                       size: ui.TonalButtonSize.section,
-                      onPressed: _serviceBusy ? null : _restartService,
+                      onPressed: _serviceBusy || !_config.statusKnown ? null : _restartService,
                     ),
                   ),
                   Expanded(

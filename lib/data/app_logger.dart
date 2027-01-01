@@ -4,339 +4,393 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'homeproxy_models.dart';
 import 'models.dart';
-import 'prefs_store.dart';
+import 'openclash_models.dart';
+import 'passwall_models.dart';
 
-/// Log severity level for MyWRT runtime diagnostics.
-enum AppLogLevel {
-  debug('DEBUG'),
-  info('INFO'),
-  warn('WARN'),
-  error('ERROR');
+typedef LogFields = Map<String, Object?>;
+typedef SaveDiagnostic = Future<String> Function(String path, String fileName);
 
-  const AppLogLevel(this.tag);
-  final String tag;
-}
+enum CaptureState { idle, starting, recording, saving, retry, failed }
 
-/// One persisted app launch session containing its timestamped log entries.
-class AppLogSession {
-  AppLogSession({
-    required this.id,
-    required this.startedAt,
-    required this.appVersion,
-    required this.platform,
-    List<String>? entries,
-  }) : entries = entries ?? <String>[];
-
-  final String id;
-  final String startedAt;
-  final String appVersion;
-  final String platform;
-  final List<String> entries;
-
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'startedAt': startedAt,
-    'appVersion': appVersion,
-    'platform': platform,
-    'entries': entries,
-  };
-
-  factory AppLogSession.fromJson(Map<String, dynamic> json) {
-    final rawEntries = asList(json['entries']);
-    return AppLogSession(
-      id: asStr(json['id']) ?? '',
-      startedAt: asStr(json['startedAt']) ?? '',
-      appVersion: asStr(json['appVersion']) ?? '',
-      platform: asStr(json['platform']) ?? '',
-      entries: [
-        for (final e in rawEntries)
-          if (e != null && e.toString().isNotEmpty) e.toString(),
-      ],
-    );
-  }
-}
-
-/// Persistent diagnostic logger that retains the latest [maxSessions] (3) app
-/// launch logs in `PrefsStore`, automatically redacts credentials/secrets, and
-/// exports a clean UTF-8 `.log` report.
+/// One explicit capture at a time. Stop detaches the writer before awaiting
+/// disk IO. The on-disk format is UTF-8 JSON Lines, one event per line.
 class AppLogger {
   AppLogger._();
+  static final instance = AppLogger._();
+  static final _spanKey = Object();
+  final state = ValueNotifier(CaptureState.idle);
+  final _clock = Stopwatch();
+  IOSink? _sink;
+  File? _file;
+  int _sequence = 0;
+  int _nextSpan = 0;
+  int _errors = 0;
+  int _pending = 0;
+  int _generation = 0;
+  String? savedPath;
+  bool get active => _sink != null;
+  int get count => _sequence;
+  Duration get elapsed => _clock.elapsed;
 
-  static final AppLogger instance = AppLogger._();
-
-  static const String prefsKey = 'app_launch_logs_v1';
-  static const int maxSessions = 3;
-  static const int maxEntriesPerSession = 500;
-
-  final ValueNotifier<int> revision = ValueNotifier<int>(0);
-
-  PrefsStore? _prefs;
-  final List<AppLogSession> _sessions = <AppLogSession>[];
-  final List<String> _pendingEarlyEntries = <String>[];
-  AppLogSession? _currentSession;
-  Timer? _flushTimer;
-  bool _dirty = false;
-
-  List<AppLogSession> get sessions => List<AppLogSession>.unmodifiable(_sessions);
-
-  AppLogSession? get currentSession => _currentSession;
-
-  int get sessionCount => _sessions.length;
-
-  int get totalEntryCount =>
-      _sessions.fold<int>(0, (sum, s) => sum + s.entries.length);
-
-  /// Starts a new launch session backed by [prefs], loading previous sessions
-  /// and trimming history to the latest [maxSessions] (3) app launches.
-  Future<void> init(
-    PrefsStore prefs, {
-    required String appVersion,
-    String? platformLabel,
-  }) async {
-    _prefs = prefs;
-    _flushTimer?.cancel();
-    _flushTimer = null;
-
-    final loaded = _loadSessionsFromPrefs(prefs);
-    final now = DateTime.now();
-    final session = AppLogSession(
-      id: 'launch_${now.microsecondsSinceEpoch}',
-      startedAt: _formatDateTime(now),
-      appVersion: appVersion,
-      platform: platformLabel ?? Platform.operatingSystem,
-      entries: <String>[],
-    );
-
-    if (_pendingEarlyEntries.isNotEmpty) {
-      session.entries.addAll(_pendingEarlyEntries);
-      _pendingEarlyEntries.clear();
-    }
-
-    _sessions
-      ..clear()
-      ..addAll(loaded)
-      ..add(session);
-    while (_sessions.length > maxSessions) {
-      _sessions.removeAt(0);
-    }
-    _currentSession = session;
-
-    info(
-      'App',
-      'MyWRT 启动 · 版本 $appVersion · 平台 ${session.platform} · 已保留 ${_sessions.length}/$maxSessions 次启动日志',
-    );
-    await flush();
-  }
-
-  List<AppLogSession> _loadSessionsFromPrefs(PrefsStore prefs) {
-    final raw = prefs.getString(prefsKey);
-    if (raw.isEmpty) return const [];
+  Future<void> start(String version) async {
+    if (![CaptureState.idle, CaptureState.failed].contains(state.value)) return;
+    state.value = CaptureState.starting;
+    savedPath = null;
+    _sequence = _nextSpan = _errors = _pending = 0;
+    _generation++;
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return const [];
-      final out = <AppLogSession>[];
-      for (final item in decoded) {
-        if (item is Map) {
-          final parsed = AppLogSession.fromJson(asMap(item));
-          if (parsed.id.isNotEmpty || parsed.entries.isNotEmpty) {
-            out.add(parsed);
-          }
-        }
-      }
-      return out;
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  void debug(String tag, String message) =>
-      log(AppLogLevel.debug, tag, message);
-
-  void info(String tag, String message) => log(AppLogLevel.info, tag, message);
-
-  void warn(String tag, String message) => log(AppLogLevel.warn, tag, message);
-
-  void error(String tag, String message, [Object? err, StackTrace? st]) {
-    final buf = StringBuffer(message);
-    if (err != null) {
-      buf.write(' | $err');
-    }
-    if (st != null) {
-      final firstFrame = st
-          .toString()
-          .split('\n')
-          .map((l) => l.trim())
-          .where((l) => l.isNotEmpty)
-          .take(3)
-          .join(' <- ');
-      if (firstFrame.isNotEmpty) {
-        buf.write(' [$firstFrame]');
-      }
-    }
-    log(AppLogLevel.error, tag, buf.toString());
-  }
-
-  void log(AppLogLevel level, String tag, String message) {
-    final sanitized = redactSensitive(message).replaceAll('\r', '').trim();
-    if (sanitized.isEmpty) return;
-    final line =
-        '[${_formatClock(DateTime.now())}] [${level.tag}] [$tag] $sanitized';
-
-    final cur = _currentSession;
-    if (cur == null) {
-      _pendingEarlyEntries.add(line);
-      if (_pendingEarlyEntries.length > maxEntriesPerSession) {
-        _pendingEarlyEntries.removeAt(0);
-      }
-    } else {
-      cur.entries.add(line);
-      if (cur.entries.length > maxEntriesPerSession) {
-        cur.entries.removeAt(0);
-      }
-      _dirty = true;
-      _scheduleFlush();
-    }
-    revision.value++;
-  }
-
-  void _scheduleFlush() {
-    final prefs = _prefs;
-    if (prefs == null) return;
-    if (!prefs.isNativeAvailable) {
-      // In-memory store (tests/headless): persist immediately without creating a Timer.
-      unawaited(flush());
-      return;
-    }
-    if (_flushTimer != null) return;
-    _flushTimer = Timer(const Duration(milliseconds: 1200), () {
-      _flushTimer = null;
-      unawaited(flush());
-    });
-  }
-
-  Future<void> flush() async {
-    _flushTimer?.cancel();
-    _flushTimer = null;
-    final prefs = _prefs;
-    if (prefs == null) return;
-    if (!_dirty && _sessions.isEmpty) return;
-    _dirty = false;
-    try {
-      await prefs.setString(
-        prefsKey,
-        jsonEncode([for (final s in _sessions) s.toJson()]),
+      final now = DateTime.now();
+      final stamp = now.toIso8601String().replaceAll(RegExp('[^0-9]'), '');
+      final file = File('${Directory.systemTemp.path}/MyWRT_$stamp.log');
+      await file.create(exclusive: true);
+      _file = file;
+      final sink = _sink = file.openWrite();
+      unawaited(
+        sink.done.then<void>(
+          (_) {},
+          onError: (Object e) {
+            if (_sink == sink) unawaited(_failedWrite(sink));
+          },
+        ),
       );
+      _clock
+        ..reset()
+        ..start();
+      event('capture.start', {
+        'format': 1,
+        'app': version,
+        'os': Platform.operatingSystem,
+        'osVersion': Platform.operatingSystemVersion,
+        'locale': Platform.localeName,
+        'utcOffsetMinutes': now.timeZoneOffset.inMinutes,
+        'dart': Platform.version,
+        'build': kReleaseMode
+            ? 'release'
+            : kProfileMode
+            ? 'profile'
+            : 'debug',
+      });
+      if (active) state.value = CaptureState.recording;
+    } catch (_) {
+      _sink = null;
+      await _discard();
+      state.value = CaptureState.failed;
+    }
+  }
+
+  Future<void> _failedWrite(IOSink sink) async {
+    if (_sink != sink) return;
+    _sink = null;
+    _aliases.clear();
+    _clock.stop();
+    state.value = CaptureState.saving;
+    try {
+      await sink.close();
+    } catch (_) {}
+    await _discard();
+    state.value = CaptureState.failed;
+  }
+
+  Future<void> _discard() async {
+    final file = _file;
+    _file = null;
+    try {
+      await file?.delete();
     } catch (_) {}
   }
 
-  /// Clears all historical sessions while starting a clean current session note.
-  Future<void> clearAll() async {
-    _flushTimer?.cancel();
-    _flushTimer = null;
-    _pendingEarlyEntries.clear();
-    final cur = _currentSession;
-    if (cur != null) {
-      cur.entries.clear();
-      _sessions
-        ..clear()
-        ..add(cur);
-      info('App', '已清空历史运行日志');
-    } else {
-      _sessions.clear();
+  Future<void> stop(SaveDiagnostic save) async {
+    final sink = _sink;
+    if (sink == null) return;
+    event('capture.end', {
+      'events': count + 1,
+      'errors': _errors,
+      'inFlight': _pending,
+    });
+    if (_sink != sink) return;
+    _sink = null;
+    _aliases.clear();
+    _clock.stop();
+    state.value = CaptureState.saving;
+    try {
+      await sink.flush();
+      await sink.close();
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      await _discard();
+      state.value = CaptureState.failed;
+      return;
     }
-    _dirty = true;
-    revision.value++;
-    await flush();
+    await _publish(save);
   }
 
-  /// Builds a clean, redacted UTF-8 diagnostic report covering all retained
-  /// launch sessions (up to the latest 3 launches).
-  String buildExportText() {
-    final now = DateTime.now();
-    final buf = StringBuffer()
-      ..writeln('# MyWRT 运行诊断日志')
-      ..writeln('# 导出时间: ${_formatDateTime(now)}')
-      ..writeln('# 保留启动次数: ${_sessions.length} / $maxSessions')
-      ..writeln('# 日志总条数: $totalEntryCount')
-      ..writeln();
+  Future<void> retry(SaveDiagnostic save) async {
+    if (state.value != CaptureState.retry) return;
+    state.value = CaptureState.saving;
+    await _publish(save);
+  }
 
-    if (_sessions.isEmpty) {
-      buf.writeln('(暂无日志记录)');
-      return buf.toString();
+  Future<void> _publish(SaveDiagnostic save) async {
+    final file = _file!;
+    try {
+      savedPath = await save(file.path, file.uri.pathSegments.last);
+      await _discard();
+      state.value = CaptureState.idle;
+    } catch (_) {
+      // Keep the closed file for retry. Never fall back to the clipboard.
+      state.value = await file.exists()
+          ? CaptureState.retry
+          : CaptureState.failed;
     }
+  }
 
-    for (var i = 0; i < _sessions.length; i++) {
-      final s = _sessions[i];
-      final seq = i + 1;
-      final isLatest = i == _sessions.length - 1;
-      buf.writeln(
-        '========== 启动 #$seq${isLatest ? ' (本次启动)' : ''} · ${s.startedAt} · ${s.appVersion} (${s.platform}) ==========',
-      );
-      if (s.entries.isEmpty) {
-        buf.writeln('(本次启动暂无记录)');
-      } else {
-        for (final line in s.entries) {
-          buf.writeln(line);
+  int? get _parent {
+    final current = Zone.current[_spanKey] as (int, int)?;
+    return current?.$1 == _generation ? current?.$2 : null;
+  }
+
+  /// Pass explicitly selected diagnostics only. Never record request bodies,
+  /// server text, widget labels, user input or exceptions verbatim.
+  void event(String name, [LogFields fields = const {}]) {
+    final sink = _sink;
+    if (sink == null) return;
+    final row = {
+      'n': ++_sequence,
+      'time': DateTime.now().toIso8601String(),
+      'us': _clock.elapsedMicroseconds,
+      'event': name,
+      'span': ?_parent,
+      if (fields.isNotEmpty) 'data': fields,
+    };
+    try {
+      sink.writeln(jsonEncode(row));
+    } on JsonUnsupportedObjectError {
+      sink.writeln(jsonEncode({...row, 'data': 'unsupported fields'}));
+    } catch (_) {
+      unawaited(_failedWrite(sink));
+    }
+  }
+
+  void failure(String name, Object error, [StackTrace? stack]) {
+    if (!active) return;
+    _errors++;
+    event(name, {
+      'error': error.runtimeType.toString(),
+      if (error is SocketException) 'errno': error.osError?.errorCode,
+      if (error is TimeoutException)
+        'timeoutMs': error.duration?.inMilliseconds,
+      if (stack != null)
+        'stack': stack
+            .toString()
+            .split('\n')
+            .where((line) => line.startsWith('#') && !line.contains('://'))
+            .take(24)
+            .toList(),
+    });
+  }
+
+  /// Zone values follow parallel requests, including retries and fallbacks.
+  /// A late completion cannot close a span in a subsequent capture.
+  Future<T> trace<T>(String name, Future<T> Function() work) {
+    if (!active) return work();
+    final generation = _generation;
+    final id = ++_nextSpan;
+    final startUs = _clock.elapsedMicroseconds;
+    _pending++;
+    event('$name.begin', {'id': id});
+    return runZoned(() async {
+      try {
+        final result = await work();
+        if (active && generation == _generation) {
+          event('$name.end', {
+            'durationUs': _clock.elapsedMicroseconds - startUs,
+            if (result is List) 'items': result.length,
+            if (result is Map) 'fields': result.length,
+            if (result is String) 'chars': result.length,
+            if (result is bool) 'value': result,
+            if (result case (ok: final bool ok, message: String _)) 'ok': ok,
+            if (result is int) 'result': result,
+            ..._resultFields(result),
+          });
         }
+        return result;
+      } catch (e, stack) {
+        if (active && generation == _generation) {
+          failure('$name.error', e, stack);
+          event('$name.failed', {
+            'durationUs': _clock.elapsedMicroseconds - startUs,
+          });
+        }
+        rethrow;
+      } finally {
+        if (generation == _generation) _pending--;
       }
-      buf.writeln();
+    }, zoneValues: {_spanKey: (generation, id)});
+  }
+
+  static LogFields _resultFields(Object? data) => switch (data) {
+    PassWallConfig c => {
+      'backend': identifier(c.backend),
+      'installed': c.installed,
+      'running': c.running,
+      'enabled': c.enabled,
+      'uciEnabled': c.uciEnabled,
+      'nodes': c.nodes.length,
+      'subscriptions': c.subscriptions.length,
+      'tcpMode': identifier(c.tcpProxyMode),
+      'udpMode': identifier(c.udpProxyMode),
+      'localhostProxy': c.localhostProxy,
+      'clientProxy': c.clientProxy,
+    },
+    HomeProxyConfig c => {
+      'installed': c.installed,
+      'running': c.running,
+      'enabled': c.enabled,
+      'serverRunning': c.serverRunning,
+      'serverEnabled': c.serverEnabled,
+      'routingMode': identifier(c.routingMode),
+      'proxyMode': identifier(c.proxyMode),
+      'ipv6': c.ipv6Support,
+      'nodes': c.nodes.length,
+      'routingNodes': c.routingNodes.length,
+      'subscriptions': c.subscriptions.length,
+      'resources': c.resources.length,
+    },
+    OpenClashUciConfig c => {
+      'installed': c.installed,
+      'running': c.running,
+      'enabled': c.enabled,
+      'uciEnabled': c.uciEnable,
+      'mode': identifier(c.operationMode),
+      'enMode': identifier(c.enMode),
+      'meta': c.enableMetaCore,
+      'udp': c.enableUdpProxy,
+      'ipv6': c.ipv6Enable,
+      'customDns': c.enableCustomDns,
+      'smart': c.smartEnable,
+      'autoUpdate': c.autoUpdate,
+      'channel': identifier(c.releaseBranch),
+      'configs': c.configFiles.length,
+      'subscriptions': c.subscriptions.length,
+    },
+    FirewallState f => {
+      'zones': f.zones.length,
+      'forwardings': f.forwardings.length,
+      'redirects': f.redirects.length,
+      'rules': f.rules.length,
+      'nats': f.nats.length,
+      'networks': f.availableNetworks.length,
+    },
+    (
+      ok: final bool ok,
+      code: final int code,
+      stdout: String _,
+      stderr: String _,
+    ) =>
+      {'ok': ok, 'exitCode': code},
+    _ => const {},
+  };
+
+  /// A session-local alias links the same proxy/device across operations
+  /// without retaining names in the exported log.
+  final _aliases = <String, int>{};
+  int? alias(String? value) {
+    if (!active || value == null || value.isEmpty) return null;
+    return _aliases.putIfAbsent(value, () => _aliases.length + 1);
+  }
+
+  static final _identifier = RegExp(r'^[a-zA-Z0-9_.+@-]{1,80}$');
+  static String? identifier(Object? value) =>
+      value is String && _identifier.hasMatch(value) ? value : null;
+
+  /// Closed schema. In particular, UCI values may contain credentials under
+  /// arbitrary keys, so do not recurse into configuration or generic data.
+  static LogFields summary(Map data) {
+    final result = <String, Object?>{'fields': data.length};
+    for (final key in const [
+      'config',
+      'type',
+      'action',
+      'interface',
+      'device',
+      'proto',
+      'mode',
+      'version',
+      'backend',
+      'phase',
+      'method',
+      'family',
+      'level',
+    ]) {
+      if (identifier(data[key]) case final value?) result[key] = value;
     }
-    return buf.toString();
-  }
-
-  String suggestedExportFileName() {
-    final now = DateTime.now();
-    String p2(int v) => v.toString().padLeft(2, '0');
-    final stamp =
-        '${now.year}${p2(now.month)}${p2(now.day)}_${p2(now.hour)}${p2(now.minute)}${p2(now.second)}';
-    return 'MyWRT_logs_$stamp.log';
-  }
-
-  /// Masks passwords, private keys, session tokens, and Authorization headers.
-  static String redactSensitive(String raw) {
-    var out = raw;
-    out = out.replaceAll(
-      RegExp(
-        r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----',
-      ),
-      '[REDACTED_PRIVATE_KEY]',
-    );
-    out = out.replaceAllMapped(
-      RegExp(
-        r'("?(?:password|passphrase|secret|token|ubus_rpc_session|authorization)"?\s*[:=]\s*"?)([^",\s\}\]]+)',
-        caseSensitive: false,
-      ),
-      (m) => '${m.group(1)}***',
-    );
-    out = out.replaceAllMapped(
-      RegExp(r'(Bearer\s+)([A-Za-z0-9\-._~+/]+=*)', caseSensitive: false),
-      (m) => '${m.group(1)}***',
-    );
-    return out;
-  }
-
-  @visibleForTesting
-  void resetForTest() {
-    _flushTimer?.cancel();
-    _flushTimer = null;
-    _prefs = null;
-    _sessions.clear();
-    _pendingEarlyEntries.clear();
-    _currentSession = null;
-    _dirty = false;
-    revision.value++;
-  }
-
-  static String _formatDateTime(DateTime dt) {
-    String p2(int v) => v.toString().padLeft(2, '0');
-    return '${dt.year}-${p2(dt.month)}-${p2(dt.day)} '
-        '${p2(dt.hour)}:${p2(dt.minute)}:${p2(dt.second)}';
-  }
-
-  static String _formatClock(DateTime dt) {
-    String p2(int v) => v.toString().padLeft(2, '0');
-    String p3(int v) => v.toString().padLeft(3, '0');
-    return '${p2(dt.hour)}:${p2(dt.minute)}:${p2(dt.second)}.${p3(dt.millisecond)}';
+    for (final key in const [
+      'code',
+      'status',
+      'running',
+      'ready',
+      'started',
+      'installed',
+      'enabled',
+      'disabled',
+      'active',
+      'available',
+      'pending',
+      'up',
+      'down',
+      'success',
+      'ok',
+      'unsupported',
+      'rollback',
+      'timeout',
+      'limit',
+      'offset',
+      'total',
+      'count',
+      'time',
+      'uptime',
+      'delay',
+      'uploadTotal',
+      'downloadTotal',
+      'inuse',
+      'oslimit',
+      'include_history',
+      'rx_bytes',
+      'tx_bytes',
+      'rx_errors',
+      'tx_errors',
+    ]) {
+      final value = data[key];
+      if (value is bool || value is num || value == '0' || value == '1') {
+        result[key] = value;
+      }
+    }
+    for (final key in const [
+      'values',
+      'entries',
+      'interfaces',
+      'devices',
+      'clients',
+      'rules',
+      'connections',
+      'proxies',
+      'providers',
+      'params',
+      'stdout',
+      'stderr',
+      'data',
+      'results',
+      'radios',
+    ]) {
+      final v = data[key];
+      if (v is List) result['$key.count'] = v.length;
+      if (v is Map) result['$key.count'] = v.length;
+      if (v is String) result['$key.chars'] = v.length;
+    }
+    return result;
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -33,6 +34,8 @@ class _MockMihomoServer {
   final List<String> closedConnectionIds = [];
   final Set<WebSocket> _sockets = {};
   bool includeSecondConnection = true;
+  Completer<void>? holdHeavyData;
+  final heldPaths=<String>{};
 
   String get baseUrl => 'http://127.0.0.1:${server.port}';
 
@@ -65,13 +68,32 @@ class _MockMihomoServer {
       return;
     }
 
+    if (method=='GET' && const {'/rules','/providers/proxies','/providers/rules'}.contains(path) && holdHeavyData != null) {
+      heldPaths.add(path);
+      await holdHeavyData!.future;
+    }
+
     if (WebSocketTransformer.isUpgradeRequest(req)) {
       final ws = await WebSocketTransformer.upgrade(req);
       _sockets.add(ws);
       ws.done.then((_) => _sockets.remove(ws));
       if (path == '/traffic') {
-        ws.add(jsonEncode({'up': 45000, 'down': 620000, 'upTotal': 12000000, 'downTotal': 98000000}));
-        ws.add(jsonEncode({'up': 52000, 'down': 840000, 'upTotal': 12052000, 'downTotal': 98840000}));
+        ws.add(
+          jsonEncode({
+            'up': 45000,
+            'down': 620000,
+            'upTotal': 12000000,
+            'downTotal': 98000000,
+          }),
+        );
+        ws.add(
+          jsonEncode({
+            'up': 52000,
+            'down': 840000,
+            'upTotal': 12052000,
+            'downTotal': 98840000,
+          }),
+        );
       } else if (path == '/memory') {
         ws.add(jsonEncode({'inuse': 38400000, 'oslimit': 0}));
       } else if (path == '/connections') {
@@ -83,8 +105,18 @@ class _MockMihomoServer {
           }
         });
       } else if (path == '/logs') {
-        ws.add(jsonEncode({'type': 'info', 'payload': '[TCP] 10.0.0.21:53011 --> google.com:443 match RuleSet(google) using PROXY[HK-01]'}));
-        ws.add(jsonEncode({'type': 'warning', 'payload': '[DNS] fallback timeout for example.org'}));
+        ws.add(
+          jsonEncode({
+            'type': 'info',
+            'payload': '[TCP] 10.0.0.21:53011 --> google.com:443 match RuleSet(google) using PROXY[HK-01]',
+          }),
+        );
+        ws.add(
+          jsonEncode({
+            'type': 'warning',
+            'payload': '[DNS] fallback timeout for example.org',
+          }),
+        );
       }
       return;
     }
@@ -126,7 +158,8 @@ class _MockMihomoServer {
     }
     if (method == 'PATCH' && path == '/configs') {
       if (bodyJson['mode'] != null) mode = bodyJson['mode'].toString();
-      if (bodyJson['allow-lan'] is bool) allowLan = bodyJson['allow-lan'] as bool;
+      if (bodyJson['allow-lan'] is bool)
+        allowLan = bodyJson['allow-lan'] as bool;
       if (bodyJson['ipv6'] is bool) ipv6 = bodyJson['ipv6'] as bool;
       if (bodyJson['sniffing'] is bool) sniffing = bodyJson['sniffing'] as bool;
       await writeNoContent();
@@ -247,8 +280,13 @@ class _MockMihomoServer {
       await writeNoContent();
       return;
     }
-    if (method == 'GET' && path.startsWith('/group/') && path.endsWith('/delay')) {
-      final rawName = path.substring('/group/'.length, path.length - '/delay'.length);
+    if (method == 'GET' &&
+        path.startsWith('/group/') &&
+        path.endsWith('/delay')) {
+      final rawName = path.substring(
+        '/group/'.length,
+        path.length - '/delay'.length,
+      );
       final decodedName = Uri.decodeComponent(rawName);
       // Reject double-encoded paths (%25...) just like real Mihomo!
       if (decodedName.contains('%')) {
@@ -262,8 +300,13 @@ class _MockMihomoServer {
       await writeJson({'HK-01': 38, 'JP-Hysteria2': 72, 'US-Timeout': 0});
       return;
     }
-    if (method == 'GET' && path.startsWith('/proxies/') && path.endsWith('/delay')) {
-      final rawName = path.substring('/proxies/'.length, path.length - '/delay'.length);
+    if (method == 'GET' &&
+        path.startsWith('/proxies/') &&
+        path.endsWith('/delay')) {
+      final rawName = path.substring(
+        '/proxies/'.length,
+        path.length - '/delay'.length,
+      );
       final decodedName = Uri.decodeComponent(rawName);
       if (decodedName.contains('%')) {
         await writeJson({'message': 'proxy not found'}, status: 404);
@@ -287,7 +330,8 @@ class _MockMihomoServer {
               'Upload': 5368709120,
               'Download': 42949672960,
               'Total': 107374182400,
-              'Expire': DateTime.now()
+              'Expire':
+                  DateTime.now()
                       .add(const Duration(days: 28))
                       .millisecondsSinceEpoch ~/
                   1000,
@@ -302,20 +346,42 @@ class _MockMihomoServer {
       return;
     }
     if (method == 'PUT' && path.startsWith('/providers/proxies/')) {
-      updatedProviders.add(Uri.decodeComponent(path.substring('/providers/proxies/'.length)));
+      updatedProviders.add(
+        Uri.decodeComponent(path.substring('/providers/proxies/'.length)),
+      );
       await writeNoContent();
       return;
     }
-    if (method == 'GET' && path.startsWith('/providers/proxies/') && path.endsWith('/healthcheck')) {
+    if (method == 'GET' &&
+        path.startsWith('/providers/proxies/') &&
+        path.endsWith('/healthcheck')) {
       await writeNoContent();
       return;
     }
     if (method == 'GET' && path == '/rules') {
       await writeJson({
         'rules': [
-          {'type': 'DomainSuffix', 'payload': 'openai.com', 'proxy': 'PROXY', 'size': -1, 'hitCount': 18},
-          {'type': 'RuleSet', 'payload': 'google', 'proxy': 'PROXY', 'size': 420, 'hitCount': 64},
-          {'type': 'GeoIP', 'payload': 'CN', 'proxy': 'DIRECT', 'size': 8200, 'hitCount': 512},
+          {
+            'type': 'DomainSuffix',
+            'payload': 'openai.com',
+            'proxy': 'PROXY',
+            'size': -1,
+            'hitCount': 18,
+          },
+          {
+            'type': 'RuleSet',
+            'payload': 'google',
+            'proxy': 'PROXY',
+            'size': 420,
+            'hitCount': 64,
+          },
+          {
+            'type': 'GeoIP',
+            'payload': 'CN',
+            'proxy': 'DIRECT',
+            'size': 8200,
+            'hitCount': 512,
+          },
           {'type': 'Match', 'payload': '', 'proxy': 'PROXY', 'size': -1},
         ],
       });
@@ -337,7 +403,9 @@ class _MockMihomoServer {
       return;
     }
     if (method == 'PUT' && path.startsWith('/providers/rules/')) {
-      updatedProviders.add('rule:${Uri.decodeComponent(path.substring('/providers/rules/'.length))}');
+      updatedProviders.add(
+        'rule:${Uri.decodeComponent(path.substring('/providers/rules/'.length))}',
+      );
       await writeNoContent();
       return;
     }
@@ -351,7 +419,9 @@ class _MockMihomoServer {
       return;
     }
     if (method == 'DELETE' && path.startsWith('/connections/')) {
-      closedConnectionIds.add(Uri.decodeComponent(path.substring('/connections/'.length)));
+      closedConnectionIds.add(
+        Uri.decodeComponent(path.substring('/connections/'.length)),
+      );
       await writeNoContent();
       return;
     }
@@ -361,7 +431,10 @@ class _MockMihomoServer {
   }
 
   Map<String, dynamic> _connectionsPayload({required int tick}) {
-    final baseTime = DateTime.now().subtract(const Duration(seconds: 25)).toUtc().toIso8601String();
+    final baseTime = DateTime.now()
+        .subtract(const Duration(seconds: 25))
+        .toUtc()
+        .toIso8601String();
     final conns = <Map<String, dynamic>>[
       {
         'id': 'conn-1',
@@ -415,8 +488,17 @@ class _MockMihomoServer {
 /// Fake UbusClient serving full OpenClash UCI, config profiles, subscriptions,
 /// `/tmp/openclash.log`, and service controls.
 class _FakeOpenClashUbusClient extends UbusClient {
-  _FakeOpenClashUbusClient({required this.cnPort});
+  _FakeOpenClashUbusClient({required this.cnPort}) {
+    configureCredentials(
+      baseUrl: 'http://127.0.0.1',
+      username: 'root',
+      password: 'test',
+    );
+  }
 
+  Completer<void>? holdVersion, holdInventory, holdInitRows;
+  bool waitingOnVersion = false, waitingOnInventory = false;
+  bool advertiseUnrelated = false;
   final int cnPort;
   bool running = true;
   String activeConfigPath = '/etc/openclash/config/main.yaml';
@@ -433,7 +515,8 @@ class _FakeOpenClashUbusClient extends UbusClient {
       'udp': '1',
     },
   };
-  String runLog = '2026-12-06 12:00:01 OpenClash Start Successful!\n'
+  String runLog =
+      '2026-12-06 12:00:01 OpenClash Start Successful!\n'
       '2026-12-06 12:00:02 Info: Mihomo Meta core started on :9090\n';
   final List<String> executedScripts = [];
 
@@ -444,7 +527,11 @@ class _FakeOpenClashUbusClient extends UbusClient {
     Map<String, dynamic> args = const {},
   ]) async {
     if (object == 'rc' && method == 'list') {
+      if (holdInitRows != null) await holdInitRows!.future;
       return {
+        if (advertiseUnrelated) ...{
+          'firewall':{'running':true},'homeproxy':{'running':true},
+        },
         'openclash': {'start': 99, 'enabled': true, 'running': running},
       };
     }
@@ -494,7 +581,9 @@ class _FakeOpenClashUbusClient extends UbusClient {
       subscriptions[id] = {'.type': args['type'], ...vals};
       return {'section': id};
     }
-    if (object == 'uci' && method == 'delete' && args['config'] == 'openclash') {
+    if (object == 'uci' &&
+        method == 'delete' &&
+        args['config'] == 'openclash') {
       final sec = args['section']?.toString() ?? '';
       final opts = args['options'];
       final opt = args['option']?.toString() ?? '';
@@ -515,7 +604,13 @@ class _FakeOpenClashUbusClient extends UbusClient {
     if (object == 'uci' && method == 'commit') {
       return {};
     }
-    if (object == 'file' && method == 'list' && args['path'] == '/etc/openclash/config') {
+    if (object == 'file' &&
+        method == 'list' &&
+        args['path'] == '/etc/openclash/config') {
+      if (holdInventory != null) {
+        waitingOnInventory = true;
+        await holdInventory!.future;
+      }
       return {
         'entries': [
           for (final entry in yamlFiles.entries)
@@ -531,7 +626,13 @@ class _FakeOpenClashUbusClient extends UbusClient {
     if (object == 'file' && method == 'read') {
       final p = args['path']?.toString() ?? '';
       if (p == '/tmp/openclash.log') return {'data': runLog};
-      if (p == '/etc/openclash/openclash_version') return {'data': 'v0.46.086-beta'};
+      if (p == '/etc/openclash/openclash_version') {
+        if (holdVersion != null) {
+          waitingOnVersion = true;
+          await holdVersion!.future;
+        }
+        return {'data': 'v0.46.086-beta'};
+      }
       if (yamlFiles.containsKey(p)) return {'data': yamlFiles[p]!};
       return {'data': ''};
     }
@@ -547,7 +648,31 @@ class _FakeOpenClashUbusClient extends UbusClient {
     }
     if (object == 'file' && method == 'exec') {
       final cmd = args['command']?.toString() ?? '';
-      final params = (args['params'] as List?)?.map((e) => e.toString()).toList() ?? [];
+      final params =
+          (args['params'] as List?)?.map((e) => e.toString()).toList() ?? [];
+      if (cmd == '/bin/sh' &&
+          params.length == 4 &&
+          params[0] == '-c' &&
+          params[2] == 'mywrt' &&
+          params[3] == 'openclash') {
+        final portHex = cnPort.toRadixString(16).padLeft(4, '0').toUpperCase();
+        return {
+          'code': 0,
+          'stdout': [
+            if (running) ...[
+              'root 901',
+              'candidate 902',
+              'owner 902 1234 8-100-700',
+              'listen 127.0.0.1:$cnPort',
+              'fd 10001',
+              'tcp 0100007F:$portHex 10001',
+            ],
+            'local 127.0.0.1',
+            'done',
+          ].join('\n'),
+          'stderr': '',
+        };
+      }
       if (cmd == '/bin/rm' && params.length >= 2) {
         yamlFiles.remove(params.last);
         return {'code': 0, 'stdout': '', 'stderr': ''};
@@ -571,12 +696,119 @@ void main() {
   tearDownAll(() => HttpOverrides.global = prevHttpOverrides);
 
   group('OpenClash & Mihomo End-to-End Integration', () {
+    testWidgets(
+      'first frame has a read-only overview skeleton even with pending router RPC',
+      (tester) async {
+        final fake = _FakeOpenClashUbusClient(cnPort: 9090);
+        final store = RouterStore(client: fake, prefs: PrefsStore.inMemory())
+          ..host = 'http://127.0.0.1'
+          ..loggedIn = true
+          ..initialized = true;
+        addTearDown(store.dispose);
+        store.openClash = await fake.fetchOpenClashSummary(null);
+        final blocked = fake.holdInitRows = Completer<void>();
+        final scheme = ui.ColorScheme.fromSeed(
+          seedColor: const Color(0xff2763cc),
+        );
+        await tester.pumpWidget(
+          ui.PrismApp(
+            theme: ui.ThemeData(colorScheme: scheme),
+            locale: const Locale('zh', 'CN'),
+            supportedLocales: const [Locale('zh', 'CN')],
+            localizationsDelegates: const [
+              MaofanLocalizationsDelegate(),
+              GlobalWidgetsLocalizations.delegate,
+            ],
+            builder: (ctx, child) => ui.ViewScope(
+              size: MediaQuery.sizeOf(ctx),
+              isMobile: true,
+              child: child!,
+            ),
+            home: OpenClashPage(store: store, verifyAtEntry: true),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('正在验证服务归属'), findsOneWidget);
+        expect(find.text('上行'), findsOneWidget);
+        expect(find.text('main.yaml'), findsNothing);
+        expect(find.text('OpenClash 常用管理'), findsNothing);
+        expect(find.text('面板已连接'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        fake.running = false;
+        blocked.complete();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test('verified overview receives real WS samples while the inactive rules/providers stay blocked', () async {
+      final server = _MockMihomoServer()..holdHeavyData = Completer<void>();
+      await server.start();
+      addTearDown(server.close);
+      final fake = _FakeOpenClashUbusClient(cnPort: server.server.port);
+      final store = RouterStore(client: fake, prefs: PrefsStore.inMemory())
+        ..host = 'http://127.0.0.1'
+        ..loggedIn = true
+        ..initialized = true;
+      addTearDown(store.dispose);
+      store.openClash = await fake.fetchOpenClashSummary(null);
+      expect(OpenClashController.canShowManagementShell(store), isTrue);
+      fake.advertiseUnrelated = true;
+      fake.holdInventory = Completer<void>();
+      fake.holdVersion = Completer<void>();
+      final ctrl = OpenClashController(store: store, verifyAtEntry: true);
+      addTearDown(ctrl.dispose);
+      expect(ctrl.entry.value, ManagementEntry.verifying);
+      var finished = false;
+      final progress = ctrl.init().then((_) {
+        finished = true;
+      });
+      try {
+        final stop = DateTime.now().add(const Duration(seconds: 4));
+        while ((ctrl.trafficHistory.isEmpty ||
+                ctrl.memory.inuse != 38400000 ||
+                server.heldPaths.length < 2) &&
+            DateTime.now().isBefore(stop)) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(ctrl.entry.value, ManagementEntry.ready);
+        expect(ctrl.mihomoConnected, isTrue);
+        expect(server.heldPaths, containsAll(['/rules', '/providers/proxies']));
+        expect(finished, isFalse);
+        expect(fake.waitingOnVersion && fake.waitingOnInventory, isTrue);
+        expect(ctrl.loadingConfigInventory, isTrue);
+        expect(ctrl.uci.configFiles, isEmpty);
+        expect(
+          fake.executedScripts.any((line) => line.contains('__MYWRT_FW4__')),
+          isFalse,
+        );
+        expect(ctrl.trafficHistory, isNotEmpty);
+        expect(ctrl.memory.inuse, 38400000);
+        ctrl.setActiveTab(3);
+        expect(ctrl.rules, isEmpty);
+      } finally {
+        server.holdHeavyData!.complete();
+        fake.holdVersion!.complete();
+        fake.holdInventory!.complete();
+        await progress;
+      }
+      expect(ctrl.activeTab, 3);
+      expect(ctrl.loadingConfigInventory, isFalse);
+      expect(ctrl.uci.configFiles.length, 2);
+      expect(ctrl.uci.pluginVersion, 'v0.46.086-beta');
+      expect(ctrl.rules.length, 4);
+      expect(ctrl.proxyProviders.length, 1);
+      expect(ctrl.ruleProviders.length, 1);
+    });
+
     test('UbusOpenClashExtensions & OpenClashController cover all REST/WS/UCI operations', () async {
       final mihomoServer = _MockMihomoServer();
       await mihomoServer.start();
       addTearDown(mihomoServer.close);
 
-      final fakeUbus = _FakeOpenClashUbusClient(cnPort: mihomoServer.server.port);
+      final fakeUbus = _FakeOpenClashUbusClient(
+        cnPort: mihomoServer.server.port,
+      );
       final store = RouterStore(client: fakeUbus, prefs: PrefsStore.inMemory())
         ..host = 'http://127.0.0.1'
         ..loggedIn = true
@@ -598,7 +830,10 @@ void main() {
       expect(ctrl.uci.subscriptions.length, 1);
       expect(ctrl.mihomoConnected, isTrue);
       expect(ctrl.version?.version, 'Meta v1.19.3');
-      expect(ctrl.orderedGroups.map((g) => g.name), containsAll(['PROXY', '自动选择']));
+      expect(
+        ctrl.orderedGroups.map((g) => g.name),
+        containsAll(['PROXY', '自动选择']),
+      );
       final originalOrder = ctrl.orderedGroups.map((g) => g.name).toList();
       await ctrl.toggleGroupPin(originalOrder.last);
       expect(ctrl.orderedGroups.first.name, originalOrder.last);
@@ -630,7 +865,9 @@ void main() {
       expect(ctrl.delayNotifierFor('US-Timeout').value, 0);
 
       // Verify Unicode / Emoji / Space / Slash node & group names are NOT double-encoded!
-      final singleEmojiDelay = await ctrl.testSingleProxyDelay('🇭🇰 香港 / IEPL 01');
+      final singleEmojiDelay = await ctrl.testSingleProxyDelay(
+        '🇭🇰 香港 / IEPL 01',
+      );
       expect(singleEmojiDelay, 29);
       final cnGroupDelay = await ctrl.testGroupDelay('节点选择');
       expect(cnGroupDelay.ok, isTrue);
@@ -676,7 +913,13 @@ void main() {
       final dns = await ctrl.queryDns('www.google.com', 'A');
       expect(dns.answers.first.data, '142.250.190.46');
 
-      expect((await ctrl.switchConfigFile('/etc/openclash/config/backup.yaml', restartService: false)).ok, isTrue);
+      expect(
+        (await ctrl.switchConfigFile(
+          '/etc/openclash/config/backup.yaml',
+          restartService: false,
+        )).ok,
+        isTrue,
+      );
       expect(fakeUbus.activeConfigPath, '/etc/openclash/config/backup.yaml');
 
       final subRes = await ctrl.saveSubscription(
@@ -691,223 +934,235 @@ void main() {
 
       final scriptRes = await ctrl.runOpenClashScript('openclash.sh', '更新订阅');
       expect(scriptRes.ok, isTrue);
-      expect(fakeUbus.executedScripts, contains('/usr/share/openclash/openclash.sh'));
+      expect(
+        fakeUbus.executedScripts,
+        contains('/usr/share/openclash/openclash.sh'),
+      );
     });
 
-    testWidgets('OpenClashPage renders 4-tab FlClash+Zashboard workspace, Logs menu page, RuleSet updates & sheets', (tester) async {
-      await tester.runAsync(() async {
-        final mihomoServer = _MockMihomoServer();
-        await mihomoServer.start();
-        addTearDown(mihomoServer.close);
+    testWidgets(
+      'OpenClashPage renders 4-tab FlClash+Zashboard workspace, Logs menu page, RuleSet updates & sheets',
+      (tester) async {
+        await tester.runAsync(() async {
+          final mihomoServer = _MockMihomoServer();
+          await mihomoServer.start();
+          addTearDown(mihomoServer.close);
 
-        final fakeUbus = _FakeOpenClashUbusClient(cnPort: mihomoServer.server.port);
-        final store = RouterStore(client: fakeUbus, prefs: PrefsStore.inMemory())
-          ..host = 'http://127.0.0.1'
-          ..loggedIn = true
-          ..initialized = true;
-        addTearDown(store.dispose);
+          final fakeUbus = _FakeOpenClashUbusClient(
+            cnPort: mihomoServer.server.port,
+          );
+          final store =
+              RouterStore(client: fakeUbus, prefs: PrefsStore.inMemory())
+                ..host = 'http://127.0.0.1'
+                ..loggedIn = true
+                ..initialized = true;
+          addTearDown(store.dispose);
 
-        tester.view.physicalSize = const Size(390 * 3, 844 * 3);
-        tester.view.devicePixelRatio = 3.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
+          tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+          tester.view.devicePixelRatio = 3.0;
+          addTearDown(() {
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
 
-        final darkScheme = ui.ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2F6BFF),
-          brightness: Brightness.dark,
-        );
+          final darkScheme = ui.ColorScheme.fromSeed(
+            seedColor: const Color(0xFF2F6BFF),
+            brightness: Brightness.dark,
+          );
 
-        await tester.pumpWidget(
-          ui.PrismApp(
-            theme: ui.ThemeData(colorScheme: darkScheme),
-            locale: const Locale('zh', 'CN'),
-            supportedLocales: const [Locale('zh', 'CN')],
-            localizationsDelegates: const [
-              MaofanLocalizationsDelegate(),
-              GlobalWidgetsLocalizations.delegate,
-            ],
-            builder: (context, child) {
-              final size = MediaQuery.sizeOf(context);
-              return ui.ViewScope(
-                size: size,
-                isMobile: size.width < 700,
-                child: ui.KeyboardInsetHold(child: child!),
-              );
-            },
-            home: OpenClashPage(store: store),
-          ),
-        );
+          await tester.pumpWidget(
+            ui.PrismApp(
+              theme: ui.ThemeData(colorScheme: darkScheme),
+              locale: const Locale('zh', 'CN'),
+              supportedLocales: const [Locale('zh', 'CN')],
+              localizationsDelegates: const [
+                MaofanLocalizationsDelegate(),
+                GlobalWidgetsLocalizations.delegate,
+              ],
+              builder: (context, child) {
+                final size = MediaQuery.sizeOf(context);
+                return ui.ViewScope(
+                  size: size,
+                  isMobile: size.width < 700,
+                  child: ui.KeyboardInsetHold(child: child!),
+                );
+              },
+              home: OpenClashPage(store: store),
+            ),
+          );
 
-        Future<void> settleFrames([int steps = 16]) async {
-          for (var i = 0; i < steps; i++) {
-            await tester.pump(const Duration(milliseconds: 50));
+          Future<void> settleFrames([int steps = 16]) async {
+            for (var i = 0; i < steps; i++) {
+              await tester.pump(const Duration(milliseconds: 50));
+            }
           }
-        }
 
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-        await settleFrames();
-
-        // Tab 0: Overview + OpenClash Homepage
-        expect(find.text('Meta v1.19.3'), findsOneWidget);
-        expect(find.text('出站模式'), findsOneWidget);
-        expect(find.text('实时流量与内存'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-
-        // Open Config Profiles bottom sheet & close
-        await tester.tap(find.text('main.yaml'));
-        await settleFrames();
-        expect(find.text('配置文件 (2)'), findsOneWidget);
-        expect(find.text('backup.yaml'), findsOneWidget);
-        await tester.tap(find.byTooltip('关闭'));
-        await settleFrames();
-        expect(tester.takeException(), isNull);
-
-        // Scroll Overview down to verify Provider Subscription Quota card & Homepage actions
-        await tester.drag(find.byType(ListView).first, const Offset(0, -450));
-        await settleFrames(10);
-        expect(find.text('MainAirport'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-
-        // Open OpenClash & Panel Settings full secondary page & back
-        await tester.tap(find.byTooltip('OpenClash 设置'));
-        await settleFrames();
-        expect(find.text('OpenClash 设置'), findsOneWidget);
-        expect(find.text('控制面板连接 (Mihomo API)'), findsOneWidget);
-        await tester.tap(find.byTooltip('返回').last);
-        await settleFrames();
-        expect(tester.takeException(), isNull);
-
-        // Scroll further to open Subscriptions, Maintenance, DNS Query & Proxy Providers sheets
-        await tester.drag(find.byType(ListView).first, const Offset(0, -450));
-        await settleFrames(10);
-        for (final entry in const [
-          ('订阅管理与更新', '订阅管理 (1)'),
-          ('内核与规则维护', 'Mihomo 内核快捷操作'),
-          ('DNS 解析诊断', 'DNS 解析查询'),
-          ('代理集合 (Providers)', '代理集合 (1)'),
-        ]) {
-          await tester.tap(find.text(entry.$1));
+          await Future<void>.delayed(const Duration(milliseconds: 250));
           await settleFrames();
-          expect(find.text(entry.$2), findsOneWidget);
+
+          // Tab 0: Overview + OpenClash Homepage
+          expect(find.text('Meta v1.19.3'), findsOneWidget);
+          expect(find.text('出站模式'), findsOneWidget);
+          expect(find.text('实时流量与内存'), findsOneWidget);
           expect(tester.takeException(), isNull);
+
+          // Open Config Profiles bottom sheet & close
+          await tester.tap(find.text('main.yaml'));
+          await settleFrames();
+          expect(find.text('配置文件 (2)'), findsOneWidget);
+          expect(find.text('backup.yaml'), findsOneWidget);
           await tester.tap(find.byTooltip('关闭'));
           await settleFrames();
           expect(tester.takeException(), isNull);
-        }
 
-        // Switch to Tab 1: Proxies (all groups start cleanly collapsed by default)
-        await tester.tap(
-          find.descendant(
-            of: find.byType(ui.NavigationDock),
-            matching: find.bySemanticsLabel('代理'),
-          ),
-        );
-        await settleFrames();
-        expect(find.text('PROXY'), findsAtLeastNWidgets(1));
-        expect(find.text('JP-Hysteria2'), findsNothing);
+          // Scroll Overview down to verify Provider Subscription Quota card & Homepage actions
+          await tester.drag(find.byType(ListView).first, const Offset(0, -450));
+          await settleFrames(10);
+          expect(find.text('MainAirport'), findsOneWidget);
+          expect(tester.takeException(), isNull);
 
-        await tester.tap(find.byTooltip('更多'));
-        await settleFrames();
-        expect(find.text('滚动到已选').hitTestable(), findsOneWidget);
-        expect(find.text('节点组图标库').hitTestable(), findsOneWidget);
-        expect(find.text('运行日志'), findsNothing);
-        await tester.tapAt(const Offset(10, 360));
-        await settleFrames();
+          // Open OpenClash & Panel Settings full secondary page & back
+          await tester.tap(find.byTooltip('OpenClash 设置'));
+          await settleFrames();
+          expect(find.text('OpenClash 设置'), findsOneWidget);
+          expect(find.text('控制面板连接 (Mihomo API)'), findsOneWidget);
+          await tester.tap(find.byTooltip('返回').last);
+          await settleFrames();
+          expect(tester.takeException(), isNull);
 
-        // Tap PROXY header to expand its nodes
-        await tester.tap(find.text('PROXY').first);
-        await settleFrames(10);
-        expect(find.text('HK-01'), findsAtLeastNWidgets(1));
-        expect(find.text('JP-Hysteria2'), findsOneWidget);
+          // Scroll further to open Subscriptions, Maintenance, DNS Query & Proxy Providers sheets
+          await tester.drag(find.byType(ListView).first, const Offset(0, -450));
+          await settleFrames(10);
+          for (final entry in const [
+            ('订阅管理与更新', '订阅管理 (1)'),
+            ('内核与规则维护', 'Mihomo 内核快捷操作'),
+            ('DNS 解析诊断', 'DNS 解析查询'),
+            ('代理集合 (Providers)', '代理集合 (1)'),
+          ]) {
+            await tester.tap(find.text(entry.$1));
+            await settleFrames();
+            expect(find.text(entry.$2), findsOneWidget);
+            expect(tester.takeException(), isNull);
+            await tester.tap(find.byTooltip('关闭'));
+            await settleFrames();
+            expect(tester.takeException(), isNull);
+          }
 
-        // Open FlClash bouncy search bar & close
-        await tester.tap(find.byTooltip('搜索节点'));
-        await settleFrames(12);
-        expect(find.byTooltip('关闭搜索'), findsOneWidget);
-        await tester.tap(find.byTooltip('关闭搜索'));
-        await settleFrames(12);
-        expect(tester.takeException(), isNull);
-
-        // Tap node card to switch proxy
-        await tester.tap(find.text('JP-Hysteria2'));
-        await Future<void>.delayed(const Duration(milliseconds: 120));
-        await settleFrames(8);
-        expect(mihomoServer.selectedProxy, 'JP-Hysteria2');
-
-        // Tap top-right lightning icon to delay test group
-        await tester.tap(find.byTooltip('测试当前策略组延迟'));
-        await Future<void>.delayed(const Duration(milliseconds: 120));
-        await settleFrames(8);
-        expect(find.text('38 ms'), findsAtLeastNWidgets(1));
-
-        // Switch to Tab 2: Connections & open Connection Detail bottom sheet
-        await tester.tap(find.text('连接'));
-        await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 220));
-        await settleFrames();
-        expect(find.text('www.google.com:443'), findsOneWidget);
-        await tester.tap(find.text('www.google.com:443'));
-        await settleFrames();
-        expect(find.text('连接详情'), findsOneWidget);
-        await tester.tap(find.byTooltip('关闭'));
-        await settleFrames();
-        expect(tester.takeException(), isNull);
-
-        // Switch to Tab 3: Rules (verify per-RuleSet individual update button!) & Rule Providers
-        await tester.tap(find.text('规则'));
-        await settleFrames();
-        expect(find.text('openai.com'), findsOneWidget);
-        expect(find.text('google'), findsOneWidget);
-        expect(find.text('更新'), findsOneWidget);
-        await tester.tap(find.text('更新'));
-        await Future<void>.delayed(const Duration(milliseconds: 120));
-        await settleFrames(8);
-        expect(mihomoServer.updatedProviders, contains('rule:google'));
-
-        await tester.tap(find.textContaining('规则集合'));
-        await settleFrames(10);
-        expect(find.text('google'), findsOneWidget);
-
-        // Dismiss any queued top action toast banners (e.g., delay test + rule update).
-        for (var i = 0; i < 3; i++) {
-          await tester.flingFrom(
-            const Offset(195, 28),
-            const Offset(0, -140),
-            1400,
+          // Switch to Tab 1: Proxies (all groups start cleanly collapsed by default)
+          await tester.tap(
+            find.descendant(
+              of: find.byType(ui.NavigationDock),
+              matching: find.bySemanticsLabel('代理'),
+            ),
           );
-          await settleFrames(6);
-        }
+          await settleFrames();
+          expect(find.text('PROXY'), findsAtLeastNWidgets(1));
+          expect(find.text('JP-Hysteria2'), findsNothing);
 
-        // Open Logs page from top-right `[⋮]` menu (no longer in bottom dock)
-        await tester.tap(find.byTooltip('更多'));
-        await settleFrames();
-        expect(find.text('运行日志'), findsOneWidget);
-        await tester.tap(find.text('运行日志'));
-        await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 180));
-        await settleFrames();
-        expect(find.text('OpenClash 日志'), findsOneWidget);
-        await tester.tap(find.text('OpenClash 日志'));
-        await Future<void>.delayed(const Duration(milliseconds: 120));
-        await settleFrames(10);
-        expect(find.textContaining('OpenClash Start Successful'), findsOneWidget);
-        await tester.tap(find.byTooltip('返回').last);
-        await settleFrames();
+          await tester.tap(find.byTooltip('更多'));
+          await settleFrames();
+          expect(find.text('滚动到已选').hitTestable(), findsOneWidget);
+          expect(find.text('节点组图标库').hitTestable(), findsOneWidget);
+          expect(find.text('运行日志'), findsNothing);
+          await tester.tapAt(const Offset(10, 360));
+          await settleFrames();
 
-        // Open Check-for-Updates sheet from top-right `[⋮]` menu
-        await tester.tap(find.byTooltip('更多'));
-        await settleFrames();
-        await tester.tap(find.textContaining('检查与更新'));
-        await settleFrames();
-        expect(find.text('检查与更新 OpenClash'), findsOneWidget);
-        await tester.tap(find.byTooltip('关闭'));
-        await settleFrames();
+          // Tap PROXY header to expand its nodes
+          await tester.tap(find.text('PROXY').first);
+          await settleFrames(10);
+          expect(find.text('HK-01'), findsAtLeastNWidgets(1));
+          expect(find.text('JP-Hysteria2'), findsOneWidget);
 
-        expect(tester.takeException(), isNull);
-      });
-    });
+          // Open FlClash bouncy search bar & close
+          await tester.tap(find.byTooltip('搜索节点'));
+          await settleFrames(12);
+          expect(find.byTooltip('关闭搜索'), findsOneWidget);
+          await tester.tap(find.byTooltip('关闭搜索'));
+          await settleFrames(12);
+          expect(tester.takeException(), isNull);
+
+          // Tap node card to switch proxy
+          await tester.tap(find.text('JP-Hysteria2'));
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+          await settleFrames(8);
+          expect(mihomoServer.selectedProxy, 'JP-Hysteria2');
+
+          // Tap top-right lightning icon to delay test group
+          await tester.tap(find.byTooltip('测试当前策略组延迟'));
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+          await settleFrames(8);
+          expect(find.text('38 ms'), findsAtLeastNWidgets(1));
+
+          // Switch to Tab 2: Connections & open Connection Detail bottom sheet
+          await tester.tap(find.text('实时连接'));
+          await tester.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 220));
+          await settleFrames();
+          expect(find.text('www.google.com:443'), findsOneWidget);
+          await tester.tap(find.text('www.google.com:443'));
+          await settleFrames();
+          expect(find.text('连接详情'), findsOneWidget);
+          await tester.tap(find.byTooltip('关闭'));
+          await settleFrames();
+          expect(tester.takeException(), isNull);
+
+          // Switch to Tab 3: Rules (verify per-RuleSet individual update button!) & Rule Providers
+          await tester.tap(find.text('规则'));
+          await settleFrames();
+          expect(find.text('openai.com'), findsOneWidget);
+          expect(find.text('google'), findsOneWidget);
+          expect(find.text('更新'), findsOneWidget);
+          await tester.tap(find.text('更新'));
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+          await settleFrames(8);
+          expect(mihomoServer.updatedProviders, contains('rule:google'));
+
+          await tester.tap(find.textContaining('规则集合'));
+          await settleFrames(10);
+          expect(find.text('google'), findsOneWidget);
+
+          // Dismiss any queued top action toast banners (e.g., delay test + rule update).
+          for (var i = 0; i < 3; i++) {
+            await tester.flingFrom(
+              const Offset(195, 28),
+              const Offset(0, -140),
+              1400,
+            );
+            await settleFrames(6);
+          }
+
+          // Open Logs page from top-right `[⋮]` menu (no longer in bottom dock)
+          await tester.tap(find.byTooltip('更多'));
+          await settleFrames();
+          expect(find.text('运行日志'), findsOneWidget);
+          await tester.tap(find.text('运行日志'));
+          await tester.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 180));
+          await settleFrames();
+          expect(find.text('OpenClash 日志'), findsOneWidget);
+          await tester.tap(find.text('OpenClash 日志'));
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+          await settleFrames(10);
+          expect(
+            find.textContaining('OpenClash Start Successful'),
+            findsOneWidget,
+          );
+          await tester.tap(find.byTooltip('返回').last);
+          await settleFrames();
+
+          // Open Check-for-Updates sheet from top-right `[⋮]` menu
+          await tester.tap(find.byTooltip('更多'));
+          await settleFrames();
+          await tester.tap(find.textContaining('检查与更新'));
+          await settleFrames();
+          expect(find.text('检查与更新 OpenClash'), findsOneWidget);
+          await tester.tap(find.byTooltip('关闭'));
+          await settleFrames();
+
+          expect(tester.takeException(), isNull);
+        });
+      },
+    );
 
     test('Mihomo models tolerate out-of-range timestamps and testProxyDelay surfaces HTTP 401', () async {
       final conn = MihomoConnection.fromJson({
@@ -940,7 +1195,9 @@ void main() {
           'HK-01',
           testUrl: 'https://www.gstatic.com/generate_204',
         ),
-        throwsA(isA<MihomoException>().having((e) => e.statusCode, 'statusCode', 401)),
+        throwsA(
+          isA<MihomoException>().having((e) => e.statusCode, 'statusCode', 401),
+        ),
       );
     });
 
@@ -949,7 +1206,10 @@ void main() {
       final providerHealthHits = <String>[];
       final seenTestUrls = <String>[];
 
-      final alphaServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final alphaServer = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
       addTearDown(() => alphaServer.close(force: true));
       alphaServer.listen((req) async {
         final path = req.uri.path;
@@ -1052,19 +1312,31 @@ void main() {
           await writeJson({'message': 'resource not found'}, status: 404);
           return;
         }
-        if (method == 'GET' && path.startsWith('/proxies/') && path.endsWith('/delay')) {
-          final rawName = path.substring('/proxies/'.length, path.length - '/delay'.length);
+        if (method == 'GET' &&
+            path.startsWith('/proxies/') &&
+            path.endsWith('/delay')) {
+          final rawName = path.substring(
+            '/proxies/'.length,
+            path.length - '/delay'.length,
+          );
           final decoded = Uri.decodeComponent(rawName);
           rootDelayHits.add(decoded);
           await writeJson({'message': 'resource not found'}, status: 404);
           return;
         }
-        if (method == 'GET' && path.startsWith('/group/') && path.endsWith('/delay')) {
-          final rawName = path.substring('/group/'.length, path.length - '/delay'.length);
+        if (method == 'GET' &&
+            path.startsWith('/group/') &&
+            path.endsWith('/delay')) {
+          final rawName = path.substring(
+            '/group/'.length,
+            path.length - '/delay'.length,
+          );
           final decoded = Uri.decodeComponent(rawName);
           if (decoded == '节点选择') {
             // Simulate fast 504 on nested/provider group.
-            await writeJson({'message': 'An error occurred in the delay test'}, status: 504);
+            await writeJson({
+              'message': 'An error occurred in the delay test',
+            }, status: 504);
             return;
           }
           await writeJson({'message': 'group not found'}, status: 404);
@@ -1074,12 +1346,15 @@ void main() {
       });
 
       final alphaUbus = _FakeOpenClashUbusClient(cnPort: alphaServer.port);
-      final store = RouterStore(prefs: PrefsStore(), client: alphaUbus);
+      final store = RouterStore(prefs: PrefsStore.inMemory(), client: alphaUbus)
+        ..host = 'http://127.0.0.1';
       await store.prefs.init();
       final ctrl = OpenClashController(
         store: store,
-        clientFactory: (baseUrl, secret) =>
-            MihomoClient(baseUrl: 'http://127.0.0.1:${alphaServer.port}', secret: secret),
+        clientFactory: (baseUrl, secret) => MihomoClient(
+          baseUrl: 'http://127.0.0.1:${alphaServer.port}',
+          secret: secret,
+        ),
       );
       addTearDown(ctrl.dispose);
 
@@ -1110,13 +1385,19 @@ void main() {
       expect(ctrl.delayNotifierFor('Missing-Node').value, isNull);
 
       // Custom speedtest URL must override YAML group.testUrl and provider fallback must succeed.
-      await ctrl.setDelayTestConfig('http://cp.cloudflare.com/generate_204', 4000);
+      await ctrl.setDelayTestConfig(
+        'http://cp.cloudflare.com/generate_204',
+        4000,
+      );
       seenTestUrls.clear();
       final aggGroupRes = await ctrl.testGroupDelay('香港聚合');
       expect(aggGroupRes.ok, isTrue);
       expect(ctrl.delayNotifierFor('🇭🇰 香港专线 01 ').value, 34);
       expect(ctrl.delayNotifierFor('SG-Provider-01').value, 52);
-      expect(seenTestUrls, everyElement('http://cp.cloudflare.com/generate_204'));
+      expect(
+        seenTestUrls,
+        everyElement('http://cp.cloudflare.com/generate_204'),
+      );
 
       // Fast 504 on nested selector group must fall back to per-node / resolved-leaf provider testing.
       final selectorRes = await ctrl.testGroupDelay('节点选择');
@@ -1209,10 +1490,8 @@ void main() {
       }
     });
 
-    test(
-      'Zashboard proxy group icon library parses gallery & reflect-list, matches bilingual groups, and persists',
-      () async {
-        const sampleOrz3Json = '''
+    test('Zashboard proxy group icon library parses gallery & reflect-list, matches bilingual groups, and persists', () async {
+      const sampleOrz3Json = '''
 {
   "name": "Orz-3 Mini Color",
   "description": "Test Icon Pack",
@@ -1225,136 +1504,136 @@ void main() {
   ]
 }
 ''';
-        final prefs = PrefsStore.inMemory();
-        final store = RouterStore(prefs: prefs);
-        var fetchCalls = 0;
-        final ctrl = OpenClashController(
-          store: store,
-          iconUrlFetcher: (uri) async {
-            fetchCalls++;
-            if (uri.host == 'primary-down.example') {
-              throw const SocketException('unreachable');
-            }
-            return sampleOrz3Json;
+      final prefs = PrefsStore.inMemory();
+      final store = RouterStore(prefs: prefs);
+      var fetchCalls = 0;
+      final ctrl = OpenClashController(
+        store: store,
+        iconUrlFetcher: (uri) async {
+          fetchCalls++;
+          if (uri.host == 'primary-down.example') {
+            throw const SocketException('unreachable');
+          }
+          return sampleOrz3Json;
+        },
+      );
+      addTearDown(ctrl.dispose);
+
+      ctrl.proxies = {
+        'GLOBAL': const MihomoProxyNode(
+          name: 'GLOBAL',
+          type: 'Selector',
+          all: ['🚀 节点选择', '🇭🇰 香港节点', '💬 OpenAI', '🎬 奈飞视频', '🎯 全球直连'],
+        ),
+        '🚀 节点选择': const MihomoProxyNode(
+          name: '🚀 节点选择',
+          type: 'Selector',
+          all: ['🇭🇰 香港节点'],
+        ),
+        '🇭🇰 香港节点': const MihomoProxyNode(
+          name: '🇭🇰 香港节点',
+          type: 'URLTest',
+          icon: 'https://config.example/hk.png',
+          all: ['HK-01'],
+        ),
+        '💬 OpenAI': const MihomoProxyNode(
+          name: '💬 OpenAI',
+          type: 'Selector',
+          all: ['HK-01'],
+        ),
+        '🎬 奈飞视频': const MihomoProxyNode(
+          name: '🎬 奈飞视频',
+          type: 'Selector',
+          all: ['HK-01'],
+        ),
+        '🎯 全球直连': const MihomoProxyNode(
+          name: '🎯 全球直连',
+          type: 'Selector',
+          all: ['DIRECT'],
+        ),
+      };
+
+      // Load with primary failure -> automatically retries fallback URL.
+      final res = await ctrl.loadIconLibraryFromUrl(
+        'https://primary-down.example/miniColor.json',
+        fallbackUrl: 'https://fallback.example/miniColor.json',
+        nameOverride: 'Orz-3 彩色',
+      );
+      expect(res.ok, isTrue);
+      expect(fetchCalls, 2);
+      expect(ctrl.iconLibraries.length, 1);
+      expect(ctrl.totalLoadedIcons, 5);
+
+      // GitHub raw URL rewritten to jsDelivr CDN when acceleration is on.
+      expect(
+        ctrl.resolveGroupIcon(ctrl.proxies['💬 OpenAI']!),
+        'https://testingcf.jsdelivr.net/gh/Orz-3/mini@master/Color/OpenAI.png',
+      );
+      expect(
+        ctrl.resolveGroupIcon(ctrl.proxies['🎬 奈飞视频']!),
+        'https://testingcf.jsdelivr.net/gh/Orz-3/mini@master/Color/Netflix.png',
+      );
+      expect(
+        ctrl.resolveGroupIcon(ctrl.proxies['🚀 节点选择']!),
+        'https://testingcf.jsdelivr.net/gh/Orz-3/mini@master/Color/Proxy.png',
+      );
+      expect(
+        ctrl.resolveGroupIcon(ctrl.proxies['🎯 全球直连']!),
+        'https://testingcf.jsdelivr.net/gh/Orz-3/mini@master/Color/Direct.png',
+      );
+
+      // Config native icon takes precedence by default.
+      expect(
+        ctrl.resolveGroupIcon(ctrl.proxies['🇭🇰 香港节点']!),
+        'https://config.example/hk.png',
+      );
+
+      // Switching preferIconLibraryOverConfig overrides config icon with library.
+      await ctrl.setPreferIconLibraryOverConfig(true);
+      expect(
+        ctrl.resolveGroupIcon(ctrl.proxies['🇭🇰 香港节点']!),
+        'https://testingcf.jsdelivr.net/gh/Orz-3/mini@master/Color/HK.png',
+      );
+
+      // Turning CDN acceleration off preserves original raw.githubusercontent.com URL.
+      await ctrl.setIconCdnAcceleration(false);
+      expect(
+        ctrl.resolveGroupIcon(ctrl.proxies['💬 OpenAI']!),
+        'https://raw.githubusercontent.com/Orz-3/mini/master/Color/OpenAI.png',
+      );
+
+      // Import Zashboard settings backup JSON (`config/icon-reflect-list`).
+      final zashboardBackup = jsonEncode({
+        'config/icon-reflect-list': jsonEncode([
+          {
+            'name': '💬 OpenAI',
+            'icon': 'https://custom.example/chatgpt-v2.png',
+            'uuid': 'z-rule-1',
           },
-        );
-        addTearDown(ctrl.dispose);
+        ]),
+      });
+      final impRes = await ctrl.importIconJson(zashboardBackup);
+      expect(impRes.ok, isTrue);
+      expect(
+        ctrl.resolveGroupIcon(ctrl.proxies['💬 OpenAI']!),
+        'https://custom.example/chatgpt-v2.png',
+      );
 
-        ctrl.proxies = {
-          'GLOBAL': const MihomoProxyNode(
-            name: 'GLOBAL',
-            type: 'Selector',
-            all: ['🚀 节点选择', '🇭🇰 香港节点', '💬 OpenAI', '🎬 奈飞视频', '🎯 全球直连'],
-          ),
-          '🚀 节点选择': const MihomoProxyNode(
-            name: '🚀 节点选择',
-            type: 'Selector',
-            all: ['🇭🇰 香港节点'],
-          ),
-          '🇭🇰 香港节点': const MihomoProxyNode(
-            name: '🇭🇰 香港节点',
-            type: 'URLTest',
-            icon: 'https://config.example/hk.png',
-            all: ['HK-01'],
-          ),
-          '💬 OpenAI': const MihomoProxyNode(
-            name: '💬 OpenAI',
-            type: 'Selector',
-            all: ['HK-01'],
-          ),
-          '🎬 奈飞视频': const MihomoProxyNode(
-            name: '🎬 奈飞视频',
-            type: 'Selector',
-            all: ['HK-01'],
-          ),
-          '🎯 全球直连': const MihomoProxyNode(
-            name: '🎯 全球直连',
-            type: 'Selector',
-            all: ['DIRECT'],
-          ),
-        };
+      // Export Zashboard JSON round-trip.
+      final exported =
+          jsonDecode(ctrl.exportZashboardReflectListJson()) as List;
+      expect(exported.length, 1);
+      expect((exported.first as Map)['name'], '💬 OpenAI');
 
-        // Load with primary failure -> automatically retries fallback URL.
-        final res = await ctrl.loadIconLibraryFromUrl(
-          'https://primary-down.example/miniColor.json',
-          fallbackUrl: 'https://fallback.example/miniColor.json',
-          nameOverride: 'Orz-3 彩色',
-        );
-        expect(res.ok, isTrue);
-        expect(fetchCalls, 2);
-        expect(ctrl.iconLibraries.length, 1);
-        expect(ctrl.totalLoadedIcons, 5);
-
-        // GitHub raw URL rewritten to jsDelivr CDN when acceleration is on.
-        expect(
-          ctrl.resolveGroupIcon(ctrl.proxies['💬 OpenAI']!),
-          'https://testingcf.jsdelivr.net/gh/Orz-3/mini@master/Color/OpenAI.png',
-        );
-        expect(
-          ctrl.resolveGroupIcon(ctrl.proxies['🎬 奈飞视频']!),
-          'https://testingcf.jsdelivr.net/gh/Orz-3/mini@master/Color/Netflix.png',
-        );
-        expect(
-          ctrl.resolveGroupIcon(ctrl.proxies['🚀 节点选择']!),
-          'https://testingcf.jsdelivr.net/gh/Orz-3/mini@master/Color/Proxy.png',
-        );
-        expect(
-          ctrl.resolveGroupIcon(ctrl.proxies['🎯 全球直连']!),
-          'https://testingcf.jsdelivr.net/gh/Orz-3/mini@master/Color/Direct.png',
-        );
-
-        // Config native icon takes precedence by default.
-        expect(
-          ctrl.resolveGroupIcon(ctrl.proxies['🇭🇰 香港节点']!),
-          'https://config.example/hk.png',
-        );
-
-        // Switching preferIconLibraryOverConfig overrides config icon with library.
-        await ctrl.setPreferIconLibraryOverConfig(true);
-        expect(
-          ctrl.resolveGroupIcon(ctrl.proxies['🇭🇰 香港节点']!),
-          'https://testingcf.jsdelivr.net/gh/Orz-3/mini@master/Color/HK.png',
-        );
-
-        // Turning CDN acceleration off preserves original raw.githubusercontent.com URL.
-        await ctrl.setIconCdnAcceleration(false);
-        expect(
-          ctrl.resolveGroupIcon(ctrl.proxies['💬 OpenAI']!),
-          'https://raw.githubusercontent.com/Orz-3/mini/master/Color/OpenAI.png',
-        );
-
-        // Import Zashboard settings backup JSON (`config/icon-reflect-list`).
-        final zashboardBackup = jsonEncode({
-          'config/icon-reflect-list': jsonEncode([
-            {
-              'name': '💬 OpenAI',
-              'icon': 'https://custom.example/chatgpt-v2.png',
-              'uuid': 'z-rule-1',
-            },
-          ]),
-        });
-        final impRes = await ctrl.importIconJson(zashboardBackup);
-        expect(impRes.ok, isTrue);
-        expect(
-          ctrl.resolveGroupIcon(ctrl.proxies['💬 OpenAI']!),
-          'https://custom.example/chatgpt-v2.png',
-        );
-
-        // Export Zashboard JSON round-trip.
-        final exported = jsonDecode(ctrl.exportZashboardReflectListJson()) as List;
-        expect(exported.length, 1);
-        expect((exported.first as Map)['name'], '💬 OpenAI');
-
-        // Re-hydrate from persisted prefs in a brand-new controller.
-        final ctrl2 = OpenClashController(store: store);
-        addTearDown(ctrl2.dispose);
-        await ctrl2.init();
-        expect(ctrl2.iconLibraries.length, 1);
-        expect(ctrl2.iconReflectRules.length, 1);
-        expect(ctrl2.preferIconLibraryOverConfig, isTrue);
-        expect(ctrl2.iconCdnAcceleration, isFalse);
-      },
-    );
+      // Re-hydrate from persisted prefs in a brand-new controller.
+      final ctrl2 = OpenClashController(store: store);
+      addTearDown(ctrl2.dispose);
+      await ctrl2.init();
+      expect(ctrl2.iconLibraries.length, 1);
+      expect(ctrl2.iconReflectRules.length, 1);
+      expect(ctrl2.preferIconLibraryOverConfig, isTrue);
+      expect(ctrl2.iconCdnAcceleration, isFalse);
+    });
 
     testWidgets(
       'OpenClash Icon Library sheet & ProxyGroupIconAvatar render cleanly without overflow',

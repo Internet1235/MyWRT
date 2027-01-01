@@ -27,8 +27,7 @@ extension _NativeSnapshot on UbusClient {
     }
   }
 
-  Future<({SnapshotResponse snapshot, Map<String, dynamic> raw})>
-  _readOpenWrtSnapshot() async {
+  Future<({SnapshotResponse snapshot, Map<String, dynamic> raw})> _readOpenWrtSnapshot() => AppLogger.instance.trace('fallback.readOpenWrtSnapshot', () async {
     // This call validates the session before issuing best-effort reads.
     final info = await _systemInfo();
     final (
@@ -201,9 +200,9 @@ extension _NativeSnapshot on UbusClient {
       'update': const {'enabled': false, 'version': ''},
     };
     return (snapshot: SnapshotResponse.fromJson(raw), raw: raw);
-  }
+  });
 
-  Future<Map<String, dynamic>> _systemInfo() async {
+  Future<Map<String, dynamic>> _systemInfo() => AppLogger.instance.trace('fallback.systemInfo', () async {
     try {
       return await call('system', 'info');
     } on UbusException catch (e) {
@@ -212,18 +211,18 @@ extension _NativeSnapshot on UbusClient {
       }
       rethrow;
     }
-  }
+  });
 
-  Future<Map<String, dynamic>> _wirelessStatus() async {
+  Future<Map<String, dynamic>> _wirelessStatus() => AppLogger.instance.trace('fallback.wirelessStatus', () async {
     final status = await _optional('network.wireless', 'status');
     return status.isNotEmpty
         ? status
         : _optional('luci-rpc', 'getWirelessDevices');
-  }
+  });
 
   // A single read-only request avoids a round trip per sysfs file. No values
   // from the router or the profile are interpolated into the command.
-  Future<Map<String, dynamic>> _systemData() async {
+  Future<Map<String, dynamic>> _systemData() => AppLogger.instance.trace('fallback.systemData', () async {
     const probe = r'''
       grep '^cpu' /proc/stat
       for path in /sys/class/thermal/thermal_zone*; do
@@ -249,7 +248,7 @@ extension _NativeSnapshot on UbusClient {
       text = asStr(stat['data']) ?? '';
     }
     return _parseSystemData(text);
-  }
+  });
 }
 
 Map<String, dynamic> _parseSystemData(String text) {

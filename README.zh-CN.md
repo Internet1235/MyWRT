@@ -18,6 +18,8 @@
 
 [下载 Android / iOS 最新版](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) · [功能概览](#功能概览) · [从源码构建](#从源码构建) · [提交反馈](https://github.com/liuayueeryuan0313/MyWRT/issues/new/choose)
 
+> 以下功能描述以当前源码为准。最新可下载安装包见 Releases；更新仓库源码不等于发布安装包。
+
 ## 快速上手
 
 1. 在 [Releases](https://github.com/liuayueeryuan0313/MyWRT/releases/latest) 中选择对应平台：Android 7.0+ 下载 APK（通常为 `arm64-v8a`，兼容模拟器选择 `x86_64`）；iOS 15+ 下载 IPA，须具有有效签名和设备授权才能安装，详见 [iOS 安装与构建指南](ios/README.md)。
@@ -32,8 +34,8 @@
 | --- | --- |
 | [MaoFan](https://github.com/huladabang/luci-theme-maofan) | 未安装时可使用基础管理功能。单设备流量、实时连接、NAT 探测和详细状态数据需要 MaoFan 后端。 |
 | Dropbear 或 OpenSSH | 提供终端和文件管理功能。RPC 权限受限时，部分操作可通过 SSH 执行。 |
-| OpenClash、PassWall 或 HomeProxy | 自动识别已安装的服务。查看 OpenClash 实时数据需要启用 Mihomo 控制接口。 |
-| Samba4、UPnP 与网络唤醒 | 各功能需安装对应服务。已发布的 1.7.0 版通过 `luci.wolultra` 发送唤醒请求。 |
+| OpenClash、Nikki（含 Concord）、OpenWrt MoMo、PassWall 或 HomeProxy | 当前源码独立识别已安装的服务。实时代理数据需要相应的控制接口及可验证的服务归属；控制器归属不明或冲突时不连接。 |
+| Samba4、UPnP 与网络唤醒 | 各功能需安装对应服务。网络唤醒兼容 `luci.wolultra`、标准 LuCI WoL 与受支持的旧版 RPC 工具，具体取决于路由器权限。 |
 
 ## 功能概览
 
@@ -57,8 +59,10 @@
 
 ![OpenClash、文件共享与 SSH](docs/images/showcase_apps_openclash.png)
 
-- 切换 OpenClash 配置、置顶代理组、测试节点延迟，查看实时连接、规则与日志。
+- OpenClash、Nikki（含 Concord）与 OpenWrt MoMo 使用统一的代理面板，支持相应内核提供的模式、代理组、节点测速、实时连接、规则与日志。OpenClash 还支持切换配置；不提供内核不支持的操作。
 - 管理 Samba 共享目录及权限，传输文件，使用内置 SSH 终端执行命令。
+- 当前源码已适配 MaoFan v1.3.6 数据，包括独立物理网口、WAN 流量计数来源及 NAT 类型识别。
+- 需要排查问题时，可在设置页或登录页手动开始诊断采集，结束后保存本地 JSONL 文件。不自动上传；分享前请检查并脱敏。
 
 ### 多路由器与外观
 

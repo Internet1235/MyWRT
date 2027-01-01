@@ -3,6 +3,22 @@ import 'package:maofan_router/ui/language.dart';
 
 /// MaoFan v1.1.0 formatting & classification utilities (ported cleanly from core.js).
 abstract final class FormatUtils {
+  /// Match MaoFan static_ip.uc's single DNS label, or optional empty name.
+  static bool isValidDhcpHostname(String name) =>
+      name.isEmpty ||
+      (name.length <= 63 &&
+          RegExp(r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$')
+                  .stringMatch(name) ==
+              name);
+
+  /// Existing binding names (including empty or invalid legacy values) are
+  /// authoritative. Only a new binding may suggest a valid observed hostname.
+  static String staticIpHostname(ClientInfo client, StaticIpBinding? binding) {
+    if (binding?.bound == true) return binding!.name;
+    final hostname = client.hostname.trim();
+    return isValidDhcpHostname(hostname) ? hostname : '';
+  }
+
   static String formatRate(double? bytesPerSec) {
     if (bytesPerSec == null || !bytesPerSec.isFinite || bytesPerSec < 0) {
       return '--';
@@ -167,7 +183,8 @@ abstract final class FormatUtils {
     if (running) {
       return (label: tr("检测中…"), tone: 'info', desc: tr("正在通过 STUN 检测 NAT 类型"));
     }
-    final t = (nat?.type ?? '').toLowerCase();
+    final rawType = (nat?.type ?? '').trim().toLowerCase();
+    final t = rawType.replaceAll('-', '_').replaceFirst(RegExp(r'^nat[_ ]'), 'nat');
     return switch (t) {
       'open' || 'open_internet' => (
         label: tr("公网直连"),

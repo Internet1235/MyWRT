@@ -6,7 +6,9 @@ import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
 import '../../data/openclash_controller.dart';
+import '../../data/plugin_runtime.dart';
 import '../../data/openclash_models.dart';
+import '../../data/app_logger.dart';
 import '../../data/router_store.dart';
 import '../../ui/app_icons.dart';
 import '../../ui/dashboard_chrome.dart';
@@ -19,6 +21,7 @@ import 'openclash_overview_tab.dart';
 import 'openclash_proxies_tab.dart';
 import 'openclash_rules_tab.dart';
 import 'openclash_sheets.dart';
+
 import 'package:maofan_router/ui/language.dart';
 
 /// Full FlClash + Zashboard OpenClash Control Workspace.
@@ -32,9 +35,13 @@ class OpenClashPage extends StatefulWidget {
     super.key,
     required this.store,
     this.mihomoClientFactory,
+    this.plugin,
+    this.verifyAtEntry = false,
   });
 
   final RouterStore store;
+  final PluginRuntime? plugin;
+  final bool verifyAtEntry;
   final MihomoClientFactory? mihomoClientFactory;
 
   @override
@@ -46,6 +53,8 @@ class _OpenClashPageState extends State<OpenClashPage>
   late final OpenClashController _ctrl = OpenClashController(
     store: widget.store,
     clientFactory: widget.mihomoClientFactory,
+    initialPlugin: widget.plugin,
+    verifyAtEntry: widget.verifyAtEntry,
   );
   late final PageController _pageController = PageController();
   final List<ScrollController> _scrolls = List.generate(
@@ -72,12 +81,40 @@ class _OpenClashPageState extends State<OpenClashPage>
   late final MergedListenable _barListenable;
 
   int _selected = 0;
+  Animation<double>? _navigation;
+  bool _navigationReported = false;
+  bool _trustedFrameScheduled = false;
 
-  static List<String> get _tabTitles => ['OpenClash', tr('代理'), tr('实时连接'), tr('规则')];
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = ModalRoute.of(context)?.animation;
+    if (identical(next, _navigation)) return;
+    _navigation?.removeStatusListener(_navigationStatus);
+    _navigation = next;
+    next?.addStatusListener(_navigationStatus);
+    if (next != null) _navigationStatus(next.status);
+  }
+
+  void _navigationStatus(AnimationStatus status) {
+    if (_navigationReported || status != AnimationStatus.completed) return;
+    _navigationReported = true;
+    AppLogger.instance.event('openclash.page.navigationComplete');
+  }
+
+  List<String> get _tabTitles => [
+    _ctrl.panelTitle,
+    tr('代理'),
+    tr('实时连接'),
+    tr('规则'),
+  ];
 
   @override
   void initState() {
     super.initState();
+    AppLogger.instance.event('openclash.page.open', {
+      'plugin': _ctrl.initialPlugin?.id ?? 'openclash',
+    });
     _barListenable = MergedListenable([
       _ctrl.statusRevision,
       _ctrl.proxiesRevision,
@@ -87,11 +124,21 @@ class _OpenClashPageState extends State<OpenClashPage>
       _rulesSearchVisible,
     ]);
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        AppLogger.instance.event('openclash.page.firstFrame',
+          {'entry':_ctrl.entry.value.name});
+      }
+    });
     unawaited(_ctrl.init());
   }
 
   @override
   void dispose() {
+    AppLogger.instance.event('openclash.page.close', {
+      'plugin': _ctrl.initialPlugin?.id ?? 'openclash',
+    });
+    _navigation?.removeStatusListener(_navigationStatus);
     WidgetsBinding.instance.removeObserver(this);
     _barListenable.dispose();
     _tabNotifier.dispose();
@@ -213,9 +260,7 @@ class _OpenClashPageState extends State<OpenClashPage>
   void _openLogsPage() {
     dismissKeyboardFocus();
     Navigator.of(context).push(
-      ui.CardPageRoute<void>(
-        builder: (_) => OpenClashLogsPage(ctrl: _ctrl),
-      ),
+      ui.CardPageRoute<void>(builder: (_) => OpenClashLogsPage(ctrl: _ctrl)),
     );
   }
 
@@ -239,11 +284,12 @@ class _OpenClashPageState extends State<OpenClashPage>
           busy: _ctrl.busyNotifier,
           onPressed: () => unawaited(_ctrl.refreshAll(showIndicator: true)),
         ),
-        ui.IconButton(
-          tooltip: tr("OpenClash 设置"),
-          onPressed: _openSettings,
-          icon: const ui.GlyphIcon(AppIcons.settings, size: 20),
-        ),
+        if (!_ctrl.isPlugin)
+          ui.IconButton(
+            tooltip: tr("OpenClash 设置"),
+            onPressed: _openSettings,
+            icon: const ui.GlyphIcon(AppIcons.settings, size: 20),
+          ),
       ],
       // FlClash Screenshot-2 exact fused glass capsule: `[🔍 ⚡]`
       1 => [
@@ -262,8 +308,7 @@ class _OpenClashPageState extends State<OpenClashPage>
       2 => [
         ui.IconButton(
           tooltip: tr("搜索连接"),
-          onPressed: () =>
-              _toggleSearch(_connsSearchVisible, _connsSearchCtrl),
+          onPressed: () => _toggleSearch(_connsSearchVisible, _connsSearchCtrl),
           icon: const ui.GlyphIcon(ui.Glyphs.search, size: 20),
         ),
         ui.IconButton(
@@ -280,8 +325,7 @@ class _OpenClashPageState extends State<OpenClashPage>
       _ => [
         ui.IconButton(
           tooltip: tr("搜索规则"),
-          onPressed: () =>
-              _toggleSearch(_rulesSearchVisible, _rulesSearchCtrl),
+          onPressed: () => _toggleSearch(_rulesSearchVisible, _rulesSearchCtrl),
           icon: const ui.GlyphIcon(ui.Glyphs.search, size: 20),
         ),
         BarRefreshIconButton(
@@ -305,10 +349,29 @@ class _OpenClashPageState extends State<OpenClashPage>
   );
 
   List<ui.PopupMenuItem> _buildMenuItems(BuildContext barCtx) {
+    if (_ctrl.isPlugin && _selected == 0) {
+      return [
+        _logsMenuItem,
+        if (_ctrl.serviceStatusKnown && _ctrl.serviceRunning)
+          ui.PopupMenuItem(
+            label: tr("重启服务"),
+            glyph: AppIcons.reset,
+            section: const ui.PopupMenuSection(),
+            onPressed: () async {
+              final res = await _ctrl.controlService(
+                'restart',
+                expectedPlugin: _ctrl.plugin,
+              );
+              if (mounted) showActionToast(context, res);
+            },
+          ),
+      ];
+    }
+    if (_ctrl.isPlugin && _selected == 3) return [_logsMenuItem];
     return switch (_selected) {
       0 => [
         _logsMenuItem,
-        _updateMenuItem,
+        if (!_ctrl.isPlugin) _updateMenuItem,
         ui.PopupMenuItem(
           label: tr("配置文件管理"),
           glyph: AppIcons.config,
@@ -359,7 +422,11 @@ class _OpenClashPageState extends State<OpenClashPage>
                 checked: _ctrl.proxyViewStyle == style,
                 onPressed: () => unawaited(_ctrl.setProxyViewStyle(style)),
               ),
-            for (final entry in [(1, tr("单列视图")), (2, tr("双列网格")), (3, tr("三列紧凑"))])
+            for (final entry in [
+              (1, tr("单列视图")),
+              (2, tr("双列网格")),
+              (3, tr("三列紧凑")),
+            ])
               ui.PopupMenuItem(
                 label: entry.$2,
                 section: entry.$1 == 1 ? const ui.PopupMenuSection() : null,
@@ -408,7 +475,10 @@ class _OpenClashPageState extends State<OpenClashPage>
         ),
         ui.PopupMenuItem(
           label: _ctrl.totalLoadedIcons > 0 || _ctrl.iconReflectRules.isNotEmpty
-              ? tr("节点组图标库 ({0}/{1})", [_ctrl.matchedGroupIconCount, _ctrl.orderedGroups.length])
+              ? tr("节点组图标库 ({0}/{1})", [
+                  _ctrl.matchedGroupIconCount,
+                  _ctrl.orderedGroups.length,
+                ])
               : tr("节点组图标库"),
           glyph: AppIcons.palette,
           onPressed: () => showOpenClashIconLibrarySheet(context, _ctrl),
@@ -489,7 +559,7 @@ class _OpenClashPageState extends State<OpenClashPage>
           section: const ui.PopupMenuSection(),
           onPressed: _openLogsPage,
         ),
-        _updateMenuItem,
+        if (!_ctrl.isPlugin) _updateMenuItem,
       ],
       _ => [
         ui.PopupMenuItem(
@@ -515,13 +585,143 @@ class _OpenClashPageState extends State<OpenClashPage>
           section: const ui.PopupMenuSection(),
           onPressed: _openLogsPage,
         ),
-        _updateMenuItem,
+        if (!_ctrl.isPlugin) _updateMenuItem,
       ],
     };
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<ManagementEntry>(
+    valueListenable: _ctrl.entry,
+    builder: (context, state, _) {
+      if (state == ManagementEntry.ready) {
+        if (!_trustedFrameScheduled && widget.verifyAtEntry) {
+          _trustedFrameScheduled = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _ctrl.entry.value == ManagementEntry.ready) {
+              AppLogger.instance.event('openclash.page.trustedFrame');
+            }
+          });
+        }
+        return Semantics(
+          container: true,
+          explicitChildNodes: true,
+          identifier: 'openclash_overview_ready',
+          child: _workspace(context),
+        );
+      }
+      // Never expose management menus, cached data or operations on a shell
+      // awaiting its *own* fresh router/service proof.
+      return ui.PrismScaffold(
+        backgroundColor: ui.SurfaceLevel.page.colorOf(context.colorScheme),
+        topBackdrop: const TopThemeGradient(),
+        bar: FlClashSearchScaffoldBar(
+          title: Text(_ctrl.panelTitle),
+          searchOpen: _idleSearchVisible,
+          searchController: _idleSearchCtrl,
+          searchHint: '',
+          onCloseSearch: () {},
+          pillActionsBuilder: (_) => const [],
+          menuBuilder: (_) => null,
+        ),
+        body: state == ManagementEntry.verifying
+            ? _unverifiedOverview(context)
+            : Center(child: Text(tr('无法确认 OpenClash 控制器归属'))),
+      );
+    },
+  );
+
+  List<ui.NavigationDockDestination> get _destinations => [
+    ui.NavigationDockDestination(glyph: AppIcons.dashboard, label: tr("概览")),
+    ui.NavigationDockDestination(glyph: AppIcons.globe, label: tr("代理")),
+    ui.NavigationDockDestination(
+      glyph: AppIcons.connections,
+      label: tr("实时连接"),
+    ),
+    ui.NavigationDockDestination(glyph: AppIcons.rules, label: tr("规则")),
+  ];
+
+  /// Only geometry and fixed labels: the real workspace is not mounted,
+  /// no service/network state can be painted, and no operation is reachable.
+  Widget _unverifiedOverview(BuildContext context) {
+    Widget metric(String title) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 5,
+        children: [
+          Text(tr(title), style: ui.AppTextStyle.caption1.of(context)),
+          Text('—', style: ui.AppTextStyle.headline.of(context)),
+        ],
+      ),
+    );
+    return Semantics(
+      container: true,
+      identifier: 'openclash_verifying',
+      explicitChildNodes: true,
+      child: Stack(
+        children: [
+          ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              MediaQuery.paddingOf(context).top + 8,
+              16,
+              114,
+            ),
+            children: [
+              DashboardCard(
+                radius: 24,
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 16,
+                  children: [
+                    Row(
+                      spacing: 10,
+                      children: [
+                        const ui.ActivityIndicator(),
+                        Expanded(
+                          child: Text(
+                            tr('正在验证服务归属'),
+                            style: ui.AppTextStyle.headline.of(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(children: [metric('上行'), metric('下行'), metric('核心内存')]),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              DashboardCard(
+                radius: 24,
+                padding: const EdgeInsets.all(16),
+                child: Row(children: [metric('出站模式'), metric('活动连接')]),
+              ),
+            ],
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: ExcludeSemantics(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0.65,
+                  child: ui.NavigationDock(
+                    destinations: _destinations,
+                    selectedIndex: 0,
+                    onSelected: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _workspace(BuildContext context) {
     final cs = context.colorScheme;
 
     return ui.PrismScaffold(
@@ -537,7 +737,8 @@ class _OpenClashPageState extends State<OpenClashPage>
         listenable: _barListenable,
         loading: _ctrl.busyNotifier,
         pillActionsBuilder: _buildPillActions,
-        menuBuilder: (barCtx) => () => _buildMenuItems(barCtx),
+        menuBuilder: (barCtx) =>
+            () => _buildMenuItems(barCtx),
       ),
       body: Stack(
         children: [
@@ -545,88 +746,86 @@ class _OpenClashPageState extends State<OpenClashPage>
             onNotification: _dockCollapse.handleScrollNotification,
             child: PageView(
               controller: _pageController,
-            physics: const PageScrollPhysics(
-              parent: ClampingScrollPhysics(),
+              physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
+              onPageChanged: _onPageChanged,
+              children: [
+                ui.KeepScope(
+                  child: ExcludeFocus(
+                    excluding: _selected != 0,
+                    child: FocusScope(
+                      child: RepaintBoundary(
+                        child: OpenClashOverviewTab(
+                          ctrl: _ctrl,
+                          scrollController: _scrolls[0],
+                          onJumpTab: _selectTab,
+                          pageController: _pageController,
+                          activeTabListenable: _tabNotifier,
+                          tabIndex: 0,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                ui.KeepScope(
+                  child: ExcludeFocus(
+                    excluding: _selected != 1,
+                    child: FocusScope(
+                      child: RepaintBoundary(
+                        child: OpenClashProxiesTab(
+                          key: _proxiesKey,
+                          ctrl: _ctrl,
+                          scrollController: _scrolls[1],
+                          searchVisible: _proxiesSearchVisible,
+                          searchController: _proxiesSearchCtrl,
+                          onJumpOverview: () => _selectTab(0),
+                          pageController: _pageController,
+                          activeTabListenable: _tabNotifier,
+                          tabIndex: 1,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                ui.KeepScope(
+                  child: ExcludeFocus(
+                    excluding: _selected != 2,
+                    child: FocusScope(
+                      child: RepaintBoundary(
+                        child: OpenClashConnectionsTab(
+                          ctrl: _ctrl,
+                          scrollController: _scrolls[2],
+                          searchVisible: _connsSearchVisible,
+                          searchController: _connsSearchCtrl,
+                          onJumpOverview: () => _selectTab(0),
+                          pageController: _pageController,
+                          activeTabListenable: _tabNotifier,
+                          tabIndex: 2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                ui.KeepScope(
+                  child: ExcludeFocus(
+                    excluding: _selected != 3,
+                    child: FocusScope(
+                      child: RepaintBoundary(
+                        child: OpenClashRulesTab(
+                          ctrl: _ctrl,
+                          scrollController: _scrolls[3],
+                          searchVisible: _rulesSearchVisible,
+                          searchController: _rulesSearchCtrl,
+                          onJumpOverview: () => _selectTab(0),
+                          pageController: _pageController,
+                          activeTabListenable: _tabNotifier,
+                          tabIndex: 3,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            onPageChanged: _onPageChanged,
-            children: [
-              ui.KeepScope(
-                child: ExcludeFocus(
-                  excluding: _selected != 0,
-                  child: FocusScope(
-                    child: RepaintBoundary(
-                      child: OpenClashOverviewTab(
-                        ctrl: _ctrl,
-                        scrollController: _scrolls[0],
-                        onJumpTab: _selectTab,
-                        pageController: _pageController,
-                        activeTabListenable: _tabNotifier,
-                        tabIndex: 0,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              ui.KeepScope(
-                child: ExcludeFocus(
-                  excluding: _selected != 1,
-                  child: FocusScope(
-                    child: RepaintBoundary(
-                      child: OpenClashProxiesTab(
-                        key: _proxiesKey,
-                        ctrl: _ctrl,
-                        scrollController: _scrolls[1],
-                        searchVisible: _proxiesSearchVisible,
-                        searchController: _proxiesSearchCtrl,
-                        onJumpOverview: () => _selectTab(0),
-                        pageController: _pageController,
-                        activeTabListenable: _tabNotifier,
-                        tabIndex: 1,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              ui.KeepScope(
-                child: ExcludeFocus(
-                  excluding: _selected != 2,
-                  child: FocusScope(
-                    child: RepaintBoundary(
-                      child: OpenClashConnectionsTab(
-                        ctrl: _ctrl,
-                        scrollController: _scrolls[2],
-                        searchVisible: _connsSearchVisible,
-                        searchController: _connsSearchCtrl,
-                        onJumpOverview: () => _selectTab(0),
-                        pageController: _pageController,
-                        activeTabListenable: _tabNotifier,
-                        tabIndex: 2,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              ui.KeepScope(
-                child: ExcludeFocus(
-                  excluding: _selected != 3,
-                  child: FocusScope(
-                    child: RepaintBoundary(
-                      child: OpenClashRulesTab(
-                        ctrl: _ctrl,
-                        scrollController: _scrolls[3],
-                        searchVisible: _rulesSearchVisible,
-                        searchController: _rulesSearchCtrl,
-                        onJumpOverview: () => _selectTab(0),
-                        pageController: _pageController,
-                        activeTabListenable: _tabNotifier,
-                        tabIndex: 3,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
           ),
           Positioned(
             bottom: 0,
@@ -636,24 +835,7 @@ class _OpenClashPageState extends State<OpenClashPage>
               valueListenable: _dockCollapse,
               builder: (_, compact, _) => ui.NavigationDock(
                 compact: compact,
-                destinations: [
-                  ui.NavigationDockDestination(
-                    glyph: AppIcons.dashboard,
-                    label: tr("概览"),
-                  ),
-                  ui.NavigationDockDestination(
-                    glyph: AppIcons.globe,
-                    label: tr("代理"),
-                  ),
-                  ui.NavigationDockDestination(
-                    glyph: AppIcons.connections,
-                    label: tr("连接"),
-                  ),
-                  ui.NavigationDockDestination(
-                    glyph: AppIcons.rules,
-                    label: tr("规则"),
-                  ),
-                ],
+                destinations: _destinations,
                 selectedIndex: _selected,
                 onSelected: _selectTab,
               ),

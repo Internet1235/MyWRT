@@ -252,7 +252,7 @@ Future<void> showHardwareInfoSheet(BuildContext context, RouterStore store) asyn
                 KeyValueRow(label: tr("拥塞控制"), value: cong.label),
                 const ui.Divider(height: 1),
                 KeyValueRow(
-                  label: 'FullCone NAT',
+                  label: snap.features.fullcone.fullconeLabel,
                   value: snap.features.fullcone.statusLabel,
                 ),
               ],
@@ -456,7 +456,7 @@ class _PortsPageState extends State<PortsPage> with WidgetsBindingObserver {
     }
     if (port.isWan && snap != null) {
       for (final w in snap.wans) {
-        if (w.device == port.name) return '${w.label} (${(w.proto ?? 'WAN').toUpperCase()})';
+        if (w.device == port.name) return '${w.displayLabel} (${(w.proto ?? 'WAN').toUpperCase()})';
       }
       return tr("WAN 上行口");
     }
@@ -1461,7 +1461,7 @@ class _AccelerationSection extends StatelessWidget {
               ),
               const ui.Divider(height: 1),
               _AccelFeatureRow(
-                title: 'FullCone NAT',
+                title: fullcone.fullconeLabel,
                 subtitle: !fullcone.available
                     ? tr("未读取到 FullCone 配置")
                     : fullcone.enabled

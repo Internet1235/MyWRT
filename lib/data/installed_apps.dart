@@ -62,6 +62,7 @@ extension InstalledAppsApi on UbusClient {
   /// Apps already handled by dedicated first-class cards in `AppsView`.
   static const _dedicatedAppIds = <String>{
     'openclash',
+    ...dedicatedIds,
     'passwall',
     'passwall2',
     'homeproxy',
@@ -228,12 +229,6 @@ extension InstalledAppsApi on UbusClient {
       luciPath: 'admin/services/ddns-go',
       serviceAliases: ['ddns-go', 'ddnsgo'],
       category: 'dns',
-    ),
-    'nikki': _KnownAppMeta(
-      title: 'Nikki',
-      luciPath: 'admin/services/nikki',
-      serviceAliases: ['nikki'],
-      category: 'proxy',
     ),
     'mihomo': _KnownAppMeta(
       title: 'Mihomo',
@@ -450,8 +445,9 @@ extension InstalledAppsApi on UbusClient {
   }
 
   Future<List<InstalledRouterApp>> fetchInstalledRouterApps(
-    List<RouterService> services,
-  ) async {
+    List<RouterService> services, {
+    Set<String>? dedicatedMenus,
+  }) => AppLogger.instance.trace('plugins.fetchInstalledRouterApps', () async {
     if (!hasSession) return const [];
     final svcByLower = {for (final s in services) s.name.toLowerCase(): s};
     final files = <String, String>{};
@@ -476,6 +472,13 @@ extension InstalledAppsApi on UbusClient {
             continue;
           }
           final id = _canonicalAppId(name);
+          if (dedicatedIds.contains(id)) {
+            dedicatedMenus?.add(switch (id) {
+              'nikki-concord' => 'nikkic',
+              'openwrt-momo' => 'momo',
+              _ => id,
+            });
+          }
           if (id.isEmpty ||
               _dedicatedAppIds.contains(id) ||
               _ignoredSystemIds.contains(id)) {
@@ -548,5 +551,5 @@ extension InstalledAppsApi on UbusClient {
       return a.title.toLowerCase().compareTo(b.title.toLowerCase());
     });
     return apps;
-  }
+  });
 }

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/focus.dart';
+import 'package:prism_ui/press_region.dart';
 import 'package:prism_ui/press_sparkle.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
@@ -274,6 +275,7 @@ class _PressSurfaceState extends State<PressSurface>
       return;
     }
     Feedback.forTap(context);
+    PressNotification(context).dispatch(context);
     widget.onPressed?.call();
   }
 

@@ -6,6 +6,7 @@ import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
 import '../data/format_utils.dart';
+import '../data/app_logger.dart';
 import '../data/router_store.dart';
 import '../ui/app_icons.dart';
 import '../ui/dashboard_chrome.dart';
@@ -84,6 +85,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
   }
 
   void _push(BuildContext context, Widget page) {
+    AppLogger.instance.event('config.open', {'page': page.runtimeType.toString()});
     dismissKeyboardFocus();
     Navigator.of(context).push(ui.CardPageRoute<void>(builder: (_) => page));
   }
@@ -110,7 +112,7 @@ class _ConfigTabViewState extends State<ConfigTabView> {
         final cs = context.colorScheme;
         final snap = store.snapshot;
         final topPad = MediaQuery.paddingOf(context).top;
-        final wanName = snap?.wan.name.toUpperCase() ?? '--';
+        final wanName = store.activeWan?.displayLabel ?? snap?.wan.displayLabel ?? '--';
         final natInfo = store.activeWan?.nat ?? snap?.nat;
         final natLabel = natInfo != null
             ? FormatUtils.describeNat(natInfo, running: snap?.natRunning ?? false)

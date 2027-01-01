@@ -11,6 +11,7 @@ import '../../ui/dashboard_chrome.dart';
 import '../../ui/perf_utils.dart';
 import 'flclash_components.dart';
 import 'openclash_sheets.dart';
+
 import 'package:maofan_router/ui/language.dart';
 
 /// Dedicated pushed page for OpenClash logs (launched from the top-right `[⋮]`
@@ -123,45 +124,48 @@ class _OpenClashLogsPageState extends State<OpenClashLogsPage> {
               onPressed: () => unawaited(ctrl.refreshOpenClashRunLog()),
             ),
         ],
-        menuBuilder: (_) => () => [
-          if (ctrl.logSourceIndex == 0)
-            ui.PopupMenuItem(
-              label: tr("日志流级别"),
-              glyph: AppIcons.filter,
-              subItems: [
-                for (final lv in const [
-                  MihomoLogLevel.debug,
-                  MihomoLogLevel.info,
-                  MihomoLogLevel.warning,
-                  MihomoLogLevel.error,
-                ])
-                  ui.PopupMenuItem(
-                    label: lv.label,
-                    checked: ctrl.logStreamLevel == lv,
-                    onPressed: () => unawaited(ctrl.setLogStreamLevel(lv)),
-                  ),
-              ],
-            ),
-          ui.PopupMenuItem(
-            label: ctrl.logSourceIndex == 0 ? tr("清空内存日志") : tr("清空 OpenClash 日志"),
-            glyph: AppIcons.trash,
-            section: const ui.PopupMenuSection(),
-            danger: true,
-            onPressed: () async {
-              if (ctrl.logSourceIndex == 0) {
-                ctrl.clearCoreLogs();
-                showToast(
-                  this.context,
-                  tr("已清空当前日志缓冲"),
-                  level: ui.BannerLevel.info,
-                );
-              } else {
-                final res = await ctrl.clearOpenClashRunLog();
-                if (mounted) showActionToast(this.context, res);
-              }
-            },
-          ),
-        ],
+        menuBuilder: (_) =>
+            () => [
+              if (ctrl.logSourceIndex == 0)
+                ui.PopupMenuItem(
+                  label: tr("日志流级别"),
+                  glyph: AppIcons.filter,
+                  subItems: [
+                    for (final lv in const [
+                      MihomoLogLevel.debug,
+                      MihomoLogLevel.info,
+                      MihomoLogLevel.warning,
+                      MihomoLogLevel.error,
+                    ])
+                      ui.PopupMenuItem(
+                        label: lv.label,
+                        checked: ctrl.logStreamLevel == lv,
+                        onPressed: () => unawaited(ctrl.setLogStreamLevel(lv)),
+                      ),
+                  ],
+                ),
+              ui.PopupMenuItem(
+                label: ctrl.logSourceIndex == 0
+                    ? tr("清空内存日志")
+                    : tr("清空 OpenClash 日志"),
+                glyph: AppIcons.trash,
+                section: const ui.PopupMenuSection(),
+                danger: true,
+                onPressed: () async {
+                  if (ctrl.logSourceIndex == 0) {
+                    ctrl.clearCoreLogs();
+                    showToast(
+                      this.context,
+                      tr("已清空当前日志缓冲"),
+                      level: ui.BannerLevel.info,
+                    );
+                  } else {
+                    final res = await ctrl.clearOpenClashRunLog();
+                    if (mounted) showActionToast(this.context, res);
+                  }
+                },
+              ),
+            ],
       ),
       body: Builder(
         builder: (bodyCtx) => OpenClashLogsTab(
@@ -226,10 +230,8 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
   List<String> _cachedRunLogs = const [];
   late MergedListenable _bodyListenable;
 
-  MergedListenable _createBodyListenable() => MergedListenable([
-    widget.ctrl.statusRevision,
-    widget.ctrl.logsRevision,
-  ]);
+  MergedListenable _createBodyListenable() =>
+      MergedListenable([widget.ctrl.statusRevision, widget.ctrl.logsRevision]);
 
   @override
   void initState() {
@@ -384,19 +386,17 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
                   ),
                 ),
               ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                child: ui.SegmentedControl<int>(
-                  value: ctrl.logSourceIndex,
-                  onChanged: ctrl.setLogSourceIndex,
-                  segments: [
-                    (0, tr("内核实时日志")),
-                    (1, tr("OpenClash 日志")),
-                  ],
+            if (!ctrl.isPlugin)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: ui.SegmentedControl<int>(
+                    value: ctrl.logSourceIndex,
+                    onChanged: ctrl.setLogSourceIndex,
+                    segments: [(0, tr("内核实时日志")), (1, tr("OpenClash 日志"))],
+                  ),
                 ),
               ),
-            ),
             if (isCore) ...[
               if (!ctrl.mihomoConnected)
                 SliverToBoxAdapter(
@@ -416,16 +416,19 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
                             color: cs.onSurfaceVariant,
                           ),
                           Text(
-                            tr("内核未连接，可切换至“OpenClash 日志”查看启动记录"),
+                            ctrl.isPlugin
+                                ? tr("尚未连接到控制面板")
+                                : tr("内核未连接，可切换至“OpenClash 日志”查看启动记录"),
                             textAlign: TextAlign.center,
                             style: ui.AppTextStyle.footnote
                                 .of(context)
                                 .copyWith(color: cs.onSurfaceVariant),
                           ),
-                          ui.FilledButton(
-                            onPressed: () => ctrl.setLogSourceIndex(1),
-                            child: Text(tr("查看 OpenClash 日志")),
-                          ),
+                          if (!ctrl.isPlugin)
+                            ui.FilledButton(
+                              onPressed: () => ctrl.setLogSourceIndex(1),
+                              child: Text(tr("查看 OpenClash 日志")),
+                            ),
                         ],
                       ),
                     ),
@@ -553,16 +556,19 @@ class _OpenClashLogsTabState extends State<OpenClashLogsTab> {
                           horizontal: 12,
                           vertical: 9,
                         ),
-                        onPressed: () => copyWithToast(context, tr("日志行"), line),
+                        onPressed: () =>
+                            copyWithToast(context, tr("日志行"), line),
                         child: Text(
                           line,
-                          style: ui.AppTextStyle.caption1.of(context).copyWith(
-                            fontFamily: 'monospace',
-                            height: 1.38,
-                            color: isErr
-                                ? cs.destructive
-                                : (isWarn ? cs.warning : cs.onSurface),
-                          ),
+                          style: ui.AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(
+                                fontFamily: 'monospace',
+                                height: 1.38,
+                                color: isErr
+                                    ? cs.destructive
+                                    : (isWarn ? cs.warning : cs.onSurface),
+                              ),
                         ),
                       );
                     },
@@ -620,10 +626,9 @@ class _CoreLogRow extends StatelessWidget {
           ),
           Text(
             entry.payload,
-            style: ui.AppTextStyle.caption1.of(context).copyWith(
-              fontFamily: 'monospace',
-              height: 1.36,
-            ),
+            style: ui.AppTextStyle.caption1
+                .of(context)
+                .copyWith(fontFamily: 'monospace', height: 1.36),
           ),
         ],
       ),

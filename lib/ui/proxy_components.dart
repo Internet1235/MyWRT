@@ -307,6 +307,8 @@ class ServiceAppEntryCard extends StatelessWidget {
     required this.openLabel,
     required this.openBuilder,
     this.showOpenWhenStopped = false,
+    this.statusKnown = true,
+    this.onOpen,
   });
 
   final Widget icon;
@@ -321,6 +323,8 @@ class ServiceAppEntryCard extends StatelessWidget {
   final String openLabel;
   final Widget Function(BuildContext, VoidCallback) openBuilder;
   final bool showOpenWhenStopped;
+  final bool statusKnown;
+  final ValueChanged<VoidCallback>? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -335,7 +339,7 @@ class ServiceAppEntryCard extends StatelessWidget {
       closedShape: ui.AppShape.all(DashboardCorner.card),
       closedBuilder: (context, open) => DashboardCard(
         padding: const EdgeInsets.all(18),
-        onPressed: open,
+        onPressed: onOpen == null ? open : () => onOpen!(open),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 12,
@@ -368,8 +372,8 @@ class ServiceAppEntryCard extends StatelessWidget {
                             style: ui.AppTextStyle.headline.of(context),
                           ),
                           StatusPill(
-                            label: running ? tr("运行中") : tr("已停止"),
-                            tone: running
+                            label: !statusKnown ? tr("状态未知") : running ? tr("运行中") : tr("已停止"),
+                            tone: !statusKnown ? StatusTone.warning : running
                                 ? StatusTone.success
                                 : StatusTone.muted,
                             showDot: true,
@@ -383,7 +387,7 @@ class ServiceAppEntryCard extends StatelessWidget {
                 ),
                 ui.Switch(
                   value: running,
-                  onChanged: busy ? null : onToggle,
+                  onChanged: busy || !statusKnown ? null : onToggle,
                   zoomSource: true,
                 ),
               ],
@@ -398,12 +402,12 @@ class ServiceAppEntryCard extends StatelessWidget {
                         label: busy ? tr("处理中") : restartLabel,
                         glyph: AppIcons.refresh,
                         size: ui.TonalButtonSize.section,
-                        onPressed: busy ? null : onRestart,
+                        onPressed: busy || !statusKnown ? null : onRestart,
                       ),
                     ),
                   Expanded(
                     child: ui.FilledButton(
-                      onPressed: open,
+                      onPressed: onOpen == null ? open : () => onOpen!(open),
                       child: Text(openLabel),
                     ),
                   ),

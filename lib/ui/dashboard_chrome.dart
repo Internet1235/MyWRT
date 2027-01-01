@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart' as ui;
 import 'package:prism_ui/prism_ui.dart' as ui;
 
+import '../data/app_logger.dart';
 import '../data/format_utils.dart';
 import '../data/models.dart';
 import '../data/router_store.dart';
@@ -436,12 +437,13 @@ class BarRefreshIconButton extends StatefulWidget {
     super.key,
     required this.busy,
     required this.onPressed,
-    this.tooltip = '刷新',
-  });
+    String tooltip = '刷新',
+  }) : _tooltip = tooltip;
 
   final ValueListenable<bool> busy;
   final VoidCallback onPressed;
-  final String tooltip;
+  final String _tooltip;
+  String get tooltip => _tooltip == '刷新' ? tr('刷新') : _tooltip;
 
   @override
   State<BarRefreshIconButton> createState() => _BarRefreshIconButtonState();
@@ -561,7 +563,7 @@ class GlassBarActions extends StatelessWidget {
     this.pillActions = const [],
     this.menuItemsBuilder,
     this.menuGlyph = ui.Glyphs.more,
-    this.menuTooltip = '更多',
+    String menuTooltip = '更多',
     this.fuseMenuInPill = false,
     this.accentAction,
     this.extraActions = const [],
@@ -569,12 +571,13 @@ class GlassBarActions extends StatelessWidget {
     this.size = ui.TonalButtonSize.bar,
     this.rightPadding = 14,
     this.nativeToolbar = false,
-  });
+  }) : _menuTooltip = menuTooltip;
 
   final List<Widget> pillActions;
   final List<ui.PopupMenuItem> Function()? menuItemsBuilder;
   final ui.Glyph menuGlyph;
-  final String menuTooltip;
+  final String _menuTooltip;
+  String get menuTooltip => _menuTooltip == '更多' ? tr('更多') : _menuTooltip;
   final bool fuseMenuInPill;
   final Widget? accentAction;
   final List<Widget> extraActions;
@@ -1006,6 +1009,7 @@ void showToast(
   ui.BannerLevel level = ui.BannerLevel.info,
   bool showErrorHint = true,
 }) {
+  if (AppLogger.instance.active && context.mounted) AppLogger.instance.event('ui.toast', {'level': level.name, 'source': context.widget.runtimeType.toString()});
   ui.BannerHost.maybeOf(context)?.show(message, level: level);
   if (showErrorHint && level == ui.BannerLevel.error) {
     maybeShowErrorCodeDialog(context, message: message);
@@ -1020,12 +1024,33 @@ void showActionToast(BuildContext context, ActionResult res) {
   );
 }
 
+/// Executes one router action per busy key, scoped to the calling view.
+/// Always clears the key, including on errors or after the view is disposed.
+Future<void> runKeyedRouterAction({
+  required BuildContext context,
+  required Set<String> busyKeys,
+  required String key,
+  required Future<ActionResult> Function() task,
+  required VoidCallback onBusyChanged,
+}) async {
+  if (!context.mounted || !busyKeys.add(key)) return;
+  try {
+    onBusyChanged();
+    final result = await task();
+    if (context.mounted) showActionToast(context, result);
+  } finally {
+    busyKeys.remove(key);
+    if (context.mounted) onBusyChanged();
+  }
+}
+
 Future<void> copyWithToast(
   BuildContext context,
   String label,
   String value,
 ) async {
   if (value.isEmpty) return;
+  AppLogger.instance.event('ui.copy');
   await Clipboard.setData(ClipboardData(text: value));
   if (context.mounted) {
     showToast(context, tr("已复制 {0}", [label]), level: ui.BannerLevel.success);
@@ -1039,7 +1064,8 @@ Future<bool> showConfirmDialog(
   required String confirmLabel,
   String? cancelLabel,
   bool destructive = false,
-}) async {
+}) => AppLogger.instance.trace('ui.confirm', () async {
+  if (AppLogger.instance.active && context.mounted) AppLogger.instance.event('ui.confirmation', {'destructive': destructive, 'source': context.widget.runtimeType.toString()});
   if (IOSControl.enabled) {
     try {
       return await const MethodChannel('maofan_router/prefs')
@@ -1075,7 +1101,7 @@ Future<bool> showConfirmDialog(
     ),
   );
   return res == true;
-}
+});
 
 /// Fast single-pass 2-column Bento row (avoids expensive IntrinsicHeight double layout).
 class BentoTwoColumn extends StatelessWidget {

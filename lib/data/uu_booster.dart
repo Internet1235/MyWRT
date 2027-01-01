@@ -56,7 +56,7 @@ extension UuBoosterApi on UbusClient {
   Future<UuBooster> fetchUuBooster(
     List<RouterService> services, {
     String? preferred,
-  }) async {
+  }) => AppLogger.instance.trace('uu.fetchUuBooster', () async {
     if (!hasSession) return const UuBooster();
     final matches = {
       for (final service in services)
@@ -113,11 +113,11 @@ extension UuBoosterApi on UbusClient {
       );
     }
     return const UuBooster();
-  }
+  });
 
   Future<Map<String, dynamic>> fetchUuStatus({
     String configName = 'uuplugin',
-  }) async {
+  }) => AppLogger.instance.trace('uu.fetchUuStatus', () async {
     if (!hasSession) return {};
     if (isDemo) return demoBackend!.uuStatus;
     if (isMocked) return {};
@@ -141,17 +141,20 @@ extension UuBoosterApi on UbusClient {
           .transform(utf8.decoder)
           .join()
           .timeout(const Duration(seconds: 4));
+      AppLogger.instance.event('uu.http', {'status':response.statusCode, 'chars':body.length,
+        'config':AppLogger.identifier(configName)});
       if (response.statusCode == 200) return asMap(jsonDecode(body));
-    } catch (_) {
+    } catch (e) {
+      AppLogger.instance.failure('uu.statusFallback', e);
       // Some LuCI installations require a separate web login. Keep rc status.
     }
     return {};
-  }
+  });
 
   Future<void> applyUuBooster(
     UuBooster current,
     Map<String, dynamic> changes,
-  ) async {
+  ) => AppLogger.instance.trace('uu.applyUuBooster', () async {
     if (!current.installed) throw const UbusException('未安装 UU 加速器');
     final cfg = current.configName;
     final enabled = asBool(changes['enabled'], fallback: current.enabled);
@@ -176,5 +179,5 @@ extension UuBoosterApi on UbusClient {
       await call('uci', 'commit', {'config': cfg});
     }
     await controlService(cfg, enabled ? 'restart' : 'stop');
-  }
+  });
 }

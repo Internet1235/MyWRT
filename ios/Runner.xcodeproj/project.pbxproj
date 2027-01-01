@@ -406,6 +406,8 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MYWRT_MARKETING_VERSION = 1.7.3;
+				MYWRT_RELEASE_VERSION = 1.7.3.270101.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.maofan.mywrt;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -590,6 +592,8 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MYWRT_MARKETING_VERSION = 1.7.3;
+				MYWRT_RELEASE_VERSION = 1.7.3.270101.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.maofan.mywrt;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -612,6 +616,8 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MYWRT_MARKETING_VERSION = 1.7.3;
+				MYWRT_RELEASE_VERSION = 1.7.3.270101.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.maofan.mywrt;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";

@@ -473,7 +473,7 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                   const ui.Divider(height: 1),
                   if (active.password.isEmpty)
                     KeyValueRow(
-                      label: tr("连接密码"),
+                      label: tr("Wi-Fi 密码"),
                       value: active.hasCredentials
                           ? tr("无密码（开放网络）")
                           : tr("未读取到密码"),
@@ -483,14 +483,18 @@ class _WifiQrSheetState extends State<_WifiQrSheet> {
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Row(
                         children: [
-                          Text(
-                            tr("连接密码"),
-                            style: ui.AppTextStyle.footnote
-                                .of(context)
-                                .copyWith(color: cs.onSurfaceVariant),
+                          Flexible(
+                            flex: 2,
+                            child: Text(
+                              tr("Wi-Fi 密码"),
+                              style: ui.AppTextStyle.footnote
+                                  .of(context)
+                                  .copyWith(color: cs.onSurfaceVariant),
+                            ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
+                            flex: 3,
                             child: ui.PressRegion(
                               onTap: () => copyWithToast(
                                 context,

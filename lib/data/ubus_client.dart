@@ -9,9 +9,11 @@ import 'demo_router_backend.dart';
 import 'format_utils.dart';
 import 'json_offload.dart';
 import 'models.dart';
+import 'plugin_runtime.dart';
 import 'security_utils.dart';
 import 'ubus_mtwifi_ext.dart';
 import 'ubus_openclash_ext.dart';
+import 'ubus_openwrt_ext.dart' show CommandExecResult;
 import 'ssh_service.dart';
 
 part 'openwrt_fallback.dart';
@@ -72,6 +74,71 @@ class UbusClient {
   final Set<String> _sshStagedUciConfigs = <String>{};
   Future<void>? _loginInFlight;
 
+  // Login rotation alone doesn't change a router/account binding. Explicit
+  // login, logout, adoption, credentials, profile and client disposal do.
+  int _authBinding = 0;
+  int get authBinding => _authBinding;
+  final _inspectionParams = Set<Map<String, dynamic>>.identity();
+  final _inspectionSsh = RuntimeSshLease();
+  ({String sid, DateTime expires})? _restrictedShell;
+
+  void _endBinding() {
+    ++_authBinding;
+    _restrictedShell = null;
+    _inspectionSsh.clear();
+  }
+
+  Future<CommandExecResult> runRuntimeInspection(
+    RuntimeInspection inspection,
+  ) async {
+    final params = <String, dynamic>{
+      'command': '/bin/sh',
+      'params': ['-c', inspection.script, 'mywrt', inspection.id],
+    };
+    _inspectionParams.add(params);
+    try {
+      final result = await call('file', 'exec', params);
+      final code = asInt(result['code']) ?? -1;
+      return (
+        ok: code == 0,
+        code: code,
+        stdout: asStr(result['stdout']) ?? '',
+        stderr: asStr(result['stderr']) ?? '',
+      );
+    } finally {
+      _inspectionParams.remove(params);
+    }
+  }
+
+  // On rpcd an expired SID and an ACL-denied file.exec both return status
+  // 6/-32002. Check a protected, read-only operation with *both* SIDs:
+  // if the anonymous session can also read it, it proves nothing. Never
+  // use the system.board contents, a successful ping or an old verdict.
+  Future<bool> _sidActiveForFallback(String sid) async {
+    final binding = _authBinding, base = _baseUrl;
+    Future<bool> check(String id, bool anonymous) async {
+      try {
+        final res = await _rawCall(sid: id, object: 'system', method: 'board');
+        return !anonymous &&
+            (res['model'] is String || res['board_name'] is String);
+      } on UbusException catch (e) {
+        return anonymous && (e.code == -32002 || e.code == 6);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    final approvals = await Future.wait([
+      check(_zeroSid, true),
+      check(sid, false),
+    ]);
+    return !_disposed &&
+        _sid == sid &&
+        _baseUrl == base &&
+        _authBinding == binding &&
+        approvals.every((x) => x);
+  }
+
   String get baseUrl => _baseUrl;
   String get username => _username;
   String? get sessionId => _sid;
@@ -97,6 +164,8 @@ class UbusClient {
   String get pinnedTlsSha256 => _tlsPolicy.pinnedSha256;
 
   void updatePinnedTlsSha256(String sha256) {
+    final previous = _tlsPolicy.pinnedSha256;
+    if (previous.isNotEmpty && previous != sha256.trim().toLowerCase()) _endBinding();
     _tlsPolicy.updatePin(sha256);
   }
 
@@ -108,8 +177,16 @@ class UbusClient {
     required String password,
     String? pinnedTlsSha256,
   }) {
-    _baseUrl = FormatUtils.normalizeBaseUrl(baseUrl);
-    _username = username.trim().isEmpty ? 'root' : username.trim();
+    final b = FormatUtils.normalizeBaseUrl(baseUrl), u = username.trim().isEmpty ? 'root' : username.trim();
+    if (b != _baseUrl || u != _username || password != _password ||
+        (pinnedTlsSha256 != null && pinnedTlsSha256 != _tlsPolicy.pinnedSha256)) {
+      _endBinding();
+      _sid = null;
+      _aclObjects = const {};
+      _ubusAclMethods = const {};
+    }
+    _baseUrl = b;
+    _username = u;
     _password = password;
     if (pinnedTlsSha256 != null) {
       _tlsPolicy.updatePin(pinnedTlsSha256);
@@ -140,6 +217,7 @@ class UbusClient {
       RegExp(r'^ra[ixyez]?\d+$').hasMatch(name ?? '');
 
   void adoptSession(UbusClient other) {
+    _endBinding();
     _baseUrl = other._baseUrl;
     _username = other._username;
     _password = other._password;
@@ -171,7 +249,7 @@ class UbusClient {
   /// Verifies that the connected router exposes the required `maofan` ubus
   /// backend object and returns a non-empty valid snapshot payload.
   /// Throws [UbusException] when MaoFan is absent, preserving the error code.
-  Future<void> verifyMaoFanInstalled() async {
+  Future<void> verifyMaoFanInstalled() => AppLogger.instance.trace('ubus.verifyMaoFanInstalled', () async {
     try {
       final data = await call('maofan', 'snapshot', {'history': false});
       if (!SnapshotResponse.isValidPayload(data)) {
@@ -187,10 +265,9 @@ class UbusClient {
       }
       rethrow;
     }
-  }
+  });
 
-  Future<({bool ok, String message, int latencyMs, UbusClient? client})>
-  probeLogin({
+  Future<({bool ok, String message, int latencyMs, UbusClient? client})> probeLogin({
     required String baseUrl,
     required String username,
     required String password,
@@ -198,7 +275,7 @@ class UbusClient {
     DemoRouterBackend? demoBackend,
     String pinnedTlsSha256 = '',
     void Function(String sha256)? onPinTlsFingerprint,
-  }) async {
+  }) => AppLogger.instance.trace('ubus.probeLogin', () async {
     final sw = Stopwatch()..start();
     final candidate = UbusClient(
       postOverride: demoBackend != null ? null : _customPostOverride,
@@ -251,7 +328,7 @@ class UbusClient {
         client: null,
       );
     }
-  }
+  });
 
   HttpClient _ensureHttp() {
     if (_disposed) {
@@ -268,6 +345,7 @@ class UbusClient {
   }
 
   void dispose() {
+    _endBinding();
     _disposed = true;
     _http?.close(force: true);
     _http = null;
@@ -300,11 +378,9 @@ class UbusClient {
           .transform(utf8.decoder)
           .join()
           .timeout(const Duration(seconds: 15));
+      AppLogger.instance.event('ubus.http', {'status': response.statusCode, 'sentBytes': bytes.length,
+        'responseChars': text.length, 'receivedBytes': response.contentLength});
       if (response.statusCode >= 400) {
-        AppLogger.instance.error(
-          'uBus',
-          'HTTP ${response.statusCode} on $_baseUrl/ubus',
-        );
         throw UbusException(
           '路由器 HTTP 响应异常 (${response.statusCode})',
           code: response.statusCode,
@@ -315,10 +391,10 @@ class UbusClient {
       try {
         request?.abort();
       } catch (_) {}
-      AppLogger.instance.warn('uBus', '请求超时：$_baseUrl/ubus');
+      AppLogger.instance.event('ubus.timeout');
       throw const UbusException('连接路由器超时，请检查局域网连接与地址');
     } on HandshakeException catch (e) {
-      AppLogger.instance.error('uBus', 'HTTPS 握手失败', e);
+      AppLogger.instance.failure('ubus.tls', e);
       if (_tlsPolicy.lastMismatchSha256 != null) {
         throw const UbusException(
           'HTTPS 证书指纹已变更，可能存在中间人风险。如确为路由器更换证书，请在编辑路由器中重置受信任指纹后重试。',
@@ -326,13 +402,10 @@ class UbusClient {
       }
       throw UbusException('HTTPS 握手失败：${e.message}');
     } on SocketException catch (e) {
-      AppLogger.instance.warn(
-        'uBus',
-        'Socket 异常：${e.osError?.message ?? e.message}',
-      );
+      AppLogger.instance.failure('ubus.socket', e);
       throw UbusException('无法连接路由器：${e.osError?.message ?? e.message}');
     } on HttpException catch (e) {
-      AppLogger.instance.warn('uBus', 'HTTP 协议异常：${e.message}');
+      AppLogger.instance.failure('ubus.protocol', e);
       throw UbusException('网络协议异常：${e.message}');
     }
   }
@@ -342,7 +415,7 @@ class UbusClient {
     required String object,
     required String method,
     Map<String, dynamic> params = const {},
-  }) async {
+  }) => AppLogger.instance.trace('ubus.rawCall', () async {
     final id = _rpcId++;
     final payload = jsonEncode({
       'jsonrpc': '2.0',
@@ -350,7 +423,21 @@ class UbusClient {
       'method': 'call',
       'params': [sid, object, method, params],
     });
+    final log = AppLogger.instance;
+    if (log.active) {
+      log.event('ubus.request', {
+        'rpcId': id, 'object': AppLogger.identifier(object), 'method': AppLogger.identifier(method),
+        'demo': isDemo, 'tls': _baseUrl.startsWith('https:'), 'chars': payload.length,
+        if (object != 'session') ...AppLogger.summary(params),
+        if (params['mac'] is String) 'deviceRef': log.alias(params['mac']),
+        if (object == 'uci' && params['section'] is String) 'sectionRef': log.alias(params['section']),
+        if (object == 'rc') 'service': AppLogger.identifier(params['name']),
+        if (object == 'file' && params['command'] is String)
+          'program': AppLogger.identifier((params['command'] as String).split('/').last),
+      });
+    }
     final responseText = await _post(payload);
+    log.event('ubus.decode', {'rpcId': id, 'chars': responseText.length});
     final Object? decoded;
     try {
       decoded = await decodeJsonSmart(responseText, allowIsolate: !isMocked);
@@ -364,7 +451,7 @@ class UbusClient {
       final msg = asStr(err['message']) ?? 'RPC 调用失败';
       final isAuth = code == -32002;
       final label = _jsonRpcErrorLabel(code, msg, object, method);
-      AppLogger.instance.warn('uBus', 'JSON-RPC $object.$method -> $label');
+      log.event('ubus.rpcError', {'rpcId': id, 'code': code, 'auth': isAuth});
       throw UbusException(
         label,
         code: code,
@@ -373,7 +460,7 @@ class UbusClient {
     }
     final result = asList(map['result']);
     if (result.isEmpty) {
-      AppLogger.instance.warn('uBus', '空结果：$object.$method');
+      log.event('ubus.empty', {'rpcId': id});
       throw const UbusException('路由器未返回有效结果');
     }
     final status = asInt(result[0]) ?? -1;
@@ -383,7 +470,7 @@ class UbusClient {
       // session once (comparing SID) before treating a repeated denial as ACL.
       final isAuthOrAcl = status == 6;
       final label = _ubusStatusLabel(status, object, method);
-      AppLogger.instance.warn('uBus', 'Status $status $object.$method -> $label');
+      log.event('ubus.rejected', {'rpcId': id, 'status': status, 'authOrAcl': isAuthOrAcl});
       throw UbusException(
         label,
         code: status,
@@ -391,11 +478,18 @@ class UbusClient {
         accessDenied: false,
       );
     }
+    if (log.active) {
+      log.event('ubus.response', {
+        'rpcId': id, 'status': status,
+        if (result.length >= 2 && result[1] is Map && object != 'session')
+          ...AppLogger.summary(result[1] as Map),
+      });
+    }
     if (result.length >= 2 && result[1] is Map) {
       return asMap(result[1]);
     }
     return const {};
-  }
+  });
 
   static String _jsonRpcErrorLabel(
     int? code,
@@ -440,11 +534,23 @@ class UbusClient {
     };
   }
 
+  void updatePassword(String value) {
+    if (_password != value) _endBinding();
+    _password = value;
+  }
+
   Future<void> login({
     required String baseUrl,
     required String username,
     required String password,
-  }) async {
+  }) => _login(baseUrl:baseUrl,username:username,password:password,renew:false);
+
+  Future<void> _login({required String baseUrl,required String username,
+      required String password,required bool renew}) => AppLogger.instance.trace('ubus.login', () async {
+    if (!renew) _endBinding();
+    _restrictedShell = null;
+    _inspectionSsh.clear();
+    final binding = _authBinding;
     _baseUrl = FormatUtils.normalizeBaseUrl(baseUrl);
     _username = username.trim().isEmpty ? 'root' : username.trim();
     _password = password;
@@ -465,6 +571,9 @@ class UbusClient {
       if (sid == null) {
         throw const UbusException('登录失败：未获取到会话令牌', authError: true);
       }
+      if (_disposed || binding != _authBinding || !identical(_loginInFlight,flight)) {
+        throw const UbusException('登录期间路由器已切换');
+      }
       _sid = sid;
       final acls = asMap(asMap(res['acls'])['ubus']);
       _aclObjects = acls.keys.toSet();
@@ -478,6 +587,10 @@ class UbusClient {
         if (set.isNotEmpty) methodsMap[obj] = set;
       });
       _ubusAclMethods = methodsMap;
+      AppLogger.instance.event('ubus.acl', {
+        'objects': acls.length, 'maofan': acls.containsKey('maofan'), 'file': acls.containsKey('file'),
+        'uci': acls.containsKey('uci'), 'wol': acls.containsKey('luci.wol'), 'wolUltra': acls.containsKey('luci.wolultra'),
+      });
       completer.complete();
     } catch (e, st) {
       completer.completeError(e, st);
@@ -487,9 +600,10 @@ class UbusClient {
         _loginInFlight = null;
       }
     }
-  }
+  });
 
-  Future<void> logout() async {
+  Future<void> logout() => AppLogger.instance.trace('ubus.logout', () async {
+    _endBinding();
     final sid = _sid;
     _sid = null;
     _aclObjects = const {};
@@ -501,9 +615,9 @@ class UbusClient {
         await _rawCall(sid: sid, object: 'session', method: 'destroy');
       } catch (_) {}
     }
-  }
+  });
 
-  Future<void> _deduplicatedRelogin({String? failedSid}) async {
+  Future<void> _deduplicatedRelogin({String? failedSid}) => AppLogger.instance.trace('ubus.deduplicatedRelogin', () async {
     if (_disposed) {
       throw const UbusException('客户端会话已关闭');
     }
@@ -520,21 +634,26 @@ class UbusClient {
       await existing;
       return;
     }
-    await login(baseUrl: _baseUrl, username: _username, password: _password);
-  }
+    await _login(baseUrl: _baseUrl, username: _username, password: _password, renew:true);
+  });
 
   Future<Map<String, dynamic>> call(
     String object,
     String method, [
     Map<String, dynamic> params = const {},
-  ]) async {
+  ]) => AppLogger.instance.trace('ubus.call', () async {
     if (_disposed) {
       throw const UbusException('客户端会话已关闭');
+    }
+    final binding = _authBinding;
+    void stillBound() {
+      if (_disposed || binding != _authBinding) throw const UbusException('请求期间路由器会话已切换');
     }
     var sid = _sid;
     if (sid == null || sid.isEmpty) {
       if (_username.isNotEmpty && (_password.isNotEmpty || postOverride != null)) {
         await _deduplicatedRelogin();
+        stillBound();
         sid = _sid;
       }
       if (sid == null || sid.isEmpty) {
@@ -555,6 +674,18 @@ class UbusClient {
       return _callUciCommit(usedSid: usedSid, params: params);
     }
 
+    final proofRequest = _inspectionParams.contains(params);
+    final restricted = _restrictedShell;
+    if (proofRequest && restricted != null && restricted.sid == usedSid &&
+        restricted.expires.isAfter(DateTime.now()) && await _sidActiveForFallback(usedSid)) {
+      stillBound();
+      final answer = await _trySshFallbackForUbus(object,method,params);
+      stillBound();
+      if (answer != null) return answer;
+      _restrictedShell = null;
+    }
+
+    stillBound();
     try {
       return await _rawCall(
         sid: usedSid,
@@ -563,6 +694,32 @@ class UbusClient {
         params: params,
       );
     } on UbusException catch (e) {
+      stillBound();
+      // Status 6 is overloaded for ACL and session expiration. Do not
+      // rotate a proved-active SID during read-only background discovery
+      // (including a denied luci/service/UCI listing) or file operations.
+      // Writes outside file.* keep their existing retry/commit semantics.
+      final readOnly = const {'get','list','status','info','getInitList','getInitListFilter'}.contains(method);
+      if (postOverride == null && (object == 'file' || readOnly) &&
+          (e.code == -32002 || e.code == 6) && sshProfileProvider?.call() != null &&
+          await _sidActiveForFallback(usedSid)) {
+        stillBound();
+        final answer = await _trySshFallbackForUbus(object,method,params);
+        stillBound();
+        if (answer != null) {
+          if (proofRequest && usedSid == _sid) {
+            _restrictedShell = (sid:usedSid, expires:DateTime.now().add(const Duration(seconds: 45)));
+          }
+          return answer;
+        }
+        // The SID was accepted by a known-private method on this exact
+        // router. A method without SSH fallback (e.g. file.list) cannot gain
+        // permission by logging in again. Doing so concurrently would orphan
+        // UCI deltas and abort another channel's fresh identity checks.
+        if (_sid == usedSid) {
+          throw UbusException(_ubusStatusLabel(6,object,method),code:e.code,accessDenied:true);
+        }
+      }
       // If `session.login` already told us this ubus method is outside the
       // session ACL (e.g. `file.read` / `file.exec`), try SSH fallback first
       // without rotating `_sid` (which would orphan any staged ubus UCI delta).
@@ -570,6 +727,7 @@ class UbusClient {
           _ubusAclMethods.isNotEmpty &&
           !_hasUbusMethodAcl(object, method)) {
         final sshRes = await _trySshFallbackForUbus(object, method, params);
+        stillBound();
         if (sshRes != null) return sshRes;
       }
       // `-32002` or status 6 can mean either an expired session OR an rpcd ACL
@@ -577,7 +735,10 @@ class UbusClient {
       // rotated the SID; otherwise re-login once (deduplicated) and retry once.
       if ((e.authError || e.accessDenied || e.code == -32002 || e.code == 6) &&
           _username.isNotEmpty) {
+        AppLogger.instance.event('ubus.retryLogin', {'code': e.code});
+        stillBound();
         await _deduplicatedRelogin(failedSid: usedSid);
+        stillBound();
         final freshSid = _sid;
         if (freshSid == null || freshSid.isEmpty) rethrow;
         try {
@@ -588,6 +749,7 @@ class UbusClient {
             params: params,
           );
         } on UbusException catch (retryErr) {
+          stillBound();
           // Even with a fresh valid session, ubus still returned -32002 or 6:
           // that proves an rpcd ACL restriction rather than an expired session.
           if (retryErr.code == -32002 || retryErr.code == 6) {
@@ -608,7 +770,7 @@ class UbusClient {
       }
       rethrow;
     }
-  }
+  });
 
   /// Commits staged UCI changes reliably across both classic OpenWrt
   /// (`uci.commit`), modern ImmortalWrt/OpenWrt (`uci.apply` with
@@ -616,7 +778,7 @@ class UbusClient {
   Future<Map<String, dynamic>> _callUciCommit({
     required String usedSid,
     required Map<String, dynamic> params,
-  }) async {
+  }) => AppLogger.instance.trace('ubus.callUciCommit', () async {
     _lastUciCommitTriggeredReload = false;
     final cfg = asStr(params['config']) ?? '';
     if (cfg.isNotEmpty && _sshStagedUciConfigs.remove(cfg)) {
@@ -726,7 +888,7 @@ class UbusClient {
       authError: false,
       accessDenied: true,
     );
-  }
+  });
 
   /// Transparent SSH fallback when OpenWrt `rpcd` ACL rejects `file.*`, `uci.*`,
   /// `rc.init`, or `network.reload` (returns `-32002` or status `6`).
@@ -734,33 +896,82 @@ class UbusClient {
     String object,
     String method,
     Map<String, dynamic> params,
-  ) async {
+  ) => AppLogger.instance.trace('ubus.trySshFallbackForUbus', () async {
     if (postOverride != null) return null;
     final profile = sshProfileProvider?.call();
-    if (profile == null) return null;
+    if (profile == null || isDisposed ||
+        profile.sshHost != Uri.tryParse(baseUrl)?.host) {
+      return null;
+    }
     if (profile.password.isEmpty && !profile.hasPrivateKey) return null;
 
-    String? shellCmd;
-    if (object == 'file' && method == 'exec') {
-      final cmd = asStr(params['command']) ?? '';
-      if (cmd.isEmpty) return null;
-      final args = asList(params['params']).map((e) => e.toString()).toList();
-      final parts = [shellQuote(cmd), for (final a in args) shellQuote(a)];
-      shellCmd = parts.join(' ');
+    Future<Map<String, dynamic>?> run(
+      String command, {
+      Duration timeout = const Duration(seconds: 20),
+      String? stagedConfig,
+      bool includeExitStatus = false,
+      Map<String, dynamic> Function(String stdout)? response,
+    }) async {
       try {
-        final r = await sshService.runCommand(
-          profile,
-          shellCmd,
-          timeout: const Duration(seconds: 90),
-        );
-        return {
-          'code': r.exitCode,
-          'stdout': r.stdout,
-          'stderr': r.stderr,
-        };
+        final sid = _sid, binding = _authBinding, base = _baseUrl;
+        final limited = _inspectionParams.contains(params);
+        final key = RuntimeSshLease.scope(profile,sid ?? '',base);
+        bool unchanged() {
+          final now = sshProfileProvider?.call();
+          return !_disposed && sid != null && _sid == sid && _authBinding == binding &&
+              _baseUrl == base && now != null && RuntimeSshLease.scope(now,sid,base) == key;
+        }
+        if (limited && !unchanged()) return null;
+        final pinned = profile.sshHostKeySha256.trim().isNotEmpty;
+        // Dropbear limits the exec request size. Stream our fixed inspection
+        // to sh's stdin instead of putting a long escaped script in argv.
+        final a = limited ? params['params'] as List<String> : const <String>[];
+        final input = limited ? a[1] : null;
+        final remote = limited ? '/bin/sh -s -- ${shellQuote(a[3])}' : command;
+        var r = limited && pinned
+            ? await _inspectionSsh.run(service:sshService,profile:profile,binding:key,current:unchanged,command:remote,timeout:timeout,input:input)
+            : await sshService.runCommand(profile, remote, timeout: timeout, stdinText:input);
+        if (limited && !unchanged()) {
+          final now = sshProfileProvider?.call();
+          // The old one-shot TOFU connection may just have installed this
+          // profile's first key. Discard its proof and freshly re-run over a
+          // pinned channel, only if every other binding component matches.
+          if (pinned || now == null || sid == null || _disposed || sid != _sid ||
+              binding != _authBinding || base != _baseUrl || now.sshHostKeySha256.isEmpty ||
+              RuntimeSshLease.scope(now.copyWith(sshHostKeySha256:''),sid,base) != key) {
+            return null;
+          }
+          final fixed = RuntimeSshLease.scope(now,sid,base);
+          bool fresh() {
+            final live = sshProfileProvider?.call();
+            return !_disposed && sid == _sid && binding == _authBinding && base == _baseUrl &&
+                live != null && RuntimeSshLease.scope(live,sid,base) == fixed;
+          }
+          r = await _inspectionSsh.run(service:sshService,profile:now,binding:fixed,current:fresh,command:remote,timeout:timeout,input:input);
+          if (!fresh()) return null;
+        }
+        // file.exec must return the actual status code, even on command error.
+        if (includeExitStatus) {
+          return {'code': r.exitCode, 'stdout': r.stdout, 'stderr': r.stderr};
+        }
+        if (!r.ok) return null;
+        if (stagedConfig != null) _sshStagedUciConfigs.add(stagedConfig);
+        return response?.call(r.stdout) ?? const {};
       } catch (_) {
         return null;
       }
+    }
+
+    String deleteOption(String target) =>
+        'uci -q delete ${shellQuote(target)}; rc=\$?; [ \$rc -eq 0 ] || [ \$rc -eq 1 ]';
+
+    if (object == 'file' && method == 'exec') {
+      final cmd = asStr(params['command']) ?? '';
+      if (cmd.isEmpty) return null;
+      final args = asList(params['params']).map((e) => e.toString());
+      final parts = [shellQuote(cmd), for (final a in args) shellQuote(a)];
+      return run(parts.join(' '), timeout: const Duration(seconds: 90),
+          includeExitStatus: true);
     }
 
     if (object == 'file' && method == 'write') {
@@ -774,25 +985,15 @@ class UbusClient {
       final chmodPart = mode != null
           ? ' && chmod ${mode.toRadixString(8)} $qPath'
           : '';
-      shellCmd = "printf '%s' ${shellQuote(b64)} | base64 -d > $qPath$chmodPart";
-      try {
-        final r = await sshService.runCommand(profile, shellCmd);
-        if (r.ok) return const {};
-      } catch (_) {}
-      return null;
+      return run("printf '%s' ${shellQuote(b64)} | base64 -d > $qPath$chmodPart");
     }
 
     if (object == 'file' && method == 'read') {
       final path = asStr(params['path']) ?? '';
       if (path.isEmpty) return null;
-      final isB64 = asBool(params['base64']);
       final qPath = shellQuote(path);
-      shellCmd = isB64 ? 'base64 $qPath' : 'cat $qPath';
-      try {
-        final r = await sshService.runCommand(profile, shellCmd);
-        if (r.ok) return {'data': r.stdout};
-      } catch (_) {}
-      return null;
+      return run(asBool(params['base64']) ? 'base64 $qPath' : 'cat $qPath',
+          response: (stdout) => {'data': stdout});
     }
 
     if (object == 'uci') {
@@ -808,22 +1009,13 @@ class UbusClient {
           if (v is List) {
             cmds.add('uci -q delete ${shellQuote(target)} || true');
             for (final item in v) {
-              cmds.add(
-                'uci add_list ${shellQuote('$target=${item.toString()}')}',
-              );
+              cmds.add('uci add_list ${shellQuote('$target=${item.toString()}')}');
             }
           } else {
             cmds.add('uci set ${shellQuote('$target=${v?.toString() ?? ''}')}');
           }
         });
-        try {
-          final r = await sshService.runCommand(profile, cmds.join(' && '));
-          if (r.ok) {
-            _sshStagedUciConfigs.add(cfg);
-            return const {};
-          }
-        } catch (_) {}
-        return null;
+        return run(cmds.join(' && '), stagedConfig: cfg);
       }
       if (method == 'add') {
         final type = asStr(params['type']) ?? '';
@@ -847,79 +1039,31 @@ class UbusClient {
           }
         });
         cmds.add('printf "%s" "\$SEC"');
-        try {
-          final r = await sshService.runCommand(profile, cmds.join(' && '));
-          if (r.ok) {
-            _sshStagedUciConfigs.add(cfg);
-            return {'section': r.stdout.trim()};
-          }
-        } catch (_) {}
-        return null;
+        return run(cmds.join(' && '), stagedConfig: cfg,
+            response: (stdout) => {'section': stdout.trim()});
       }
       if (method == 'delete') {
         final sec = asStr(params['section']) ?? '';
         if (sec.isEmpty) return null;
-        final hasOptionsKey = params.containsKey('options');
-        final hasOptionKey = params.containsKey('option');
-        if (hasOptionsKey) {
+        if (params.containsKey('options')) {
           final opts = asList(params['options'])
               .map((e) => e.toString().trim())
-              .where((e) => e.isNotEmpty)
-              .toList();
+              .where((e) => e.isNotEmpty);
           if (opts.isEmpty) return const {};
-          // Delete each requested option individually; never fall back to
-          // deleting the whole section when `options` is provided.
-          final cmds = <String>[
-            for (final o in opts)
-              'uci -q delete ${shellQuote('$cfg.$sec.$o')}; rc=\$?; [ \$rc -eq 0 ] || [ \$rc -eq 1 ]',
-          ];
-          try {
-            final r = await sshService.runCommand(profile, cmds.join(' && '));
-            if (r.ok) {
-              _sshStagedUciConfigs.add(cfg);
-              return const {};
-            }
-          } catch (_) {}
-          return null;
+          // Specified options must never cause whole-section deletion.
+          return run([
+            for (final o in opts) deleteOption('$cfg.$sec.$o'),
+          ].join(' && '), stagedConfig: cfg);
         }
-        if (hasOptionKey) {
+        if (params.containsKey('option')) {
           final opt = asStr(params['option']) ?? '';
           if (opt.isEmpty) return const {};
-          try {
-            final r = await sshService.runCommand(
-              profile,
-              'uci -q delete ${shellQuote('$cfg.$sec.$opt')}; rc=\$?; [ \$rc -eq 0 ] || [ \$rc -eq 1 ]',
-            );
-            if (r.ok) {
-              _sshStagedUciConfigs.add(cfg);
-              return const {};
-            }
-          } catch (_) {}
-          return null;
+          return run(deleteOption('$cfg.$sec.$opt'), stagedConfig: cfg);
         }
-        // Explicit whole-section deletion only when neither `option` nor
-        // `options` was specified.
-        try {
-          final r = await sshService.runCommand(
-            profile,
-            'uci -q delete ${shellQuote('$cfg.$sec')}',
-          );
-          if (r.ok) {
-            _sshStagedUciConfigs.add(cfg);
-            return const {};
-          }
-        } catch (_) {}
-        return null;
+        return run('uci -q delete ${shellQuote('$cfg.$sec')}', stagedConfig: cfg);
       }
       if (method == 'commit') {
-        try {
-          final r = await sshService.runCommand(
-            profile,
-            'uci commit ${shellQuote(cfg)}',
-          );
-          if (r.ok) return const {};
-        } catch (_) {}
-        return null;
+        return run('uci commit ${shellQuote(cfg)}');
       }
     }
 
@@ -927,41 +1071,26 @@ class UbusClient {
       final name = asStr(params['name']) ?? '';
       final action = asStr(params['action']) ?? '';
       if (name.isEmpty || action.isEmpty) return null;
-      try {
-        final r = await sshService.runCommand(
-          profile,
-          '/etc/init.d/${shellQuote(name)} ${shellQuote(action)}',
-        );
-        if (r.ok) return const {};
-      } catch (_) {}
-      return null;
+      return run('/etc/init.d/${shellQuote(name)} ${shellQuote(action)}');
     }
 
     if (object == 'network' && method == 'reload') {
-      try {
-        final r = await sshService.runCommand(
-          profile,
-          '/etc/init.d/network reload',
-        );
-        if (r.ok) return const {};
-      } catch (_) {}
-      return null;
+      return run('/etc/init.d/network reload');
     }
 
     return null;
-  }
+  });
 
   // ==================== MaoFan RPCs ====================
 
-  Future<SnapshotResponse> fetchSnapshot({bool includeHistory = false}) async {
+  Future<SnapshotResponse> fetchSnapshot({bool includeHistory = false}) => AppLogger.instance.trace('ubus.fetchSnapshot', () async {
     final data = await call('maofan', 'snapshot', {'history': includeHistory});
     return SnapshotResponse.fromJson(data);
-  }
+  });
 
   /// Fetches `maofan.snapshot` and returns both the parsed model and raw JSON
   /// map so `RouterStore` can verify MaoFan + hydrate/cache in a single RPC.
-  Future<({SnapshotResponse snapshot, Map<String, dynamic> raw})>
-  fetchSnapshotWithRaw({bool includeHistory = false}) async {
+  Future<({SnapshotResponse snapshot, Map<String, dynamic> raw})> fetchSnapshotWithRaw({bool includeHistory = false}) => AppLogger.instance.trace('ubus.fetchSnapshotWithRaw', () async {
     try {
       final data = await call('maofan', 'snapshot', {'history': includeHistory});
       if (!SnapshotResponse.isValidPayload(data)) {
@@ -992,17 +1121,16 @@ class UbusClient {
       }
       rethrow;
     }
-  }
+  });
 
   Future<({SnapshotResponse snapshot, Map<String, dynamic> raw})>
   fetchOpenWrtFallbackSnapshot() => _readOpenWrtSnapshot();
 
   /// Starts MaoFan 1.2.0+ background online upgrade (`maofan.upgrade_start`).
-  Future<({bool ok, bool started, bool running, bool unsupported, String message})>
-  startMaofanUpgrade({
+  Future<({bool ok, bool started, bool running, bool unsupported, String message})> startMaofanUpgrade({
     bool useMirror = true,
     String target = '',
-  }) async {
+  }) => AppLogger.instance.trace('ubus.startMaofanUpgrade', () async {
     try {
       final res = await call('maofan', 'upgrade_start', {
         'use_mirror': useMirror,
@@ -1039,10 +1167,10 @@ class UbusClient {
         message: e.message,
       );
     }
-  }
+  });
 
   /// Polls MaoFan 1.2.0+ online upgrade progress (`maofan.upgrade_status`).
-  Future<MaofanUpgradeStatus> fetchMaofanUpgradeStatus() async {
+  Future<MaofanUpgradeStatus> fetchMaofanUpgradeStatus() => AppLogger.instance.trace('ubus.fetchMaofanUpgradeStatus', () async {
     try {
       final res = await call('maofan', 'upgrade_status', const {});
       return MaofanUpgradeStatus.fromJson(res);
@@ -1057,7 +1185,7 @@ class UbusClient {
       }
       rethrow;
     }
-  }
+  });
 
   /// Parses an installed package's version string from OpenWrt/ImmortalWrt
   /// package database text (`/lib/apk/db/installed`, `/usr/lib/opkg/status`,
@@ -1128,7 +1256,7 @@ class UbusClient {
 
   /// Looks up the first matching package version from `/lib/apk/db/installed`
   /// and `/usr/lib/opkg/status` without shelling out.
-  Future<String?> detectPackageVersion(List<String> packageNames) async {
+  Future<String?> detectPackageVersion(List<String> packageNames) => AppLogger.instance.trace('ubus.detectPackageVersion', () async {
     for (final dbPath in const [
       '/lib/apk/db/installed',
       '/usr/lib/opkg/status',
@@ -1144,10 +1272,10 @@ class UbusClient {
       } catch (_) {}
     }
     return null;
-  }
+  });
 
   /// Best-effort detection of the installed MaoFan package/UI version on router.
-  Future<String> detectMaofanInstalledVersion() async {
+  Future<String> detectMaofanInstalledVersion() => AppLogger.instance.trace('ubus.detectMaofanInstalledVersion', () async {
     // 1. Check dashboard.js VERSION constant (present in luci-app-maofan).
     try {
       final res = await call('file', 'read', {
@@ -1171,7 +1299,7 @@ class UbusClient {
       return m?.group(1) ?? pkgVer;
     }
     return '';
-  }
+  });
 
   Future<ConnectionsResponse> fetchConnections({
     String ip = '',
@@ -1183,7 +1311,7 @@ class UbusClient {
     String? groupBy,
     String? scope,
     String? weight,
-  }) async {
+  }) => AppLogger.instance.trace('ubus.fetchConnections', () async {
     final data = await call('maofan', 'connections', {
       'ip': ip,
       'proto': proto,
@@ -1196,12 +1324,11 @@ class UbusClient {
       if (weight != null && weight.isNotEmpty) 'weight': weight,
     });
     return ConnectionsResponse.fromJson(data);
-  }
+  });
 
   /// Exports MaoFan v1.3.0 settings and custom device metadata as JSON
   /// (`maofan.config_export`, schema `maofan-backup-v1`).
-  Future<({bool ok, bool unsupported, Map<String, dynamic>? payload, String? error})>
-  exportMaofanConfig() async {
+  Future<({bool ok, bool unsupported, Map<String, dynamic>? payload, String? error})> exportMaofanConfig() => AppLogger.instance.trace('ubus.exportMaofanConfig', () async {
     try {
       final res = await call('maofan', 'config_export', const {});
       if (asBool(res['ok'], fallback: res['schema'] != null)) {
@@ -1224,7 +1351,7 @@ class UbusClient {
       }
       rethrow;
     }
-  }
+  });
 
   /// Imports MaoFan v1.3.0 backup JSON (`maofan.config_import`).
   Future<({
@@ -1233,7 +1360,7 @@ class UbusClient {
     int importedDevices,
     bool updatedSettings,
     String? error,
-  })> importMaofanConfig(String payloadJson) async {
+  })> importMaofanConfig(String payloadJson) => AppLogger.instance.trace('ubus.importMaofanConfig', () async {
     try {
       final res = await call('maofan', 'config_import', {
         'payload': payloadJson,
@@ -1257,14 +1384,14 @@ class UbusClient {
       }
       rethrow;
     }
-  }
+  });
 
   Future<({bool ok, String? error})> saveDevice({
     required String mac,
     required String name,
     required String icon,
     String access = 'auto',
-  }) async {
+  }) => AppLogger.instance.trace('ubus.saveDevice', () async {
     final cleanAccess = access.trim().isEmpty ? 'auto' : access.trim();
     final res = await call('maofan', 'device_save', {
       'mac': mac,
@@ -1273,12 +1400,12 @@ class UbusClient {
       'access': cleanAccess,
     });
     return (ok: asBool(res['ok']), error: asStr(res['error']));
-  }
+  });
 
-  Future<StaticIpResponse> getStaticIp(String mac) async {
+  Future<StaticIpResponse> getStaticIp(String mac) => AppLogger.instance.trace('ubus.getStaticIp', () async {
     final res = await call('maofan', 'static_ip_get', {'mac': mac});
     return StaticIpResponse.fromJson(res);
-  }
+  });
 
   Future<({bool ok, String? error})> saveStaticIp({
     required String mac,
@@ -1288,7 +1415,7 @@ class UbusClient {
     String gatewayMode = 'inherit',
     String dnsMode = 'inherit',
     String dns = '',
-  }) async {
+  }) => AppLogger.instance.trace('ubus.saveStaticIp', () async {
     final res = await call('maofan', 'static_ip_save', {
       'mac': mac,
       'action': action,
@@ -1299,7 +1426,7 @@ class UbusClient {
       'dns': dns,
     });
     return (ok: asBool(res['ok']), error: asStr(res['error']));
-  }
+  });
 
   Future<({bool ok, bool restarted, String? error})> saveSettings({
     required String wan,
@@ -1308,7 +1435,7 @@ class UbusClient {
     required String brandTitle,
     required String wallpaperMode,
     required bool updateCheck,
-  }) async {
+  }) => AppLogger.instance.trace('ubus.saveSettings', () async {
     final res = await call('maofan', 'settings_save', {
       'wan': wan,
       'nav_layout': navLayout,
@@ -1322,7 +1449,7 @@ class UbusClient {
       restarted: asBool(res['restarted']),
       error: asStr(res['error']),
     );
-  }
+  });
 
   static String _normalizeMaofanWifiQuery(String mode) {
     final clean = mode.trim().toLowerCase();
@@ -1331,7 +1458,7 @@ class UbusClient {
 
   /// Reads MaoFan `option wifi_query` from
   /// `/etc/config/maofan`. Returns `'auto'` if absent or unreadable.
-  Future<String> fetchMaofanWifiQuery() async {
+  Future<String> fetchMaofanWifiQuery() => AppLogger.instance.trace('ubus.fetchMaofanWifiQuery', () async {
     try {
       final res = await call('uci', 'get', {
         'config': 'maofan',
@@ -1342,11 +1469,11 @@ class UbusClient {
     } catch (_) {
       return 'auto';
     }
-  }
+  });
 
   /// Persists MaoFan `option wifi_query` via
   /// UCI and reloads `maofan-collector` if available.
-  Future<({bool ok, String? error})> saveMaofanWifiQuery(String mode) async {
+  Future<({bool ok, String? error})> saveMaofanWifiQuery(String mode) => AppLogger.instance.trace('ubus.saveMaofanWifiQuery', () async {
     final clean = _normalizeMaofanWifiQuery(mode);
     try {
       await call('uci', 'set', {
@@ -1365,16 +1492,16 @@ class UbusClient {
     } catch (e) {
       return (ok: false, error: e.toString());
     }
-  }
+  });
 
-  Future<({bool started, String? reason})> startNatTest() async {
+  Future<({bool started, String? reason})> startNatTest() => AppLogger.instance.trace('ubus.startNatTest', () async {
     final res = await call('maofan', 'nat_start');
     return (started: asBool(res['started']), reason: asStr(res['reason']));
-  }
+  });
 
   // ==================== Native OpenWrt RPCs ====================
 
-  Future<void> _reloadNetwork() async {
+  Future<void> _reloadNetwork() => AppLogger.instance.trace('ubus.reloadNetwork', () async {
     try {
       await call('network', 'reload');
       return;
@@ -1384,17 +1511,18 @@ class UbusClient {
       return;
     } catch (_) {}
     await call('network.wireless', 'reconf');
-  }
+  });
 
   Future<List<WifiConfigItem>> fetchWifiConfigs(
     List<RadioSummary> liveRadios,
-  ) async {
+  ) => AppLogger.instance.trace('ubus.fetchWifiConfigs', () async {
     Map<String, dynamic> uciRes = const {};
     Object? uciError;
     try {
       uciRes = await call('uci', 'get', {'config': 'wireless'});
     } catch (error) {
       uciError = error;
+      AppLogger.instance.failure('wifi.uci.fallback', error);
     }
     Map<String, dynamic> liveStatus = const {};
     // luci-rpc.getWirelessDevices is allowed in default rpcd ACLs where
@@ -1481,7 +1609,7 @@ class UbusClient {
       enriched.add(item);
     }
     return enriched;
-  }
+  });
 
   /// Matches a UCI [WifiConfigItem] against live [RadioSummary] entries from
   /// `maofan.snapshot`, using multiple fallbacks when `network.wireless` ACL is
@@ -1630,7 +1758,7 @@ class UbusClient {
     return items;
   }
 
-  Future<void> toggleWifiInterface(String ifaceSection, bool disabled) async {
+  Future<void> toggleWifiInterface(String ifaceSection, bool disabled) => AppLogger.instance.trace('ubus.toggleWifiInterface', () async {
     if (ifaceSection.startsWith('mtwifi:')) {
       await toggleMtwifiInterface(ifaceSection, disabled);
       return;
@@ -1642,7 +1770,7 @@ class UbusClient {
     });
     await call('uci', 'commit', {'config': 'wireless'});
     await _reloadNetwork();
-  }
+  });
 
   Future<void> saveWifiConfig({
     required String ifaceSection,
@@ -1656,7 +1784,7 @@ class UbusClient {
     required String htmode,
     required String country,
     required String txpower,
-  }) async {
+  }) => AppLogger.instance.trace('ubus.saveWifiConfig', () async {
     if (ifaceSection.startsWith('mtwifi:')) {
       await saveMtwifiConfig(
         ifaceSection: ifaceSection,
@@ -1712,14 +1840,21 @@ class UbusClient {
     }
     await call('uci', 'commit', {'config': 'wireless'});
     await _reloadNetwork();
-  }
+  });
 
-  Future<void> kickWirelessClient(String mac, List<String> radioDevices) async {
+  Future<void> kickWirelessClient(String mac, List<String> radioDevices) => AppLogger.instance.trace('ubus.kickWirelessClient', () async {
     Object? lastError;
     var kicked = false;
     for (final dev in radioDevices) {
       if (dev.isEmpty) continue;
       try {
+        final sid = sessionId;
+        final assoc = await call('hostapd.$dev', 'get_clients');
+        final clients = asMap(assoc['clients']);
+        if (isDisposed || sessionId != sid ||
+            !clients.keys.any((addr) => addr.toLowerCase() == mac.toLowerCase())) {
+          throw const UbusException('未确认当前接入点的客户端地址');
+        }
         await call('hostapd.$dev', 'del_client', {
           'addr': mac,
           'reason': 5,
@@ -1731,15 +1866,15 @@ class UbusClient {
         lastError = e;
       }
     }
-    if (!kicked && lastError != null) {
-      throw lastError;
+    if (!kicked) {
+      throw lastError ?? const UbusException('未确认有可断开的本机无线接入点');
     }
-  }
+  });
 
   Future<Map<String, dynamic>> _execLuciWol(
     String path,
     List<String> args,
-  ) async {
+  ) => AppLogger.instance.trace('ubus.execLuciWol', () async {
     final params = {'name': path, 'args': args};
     final sid = sessionId;
     try {
@@ -1748,13 +1883,14 @@ class UbusClient {
       // Some routers return ubus status 9 on the first luci.wol.exec (#7).
       // Only retry that RPC failure, never a timeout or a command exit code.
       if (error.code != 9) rethrow;
+      AppLogger.instance.event('wol.retry', {'status': 9, 'delayMs': 400});
       await Future<void>.delayed(const Duration(milliseconds: 400));
       if (isDisposed || !hasSession || sessionId != sid) rethrow;
       return call('luci.wol', 'exec', params);
     }
-  }
+  });
 
-  Future<void> wakeOnLan(String mac, {String iface = 'br-lan'}) async {
+  Future<void> wakeOnLan(String mac, {String iface = 'br-lan'}) => AppLogger.instance.trace('ubus.wakeOnLan', () async {
     if (!RegExp(r'^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$').hasMatch(mac)) {
       throw UbusException(tr('MAC 地址无效'));
     }
@@ -1795,7 +1931,7 @@ class UbusClient {
       return;
     }
     throw UbusException(tr('请安装 luci-app-wol 和 etherwake，或检查执行权限'));
-  }
+  });
 
   /// Parses `/proc/net/dev` into a map of netdev name -> [NetworkDeviceStats].
   static Map<String, NetworkDeviceStats> parseProcNetDev(String raw) {
@@ -1831,7 +1967,7 @@ class UbusClient {
   /// when `network.device` is unavailable or restricted by rpcd ACL.
   Future<Map<String, NetworkDeviceStatus>> fetchDeviceStatuses({
     bool optional = false,
-  }) async {
+  }) => AppLogger.instance.trace('ubus.fetchDeviceStatuses', () async {
     final out = <String, NetworkDeviceStatus>{};
     try {
       final res = optional
@@ -1877,11 +2013,11 @@ class UbusClient {
       } catch (_) {}
     }
     return out;
-  }
+  });
 
   Future<List<NetworkInterfaceDetail>> fetchNetworkInterfaces({
     Map<String, NetworkDeviceStatus>? deviceStatuses,
-  }) async {
+  }) => AppLogger.instance.trace('ubus.fetchNetworkInterfaces', () async {
     final dumpFuture = call('network.interface', 'dump');
     final uciFuture = call(
       'uci',
@@ -1897,7 +2033,7 @@ class UbusClient {
     final uciRes = await uciFuture;
     final devs = await devFuture;
     return parseNetworkInterfaces(dump, uciRes: uciRes, deviceStatuses: devs);
-  }
+  });
 
   static List<NetworkInterfaceDetail> parseNetworkInterfaces(
     Map<String, dynamic> res, {
@@ -1941,7 +2077,7 @@ class UbusClient {
   Future<void> saveInterfaceConfig({
     required String name,
     required InterfaceUciConfig config,
-  }) async {
+  }) => AppLogger.instance.trace('ubus.saveInterfaceConfig', () async {
     final values = <String, dynamic>{
       'proto': config.proto,
       'auto': config.auto ? '1' : '0',
@@ -2029,16 +2165,16 @@ class UbusClient {
     }
     await call('uci', 'commit', {'config': 'network'});
     await _reloadNetwork();
-  }
+  });
 
-  Future<void> controlInterface(String name, String action) async {
+  Future<void> controlInterface(String name, String action) => AppLogger.instance.trace('ubus.controlInterface', () async {
     await call('network.interface.$name', action);
-  }
+  });
 
-  Future<List<UpnpRule>> fetchUpnpRules() async {
+  Future<List<UpnpRule>> fetchUpnpRules() => AppLogger.instance.trace('ubus.fetchUpnpRules', () async {
     final res = await call('luci.upnp', 'get_status');
     return parseUpnpRules(res);
-  }
+  });
 
   static List<UpnpRule> parseUpnpRules(Map<String, dynamic> res) {
     return asList(res['rules'])
@@ -2047,14 +2183,14 @@ class UbusClient {
         .toList();
   }
 
-  Future<void> deleteUpnpRule(int token) async {
+  Future<void> deleteUpnpRule(int token) => AppLogger.instance.trace('ubus.deleteUpnpRule', () async {
     await call('luci.upnp', 'delete_rule', {'token': token});
-  }
+  });
 
-  Future<UpnpConfig> fetchUpnpConfig() async {
+  Future<UpnpConfig> fetchUpnpConfig() => AppLogger.instance.trace('ubus.fetchUpnpConfig', () async {
     final res = await call('uci', 'get', {'config': 'upnpd'});
     return parseUpnpConfig(res);
-  }
+  });
 
   static UpnpConfig parseUpnpConfig(Map<String, dynamic> uciRes) {
     final values = asMap(uciRes['values']);
@@ -2098,7 +2234,7 @@ class UbusClient {
     );
   }
 
-  Future<void> saveUpnpConfig(UpnpConfig cfg) async {
+  Future<void> saveUpnpConfig(UpnpConfig cfg) => AppLogger.instance.trace('ubus.saveUpnpConfig', () async {
     final values = <String, dynamic>{
       'enabled': cfg.enabled ? '1' : '0',
       'enable_upnp': cfg.enableUpnp ? '1' : '0',
@@ -2149,7 +2285,7 @@ class UbusClient {
       'name': 'miniupnpd',
       'action': cfg.enabled ? 'restart' : 'stop',
     });
-  }
+  });
 
   Future<void> addUpnpPermRule({
     required String action,
@@ -2157,7 +2293,7 @@ class UbusClient {
     required String intAddr,
     required String intPorts,
     String comment = '',
-  }) async {
+  }) => AppLogger.instance.trace('ubus.addUpnpPermRule', () async {
     final values = <String, dynamic>{
       'action': action,
       'ext_ports': extPorts.trim().isEmpty ? '1024-65535' : extPorts.trim(),
@@ -2176,21 +2312,25 @@ class UbusClient {
     try {
       await call('rc', 'init', {'name': 'miniupnpd', 'action': 'restart'});
     } catch (_) {}
-  }
+  });
 
-  Future<void> deleteUpnpPermRule(String section) async {
+  Future<void> deleteUpnpPermRule(String section) => AppLogger.instance.trace('ubus.deleteUpnpPermRule', () async {
     await call('uci', 'delete', {'config': 'upnpd', 'section': section});
     await call('uci', 'commit', {'config': 'upnpd'});
     try {
       await call('rc', 'init', {'name': 'miniupnpd', 'action': 'restart'});
     } catch (_) {}
-  }
+  });
+
+  // Cosmetic only: never use a version string/cache for a controller proof.
+  ({ControllerOwner owner, String? sid, String base, String version, DateTime at})?
+      _coreVersionHint;
 
   Future<OpenClashSummary> fetchOpenClashSummary(
     List<RouterService>? cachedServices, {
     OpenClashSummary? previous,
     bool forceVersionProbe = false,
-  }) async {
+  }) => AppLogger.instance.trace('ubus.fetchOpenClashSummary', () async {
     final svcs = cachedServices ??
         await fetchServices().catchError((_) => const <RouterService>[]);
     RouterService? oc;
@@ -2238,7 +2378,8 @@ class UbusClient {
     }
     // Some rpcd builds return the section's options directly without .type.
     if (v.isEmpty) v = uciAll;
-    final isRunning = oc?.running ?? asBool(v['enable']);
+    final state = isDemo ? null : await openClashState(oc);
+    final isRunning = isDemo ? (oc?.running ?? false) : state?.owner != null;
     final isEnabled = oc?.enabled ?? asBool(v['enable']);
     final enMode = asStr(v['en_mode']);
     final opMode = asStr(v['operation_mode']);
@@ -2258,18 +2399,35 @@ class UbusClient {
     }
     pluginVersion ??= forceVersionProbe ? null : previous?.pluginVersion;
 
-    String? coreVersion = forceVersionProbe ? null : previous?.coreVersion;
+    final versionHint = _coreVersionHint;
+    final probeOwner = state?.owner;
+    final versionSid = sessionId, versionBase = baseUrl;
+    String? coreVersion = !forceVersionProbe && versionHint != null &&
+            probeOwner != null && versionHint.owner == probeOwner &&
+            versionHint.sid == versionSid && versionHint.base == versionBase &&
+            DateTime.now().difference(versionHint.at) < const Duration(minutes: 1)
+        ? versionHint.version : null;
 
-    // Prefer ultra-fast LAN Mihomo `/version` HTTP endpoint (~5ms) over
-    // spawning the heavy `clash_meta -v` Go binary on router CPU!
-    if (isRunning &&
-        !isMocked &&
-        (coreVersion == null || forceVersionProbe) &&
-        (dashPort ?? '').isNotEmpty) {
-      coreVersion = await _probeMihomoVersionFast(
+    // Keep the LAN HTTP shortcut, but only after the controller owner has
+    // been established for this authenticated router session.
+    if (isRunning && !isDemo && !isMocked && probeOwner != null &&
+        (coreVersion == null || forceVersionProbe) && (dashPort ?? '').isNotEmpty) {
+      final detected = await _probeMihomoVersionFast(
         port: dashPort!,
         secret: dashPassword ?? '',
-      ) ?? coreVersion;
+      );
+      if (detected != null) {
+        coreVersion = detected;
+        if (!isDisposed && sessionId == versionSid && baseUrl == versionBase) {
+          _coreVersionHint = (
+            owner: probeOwner,
+            sid: versionSid,
+            base: versionBase,
+            version: detected,
+            at: DateTime.now(),
+          );
+        }
+      }
     }
 
     // Only run heavier shell probes when version isn't cached yet, and run in parallel.
@@ -2299,7 +2457,12 @@ class UbusClient {
             final m = RegExp(
               r'(?:alpha-[a-zA-Z0-9]+|v\d+\.\d+(?:\.\d+)*[^\s]*)',
             ).firstMatch(out);
-            coreVersion = m?.group(0) ?? out.split('\n').first.trim();
+            final detected = m?.group(0) ?? out.split('\n').first.trim();
+            coreVersion = detected;
+            if (!isDisposed && probeOwner != null && sessionId == versionSid && baseUrl == versionBase) {
+              _coreVersionHint = (owner: probeOwner, sid: versionSid, base: versionBase,
+                version: detected, at: DateTime.now());
+            }
           }
         } catch (_) {}
       }());
@@ -2311,6 +2474,8 @@ class UbusClient {
     return OpenClashSummary(
       installed: true,
       running: isRunning,
+      statusKnown: state?.known ?? true,
+      owner: state?.owner,
       enabled: isEnabled,
       enMode: enMode,
       operationMode: opMode,
@@ -2321,7 +2486,7 @@ class UbusClient {
       coreVersion: coreVersion,
       pluginVersion: pluginVersion,
     );
-  }
+  });
 
   Future<String?> _probeMihomoVersionFast({
     required String port,
@@ -2330,14 +2495,15 @@ class UbusClient {
     final hostUri = Uri.tryParse(_baseUrl);
     final host = hostUri?.host ?? '';
     final portNum = int.tryParse(port);
-    if (host.isEmpty || portNum == null || portNum <= 0) return null;
-    final isLoopback = host == '127.0.0.1' || host == '::1' || host == 'localhost';
-    // Never transmit Mihomo bearer secret over plaintext HTTP when the router
-    // connection itself is HTTPS (non-loopback).
+    if (host.isEmpty || portNum == null || portNum <= 0 || portNum > 65535) {
+      return null;
+    }
+    final isLoopback =
+        host == '127.0.0.1' || host == '::1' || host == 'localhost';
     if (hostUri?.scheme == 'https' && secret.isNotEmpty && !isLoopback) {
       return null;
     }
-    HttpClientRequest? req;
+    HttpClientRequest? request;
     try {
       final client = _ensureHttp();
       final uri = Uri(
@@ -2346,37 +2512,133 @@ class UbusClient {
         port: portNum,
         path: '/version',
       );
-      req = await client
-          .getUrl(uri)
-          .timeout(const Duration(milliseconds: 1200));
-      if (secret.isNotEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
-      }
-      final resp = await req.close().timeout(
+      request = await client.getUrl(uri).timeout(
         const Duration(milliseconds: 1200),
       );
-      if (resp.statusCode != 200) {
-        unawaited(resp.drain<void>().catchError((_) {}));
+      if (secret.isNotEmpty) {
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
+      }
+      final response = await request.close().timeout(
+        const Duration(milliseconds: 1200),
+      );
+      if (response.statusCode != 200) {
+        unawaited(response.drain<void>().catchError((_) {}));
         return null;
       }
-      final body = await resp
+      final body = await response
           .transform(utf8.decoder)
           .join()
           .timeout(const Duration(milliseconds: 1500));
-      final map = asMap(jsonDecode(body));
-      return asStr(map['version']);
+      return asStr(asMap(jsonDecode(body))['version']);
     } catch (_) {
       try {
-        req?.abort();
+        request?.abort();
       } catch (_) {}
       return null;
     }
   }
 
-  Future<List<RouterService>> fetchServices() async {
-    final res = await call('rc', 'list');
-    return parseServices(res);
+  Future<HomeProxyProcessStatus> fetchHomeProxyProcessStatus() async {
+    try {
+      final data = await call('service', 'list', {'name': 'homeproxy'});
+      return HomeProxyProcessStatus.fromServiceList(data);
+    } catch (_) {
+      return const HomeProxyProcessStatus();
+    }
   }
+
+  /// The rc records needed by an individual workspace. Enrichment (fw3/fw4
+  /// checks, HomeProxy status) belongs on the all-services screen and must
+  /// not block opening an unrelated plugin. No rc row proves ownership.
+  Future<List<RouterService>> fetchInitRows(Set<String> names) async {
+    if (names.isEmpty) return const [];
+    final binding = authBinding, router = baseUrl;
+    void guard() {
+      if (isDisposed || authBinding != binding || baseUrl != router) {
+        throw const UbusException('路由器已切换');
+      }
+    }
+
+    List<RouterService> filtered(Map<String, dynamic> raw) => parseServices({
+      for (final name in names)
+        if (raw.containsKey(name)) name: raw[name],
+    });
+    // rpcd rc.list without 'name' runs the status scripts of every procd
+    // service in this directory, not just a table read. Ask for one named
+    // service at a time; don't skip the running check or assume a PID/port.
+    final first = names.first;
+    try {
+      final rows = {
+        ...await call('rc', 'list', {'name': first}),
+      };
+      guard();
+      // Older backends may ignore the parameter and return the entire map.
+      if (names.length > 1 && rows.keys.every((key) => key == first)) {
+        final more = await Future.wait([
+          for (final name in names.skip(1)) call('rc', 'list', {'name': name}),
+        ]);
+        guard();
+        for (final r in more) {
+          rows.addAll(r);
+        }
+      }
+      return filtered(rows);
+    } on UbusException catch (e) {
+      guard();
+      // Invalid arguments or method-not-supported on older implementations:
+      // read the original full table once. Never retry a denied operation
+      // on a different account/session or interpret access failure as stopped.
+      if (e.code != 2 && e.code != 8 && e.code != -32602) rethrow;
+      final rows = await call('rc', 'list');
+      guard();
+      return filtered(rows);
+    }
+  }
+
+  Future<List<RouterService>> fetchServices() => AppLogger.instance.trace('ubus.fetchServices', () async {
+    final res = await call('rc', 'list');
+    final services = parseServices(res);
+    final homeProxyIndex = services.indexWhere((s) => s.name == 'homeproxy');
+    if (homeProxyIndex >= 0) {
+      final svc = services[homeProxyIndex];
+      final status = await fetchHomeProxyProcessStatus();
+      // Keep rc state for legitimate init-service lifecycle actions; do not
+      // infer the proxy core's activity from rc.running.
+      services[homeProxyIndex] = RouterService(
+        name: svc.name, enabled: svc.enabled,
+        running: svc.running || status.auxiliaryRunning ||
+            (status.known && (status.clientRunning || status.serverRunning)),
+        statusKnown: svc.statusKnown, startPriority: svc.startPriority,
+        homeProxyStatus: status,
+      );
+    }
+    final idx = services.indexWhere((s) => s.name == 'firewall');
+    if (idx < 0) return services;
+    final firewall = services[idx];
+    // fw4 and fw3 are oneshot scripts, not persistent processes.
+    bool? active;
+    try {
+      final result = await call('file', 'exec', {
+        'command':'/bin/sh',
+        'params':['-c', 'if command -v nft >/dev/null 2>&1 && command -v fw4 >/dev/null 2>&1; then echo __MYWRT_FW4__; nft list tables; elif command -v iptables >/dev/null 2>&1 && command -v fw3 >/dev/null 2>&1; then echo __MYWRT_FW3__; iptables -S INPUT && iptables -S FORWARD && iptables -S OUTPUT; else exit 127; fi'],
+      });
+      final code = asInt(result['code']);
+      final out = asStr(result['stdout']) ?? '';
+      if (code == 0 && out.startsWith('__MYWRT_FW4__')) {
+        // Enumerate table names only, rather than loading potentially huge
+        // rule sets. A successful list proves whether the fw4 table exists.
+        active = RegExp(r'^table inet fw4(?:\s|$)', multiLine: true).hasMatch(out);
+      } else if (code == 0 && out.startsWith('__MYWRT_FW3__') &&
+          out.contains('!fw3')) {
+        active = true;
+      }
+      // Lack of a stock WAN-zone chain on fw3 is not proof of inactivity:
+      // customised zones are legitimate. Unproven fw3 states stay unknown.
+    } catch (_) {}
+    services[idx] = RouterService(name: firewall.name, enabled: firewall.enabled,
+      running: active ?? false, statusKnown: active != null, startPriority: firewall.startPriority);
+    return services;
+  });
 
   static const _featuredServices = [
     'openclash',
@@ -2422,18 +2684,35 @@ class UbusClient {
     return list;
   }
 
-  Future<void> controlService(String name, String action) async {
+  Future<void> controlService(
+    String name,
+    String action, {
+    ControllerOwner? expectedOwner,
+    PluginRuntime? expectedPlugin,
+  }) => AppLogger.instance.trace('ubus.controlService', () async {
+    if (name == 'openclash' && !isDemo) {
+      await requireOpenClashService(action, expected: expectedOwner);
+    }
+    if (pluginIds.contains(name) && !isDemo) {
+      if (expectedPlugin == null ||
+          name != expectedPlugin.id ||
+          !{'start', 'stop', 'restart'}.contains(action) ||
+          (action == 'start') == expectedPlugin.running) {
+        throw const UbusException('请从插件详情操作服务');
+      }
+      await verifyPlugin(expectedPlugin);
+    }
     await call('rc', 'init', {'name': name, 'action': action});
-  }
+  });
 
-  Future<List<SyslogEntry>> fetchSystemLog({int lines = 120}) async {
+  Future<List<SyslogEntry>> fetchSystemLog({int lines = 120}) => AppLogger.instance.trace('ubus.fetchSystemLog', () async {
     final res = await call('log', 'read', {
       'lines': lines,
       'stream': false,
       'oneshot': true,
     });
     return parseSystemLog(res);
-  }
+  });
 
   static List<SyslogEntry> parseSystemLog(Map<String, dynamic> res) {
     final entries = <SyslogEntry>[];
@@ -2454,12 +2733,12 @@ class UbusClient {
     return entries.reversed.toList();
   }
 
-  Future<void> rebootRouter() async {
+  Future<void> rebootRouter() => AppLogger.instance.trace('ubus.rebootRouter', () async {
     await call('system', 'reboot');
-  }
+  });
 
   /// Downloads `/cgi-bin/cgi-backup` using the active ubus RPC session.
-  Future<Uint8List> downloadCgiBackup() async {
+  Future<Uint8List> downloadCgiBackup() => AppLogger.instance.trace('ubus.downloadCgiBackup', () async {
     if (demoBackend != null) {
       return demoBackend!.downloadBackupBytes();
     }
@@ -2489,6 +2768,7 @@ class UbusClient {
       final response = await request.close().timeout(
         const Duration(seconds: 45),
       );
+      AppLogger.instance.event('http.response', {'status': response.statusCode, 'contentLength': response.contentLength});
       final chunks = <int>[];
       await response.timeout(const Duration(seconds: 60)).forEach(chunks.addAll);
       if (response.statusCode >= 400 || chunks.isEmpty) {
@@ -2500,7 +2780,7 @@ class UbusClient {
     } on SocketException catch (e) {
       throw UbusException('下载备份网络失败：${e.osError?.message ?? e.message}');
     }
-  }
+  });
 
   /// Fetches exact hardware wireless capabilities (`htmodes`, `freqlist`,
   /// `txpowerlist`, `countrylist`) via OpenWrt `iwinfo` ubus service so the
@@ -2508,7 +2788,7 @@ class UbusClient {
   Future<WirelessRadioCapabilities> fetchWirelessCapabilities(
     String device, {
     String? fallbackRadio,
-  }) async {
+  }) => AppLogger.instance.trace('ubus.fetchWirelessCapabilities', () async {
     final candidates = <String>[
       if (device.trim().isNotEmpty) device.trim(),
       if (fallbackRadio != null &&
@@ -2606,7 +2886,7 @@ class UbusClient {
       } catch (_) {}
     }
     return WirelessRadioCapabilities(device: candidates.first, loaded: false);
-  }
+  });
 
   /// Streams command stdout over OpenWrt's native `/cgi-bin/cgi-exec` endpoint
   /// (same mechanism as LuCI `fs.exec_direct`), bypassing ubus's 64KB payload cap.
@@ -2615,7 +2895,7 @@ class UbusClient {
     String command, [
     List<String> params = const [],
     Duration timeout = const Duration(seconds: 45),
-  ]) async {
+  ]) => AppLogger.instance.trace('ubus.execDirectCgi', () async {
     if (demoBackend != null) {
       return demoBackend!.execDirectCgi(command, params);
     }
@@ -2655,6 +2935,7 @@ class UbusClient {
       request.contentLength = bytes.length;
       request.add(bytes);
       final response = await request.close().timeout(timeout);
+      AppLogger.instance.event('http.response', {'status': response.statusCode, 'contentLength': response.contentLength});
       final text = await response
           .transform(utf8.decoder)
           .join()
@@ -2669,7 +2950,7 @@ class UbusClient {
       } catch (_) {}
       return null;
     }
-  }
+  });
 
   /// Streams a binary file into router [remotePath] via `/cgi-bin/cgi-upload`.
   Future<Map<String, dynamic>> uploadCgiFile({
@@ -2678,7 +2959,7 @@ class UbusClient {
     required int byteLength,
     String fileName = 'upload.bin',
     String fileMode = '0600',
-  }) async {
+  }) => AppLogger.instance.trace('ubus.uploadCgiFile', () async {
     if (demoBackend != null) {
       return demoBackend!.uploadCgiFile(
         remotePath: remotePath,
@@ -2732,6 +3013,7 @@ class UbusClient {
       final response = await request.close().timeout(
         const Duration(minutes: 2),
       );
+      AppLogger.instance.event('http.response', {'status': response.statusCode, 'contentLength': response.contentLength});
       final text = await response
           .transform(utf8.decoder)
           .join()
@@ -2754,5 +3036,5 @@ class UbusClient {
     } on SocketException catch (e) {
       throw UbusException('文件上传网络失败：${e.osError?.message ?? e.message}');
     }
-  }
+  });
 }

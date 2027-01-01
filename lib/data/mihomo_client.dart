@@ -2,10 +2,59 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'app_logger.dart';
 import 'json_offload.dart';
 import 'models.dart';
 import 'openclash_models.dart';
 import 'security_utils.dart';
+
+enum ControllerProofStage {
+  beforeConnect,
+  connectedPeer,
+  afterResponse,
+  watchdog,
+}
+
+/// Share only work whose fresh observation starts *after* every caller in
+/// the same security phase has arrived. Never return a completed/in-flight
+/// verdict to a later socket. Serialize expensive work on small routers.
+class FreshControllerProofs {
+  FreshControllerProofs(
+    this.verify, {
+    this.batch = const Duration(milliseconds: 6),
+  });
+  final Future<void> Function() verify;
+  final Duration batch;
+  final _waiting = <ControllerProofStage, Completer<void>>{};
+  bool _busy = false;
+  bool get pending => _busy || _waiting.isNotEmpty;
+
+  Future<void> require(ControllerProofStage stage) {
+    final existing = _waiting[stage];
+    if (existing != null) return existing.future;
+    final waiter = Completer<void>();
+    _waiting[stage] = waiter;
+    if (!_busy) {
+      _busy = true;
+      unawaited(_drain());
+    }
+    return waiter.future;
+  }
+
+  Future<void> _drain() async {
+    await Future<void>.delayed(batch);
+    while (_waiting.isNotEmpty) {
+      final group = _waiting.remove(_waiting.keys.first)!;
+      try {
+        await verify();
+        group.complete();
+      } catch (error, stack) {
+        group.completeError(error, stack);
+      }
+    }
+    _busy = false;
+  }
+}
 
 class MihomoException implements Exception {
   const MihomoException(this.message, {this.statusCode});
@@ -33,10 +82,43 @@ class MihomoClient {
       onPinFingerprint: onPinTlsFingerprint,
     );
     _http = HttpClient()
+      ..findProxy = ((_) => 'DIRECT')
       ..connectionTimeout = _connectTimeout
       ..idleTimeout = const Duration(seconds: 15)
       ..maxConnectionsPerHost = 10
       ..badCertificateCallback = _tlsPolicy.verifyBadCertificate;
+  }
+
+  Future<void> Function(ControllerProofStage stage)? authorize;
+  Future<void> _checkOwner(ControllerProofStage stage) async {
+    if (_closed) throw const MihomoException('控制器已断开');
+    await authorize?.call(stage);
+    if (_closed) throw const MihomoException('控制器已断开');
+  }
+
+  // Check the owner after TCP connect, before attaching credentials or
+  // writing a request. The connection is pinned to that peer for this call.
+  Future<void> _prepare(HttpClientRequest request) async {
+    request.followRedirects = false;
+    try {
+      if (authorize != null) {
+        final destination = InternetAddress.tryParse(_baseUri.host);
+        final peer = request.connectionInfo;
+        if (destination == null ||
+            peer == null ||
+            peer.remoteAddress != destination ||
+            peer.remotePort != _baseUri.port) {
+          throw const MihomoException('控制器连接地址与已验证端点不一致');
+        }
+      }
+      await _checkOwner(ControllerProofStage.connectedPeer);
+    } catch (_) {
+      // abort completes done with an exception; a request which was never
+      // handed to the caller must not leak that unobserved future.
+      unawaited(request.done.then<void>((_) {}, onError: (Object _) {}));
+      request.abort();
+      rethrow;
+    }
   }
 
   final Uri _baseUri;
@@ -89,10 +171,7 @@ class MihomoClient {
     final scheme = _baseUri.scheme == 'https' ? 'wss' : 'ws';
     final cleanPath = path.startsWith('/') ? path : '/$path';
     final basePath = _baseUri.path.replaceAll(RegExp(r'/+$'), '');
-    final mergedQuery = <String, String>{
-      ...?query,
-      if (secret.isNotEmpty) 'token': secret,
-    };
+    final mergedQuery = <String, String>{...?query};
     return Uri(
       scheme: scheme,
       host: _baseUri.host,
@@ -116,12 +195,27 @@ class MihomoClient {
     Object? body,
     Duration? timeout,
     bool expectBody = true,
-  }) async {
+  }) => AppLogger.instance.trace('mihomo.requestJson', () async {
     if (_closed) throw const MihomoException('Mihomo 客户端已关闭');
     final uri = _buildHttpUri(path, query, pathSegments);
     final effectiveTimeout = timeout ?? _requestTimeout;
+    if (AppLogger.instance.active) {
+      AppLogger.instance.event('mihomo.request', {
+        'method': method,
+        'timeoutMs': effectiveTimeout.inMilliseconds,
+        'resource': AppLogger.identifier(
+          pathSegments?.firstOrNull ??
+              path.split('/').where((s) => s.isNotEmpty).firstOrNull,
+        ),
+        'queryFields': query?.length,
+        'tls': uri.scheme == 'https',
+        if (body is Map) 'body': AppLogger.summary(body),
+      });
+    }
     try {
+      await _checkOwner(ControllerProofStage.beforeConnect);
       final req = await _http.openUrl(method, uri).timeout(effectiveTimeout);
+      await _prepare(req);
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (secret.isNotEmpty) {
         req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
@@ -133,7 +227,16 @@ class MihomoClient {
         req.add(encoded);
       }
       final resp = await req.close().timeout(effectiveTimeout);
+      AppLogger.instance.event('http.response', {
+        'status': resp.statusCode,
+        'contentLength': resp.contentLength,
+      });
       final text = await utf8.decodeStream(resp).timeout(effectiveTimeout);
+      AppLogger.instance.event('mihomo.response', {
+        'status': resp.statusCode,
+        'chars': text.length,
+      });
+      await _checkOwner(ControllerProofStage.afterResponse);
       if (resp.statusCode == 401 || resp.statusCode == 403) {
         throw MihomoException(
           '控制面板认证失败 (${resp.statusCode})，请检查面板密钥 (Secret)',
@@ -156,7 +259,11 @@ class MihomoClient {
         );
       }
       if (!expectBody || text.trim().isEmpty) return null;
-      return await decodeJsonSmart(text);
+      final decoded = await decodeJsonSmart(text);
+      if (AppLogger.instance.active && decoded is Map) {
+        AppLogger.instance.event('mihomo.decoded', AppLogger.summary(decoded));
+      }
+      return decoded;
     } on MihomoException {
       rethrow;
     } on TimeoutException {
@@ -170,158 +277,180 @@ class MihomoClient {
     } catch (e) {
       throw MihomoException('Mihomo 请求异常：$e');
     }
-  }
+  });
 
   // ==================== Core & Overview ====================
 
-  Future<MihomoVersion> getVersion() async {
-    final data = await _requestJson('GET', '/version');
-    return MihomoVersion.fromJson(asMap(data));
-  }
+  Future<MihomoVersion> getVersion() =>
+      AppLogger.instance.trace('mihomo.getVersion', () async {
+        final data = await _requestJson('GET', '/version');
+        return MihomoVersion.fromJson(asMap(data));
+      });
 
   /// Reads one streaming NDJSON frame from HTTP `GET /memory` as a fallback
   /// when WebSocket `/memory` isn't pushed promptly by the core.
-  Future<MihomoMemorySample?> getMemoryOnce() async {
-    if (_closed) return null;
-    final uri = _buildHttpUri('/memory');
-    HttpClientRequest? req;
-    StreamSubscription<String>? sub;
-    Timer? timer;
-    try {
-      req = await _http.getUrl(uri).timeout(const Duration(seconds: 4));
-      if (secret.isNotEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
-      }
-      final resp = await req.close().timeout(const Duration(seconds: 4));
-      if (resp.statusCode != 200) {
-        unawaited(resp.drain<void>().catchError((_) {}));
-        return null;
-      }
-      final completer = Completer<String?>();
-      sub = resp
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen(
-            (line) {
-              if (line.trim().isNotEmpty && !completer.isCompleted) {
-                completer.complete(line);
-              }
-            },
-            onError: (_) {
-              if (!completer.isCompleted) completer.complete(null);
-            },
-            onDone: () {
-              if (!completer.isCompleted) completer.complete(null);
-            },
-            cancelOnError: true,
+  Future<MihomoMemorySample?> getMemoryOnce() =>
+      AppLogger.instance.trace('mihomo.getMemoryOnce', () async {
+        if (_closed) return null;
+        final uri = _buildHttpUri('/memory');
+        HttpClientRequest? req;
+        StreamSubscription<String>? sub;
+        Timer? timer;
+        try {
+          await _checkOwner(ControllerProofStage.beforeConnect);
+          req = await _http.getUrl(uri).timeout(const Duration(seconds: 4));
+          await _prepare(req);
+          if (secret.isNotEmpty) {
+            req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
+          }
+          final resp = await req.close().timeout(const Duration(seconds: 4));
+          AppLogger.instance.event('http.response', {
+            'status': resp.statusCode,
+            'contentLength': resp.contentLength,
+          });
+          if (resp.statusCode != 200) {
+            unawaited(resp.drain<void>().catchError((_) {}));
+            return null;
+          }
+          final completer = Completer<String?>();
+          sub = resp
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .listen(
+                (line) {
+                  if (line.trim().isNotEmpty && !completer.isCompleted) {
+                    completer.complete(line);
+                  }
+                },
+                onError: (_) {
+                  if (!completer.isCompleted) completer.complete(null);
+                },
+                onDone: () {
+                  if (!completer.isCompleted) completer.complete(null);
+                },
+                cancelOnError: true,
+              );
+          timer = Timer(const Duration(seconds: 3), () {
+            if (!completer.isCompleted) completer.complete(null);
+          });
+          final line = await completer.future;
+          await _checkOwner(ControllerProofStage.afterResponse);
+          if (line == null || line.trim().isEmpty) return null;
+          final m = asMap(jsonDecode(line));
+          return MihomoMemorySample(
+            inuse: asInt(m['inuse'] ?? m['Inuse']) ?? 0,
+            oslimit: asInt(m['oslimit'] ?? m['OSLimit']) ?? 0,
           );
-      timer = Timer(const Duration(seconds: 3), () {
-        if (!completer.isCompleted) completer.complete(null);
+        } catch (_) {
+          try {
+            req?.abort();
+          } catch (_) {}
+          return null;
+        } finally {
+          timer?.cancel();
+          try {
+            await sub?.cancel();
+          } catch (_) {}
+        }
       });
-      final line = await completer.future;
-      if (line == null || line.trim().isEmpty) return null;
-      final m = asMap(jsonDecode(line));
-      return MihomoMemorySample(
-        inuse: asInt(m['inuse'] ?? m['Inuse']) ?? 0,
-        oslimit: asInt(m['oslimit'] ?? m['OSLimit']) ?? 0,
-      );
-    } catch (_) {
-      try {
-        req?.abort();
-      } catch (_) {}
-      return null;
-    } finally {
-      timer?.cancel();
-      try {
-        await sub?.cancel();
-      } catch (_) {}
-    }
-  }
 
-  Future<MihomoConfigs> getConfigs() async {
-    final data = await _requestJson('GET', '/configs');
-    return MihomoConfigs.fromJson(asMap(data));
-  }
+  Future<MihomoConfigs> getConfigs() =>
+      AppLogger.instance.trace('mihomo.getConfigs', () async {
+        final data = await _requestJson('GET', '/configs');
+        return MihomoConfigs.fromJson(asMap(data));
+      });
 
-  Future<void> patchConfigs(Map<String, dynamic> patch) async {
-    await _requestJson('PATCH', '/configs', body: patch, expectBody: false);
-  }
+  Future<void> patchConfigs(Map<String, dynamic> patch) =>
+      AppLogger.instance.trace('mihomo.patchConfigs', () async {
+        await _requestJson('PATCH', '/configs', body: patch, expectBody: false);
+      });
 
-  Future<void> reloadConfig({String? path, bool force = true}) async {
-    await _requestJson(
-      'PUT',
-      '/configs',
-      query: force ? const {'force': 'true'} : null,
-      body: <String, dynamic>{'path': path ?? '', 'payload': ''},
-      expectBody: false,
-      timeout: const Duration(seconds: 20),
-    );
-  }
+  Future<void> reloadConfig({String? path, bool force = true}) =>
+      AppLogger.instance.trace('mihomo.reloadConfig', () async {
+        await _requestJson(
+          'PUT',
+          '/configs',
+          query: force ? const {'force': 'true'} : null,
+          body: <String, dynamic>{'path': path ?? '', 'payload': ''},
+          expectBody: false,
+          timeout: const Duration(seconds: 20),
+        );
+      });
 
-  Future<void> restartCore() async {
-    await _requestJson('POST', '/restart', body: const {}, expectBody: false);
-  }
+  Future<void> restartCore() => AppLogger.instance.trace(
+    'mihomo.restartCore',
+    () async {
+      await _requestJson('POST', '/restart', body: const {}, expectBody: false);
+    },
+  );
 
-  Future<void> upgradeGeo() async {
-    await _requestJson(
-      'POST',
-      '/upgrade/geo',
-      body: const {},
-      expectBody: false,
-      timeout: const Duration(seconds: 45),
-    );
-  }
+  Future<void> upgradeGeo() =>
+      AppLogger.instance.trace('mihomo.upgradeGeo', () async {
+        await _requestJson(
+          'POST',
+          '/upgrade/geo',
+          body: const {},
+          expectBody: false,
+          timeout: const Duration(seconds: 45),
+        );
+      });
 
-  Future<void> flushFakeIpCache() async {
-    await _requestJson('POST', '/cache/fakeip/flush', expectBody: false);
-  }
+  Future<void> flushFakeIpCache() =>
+      AppLogger.instance.trace('mihomo.flushFakeIpCache', () async {
+        await _requestJson('POST', '/cache/fakeip/flush', expectBody: false);
+      });
 
-  Future<void> flushDnsCache() async {
-    await _requestJson('POST', '/cache/dns/flush', expectBody: false);
-  }
+  Future<void> flushDnsCache() =>
+      AppLogger.instance.trace('mihomo.flushDnsCache', () async {
+        await _requestJson('POST', '/cache/dns/flush', expectBody: false);
+      });
 
-  Future<MihomoDnsResult> queryDns(String name, {String type = 'A'}) async {
-    final data = await _requestJson(
-      'GET',
-      '/dns/query',
-      query: {'name': name.trim(), 'type': type.trim().toUpperCase()},
-    );
-    return MihomoDnsResult.fromJson(asMap(data));
-  }
+  Future<MihomoDnsResult> queryDns(String name, {String type = 'A'}) =>
+      AppLogger.instance.trace('mihomo.queryDns', () async {
+        final data = await _requestJson(
+          'GET',
+          '/dns/query',
+          query: {'name': name.trim(), 'type': type.trim().toUpperCase()},
+        );
+        return MihomoDnsResult.fromJson(asMap(data));
+      });
 
   // ==================== Proxies & Providers ====================
 
-  Future<Map<String, MihomoProxyNode>> getProxies() async {
-    final data = await _requestJson('GET', '/proxies');
-    final raw = asMap(asMap(data)['proxies']);
-    final out = <String, MihomoProxyNode>{};
-    raw.forEach((key, value) {
-      if (value is Map) {
-        out[key] = MihomoProxyNode.fromJson(key, asMap(value));
-      }
-    });
-    return out;
-  }
+  Future<Map<String, MihomoProxyNode>> getProxies() =>
+      AppLogger.instance.trace('mihomo.getProxies', () async {
+        final data = await _requestJson('GET', '/proxies');
+        final raw = asMap(asMap(data)['proxies']);
+        final out = <String, MihomoProxyNode>{};
+        raw.forEach((key, value) {
+          if (value is Map) {
+            out[key] = MihomoProxyNode.fromJson(key, asMap(value));
+          }
+        });
+        return out;
+      });
 
-  Future<void> selectProxy(String groupName, String proxyName) async {
-    await _requestJson(
-      'PUT',
-      '',
-      pathSegments: ['proxies', groupName],
-      body: {'name': proxyName},
-      expectBody: false,
-    );
-  }
+  Future<void> selectProxy(String groupName, String proxyName) =>
+      AppLogger.instance.trace('mihomo.selectProxy', () async {
+        await _requestJson(
+          'PUT',
+          '',
+          pathSegments: ['proxies', groupName],
+          body: {'name': proxyName},
+          expectBody: false,
+        );
+      });
 
   /// Clears fixed selection on URLTest / Fallback / Smart group (Mihomo API).
-  Future<void> unfixProxyGroup(String groupName) async {
-    await _requestJson(
-      'DELETE',
-      '',
-      pathSegments: ['proxies', groupName],
-      expectBody: false,
-    );
-  }
+  Future<void> unfixProxyGroup(String groupName) =>
+      AppLogger.instance.trace('mihomo.unfixProxyGroup', () async {
+        await _requestJson(
+          'DELETE',
+          '',
+          pathSegments: ['proxies', groupName],
+          expectBody: false,
+        );
+      });
 
   String? lastDelayErrorMessage;
 
@@ -342,7 +471,7 @@ class MihomoClient {
     required String testUrl,
     int timeoutMs = 5000,
     String? expectedStatus,
-  }) async {
+  }) => AppLogger.instance.trace('mihomo.testProxyDelay', () async {
     lastDelayErrorMessage = null;
     try {
       final data = await _requestJson(
@@ -365,7 +494,7 @@ class MihomoClient {
       }
       rethrow;
     }
-  }
+  });
 
   /// Tests a single proxy-provider node delay via
   /// `GET /providers/proxies/{providerName}/{proxyName}/healthcheck`.
@@ -378,7 +507,7 @@ class MihomoClient {
     required String testUrl,
     int timeoutMs = 5000,
     String? expectedStatus,
-  }) async {
+  }) => AppLogger.instance.trace('mihomo.testProviderProxyDelay', () async {
     lastDelayErrorMessage = null;
     try {
       final data = await _requestJson(
@@ -408,7 +537,7 @@ class MihomoClient {
       }
       rethrow;
     }
-  }
+  });
 
   /// Uses Mihomo's native `/group/{name}/delay` endpoint to test an entire group
   /// in one round trip. Throws if the core does not support this endpoint so
@@ -418,7 +547,7 @@ class MihomoClient {
     required String testUrl,
     int timeoutMs = 5000,
     String? expectedStatus,
-  }) async {
+  }) => AppLogger.instance.trace('mihomo.testGroupDelay', () async {
     final data = await _requestJson(
       'GET',
       '',
@@ -437,40 +566,44 @@ class MihomoClient {
       result[k] = _normalizeDelay(asInt(v));
     });
     return result;
-  }
+  });
 
-  Future<List<MihomoProxyProvider>> getProxyProviders() async {
-    final data = await _requestJson('GET', '/providers/proxies');
-    final raw = asMap(asMap(data)['providers']);
-    final out = <MihomoProxyProvider>[];
-    raw.forEach((key, value) {
-      if (value is Map) {
-        final m = asMap(value);
-        final vehicle = (asStr(m['vehicleType']) ?? '').toLowerCase();
-        // Exclude Mihomo's implicit "Compatible" pseudo-provider (same as Zashboard).
-        if (vehicle == 'compatible') return;
-        out.add(MihomoProxyProvider.fromJson(key, m));
-      }
-    });
-    out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    return out;
-  }
+  Future<List<MihomoProxyProvider>> getProxyProviders() =>
+      AppLogger.instance.trace('mihomo.getProxyProviders', () async {
+        final data = await _requestJson('GET', '/providers/proxies');
+        final raw = asMap(asMap(data)['providers']);
+        final out = <MihomoProxyProvider>[];
+        raw.forEach((key, value) {
+          if (value is Map) {
+            final m = asMap(value);
+            final vehicle = (asStr(m['vehicleType']) ?? '').toLowerCase();
+            // Exclude Mihomo's implicit "Compatible" pseudo-provider (same as Zashboard).
+            if (vehicle == 'compatible') return;
+            out.add(MihomoProxyProvider.fromJson(key, m));
+          }
+        });
+        out.sort(
+          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+        );
+        return out;
+      });
 
-  Future<void> updateProxyProvider(String providerName) async {
-    await _requestJson(
-      'PUT',
-      '',
-      pathSegments: ['providers', 'proxies', providerName],
-      expectBody: false,
-      timeout: const Duration(seconds: 30),
-    );
-  }
+  Future<void> updateProxyProvider(String providerName) =>
+      AppLogger.instance.trace('mihomo.updateProxyProvider', () async {
+        await _requestJson(
+          'PUT',
+          '',
+          pathSegments: ['providers', 'proxies', providerName],
+          expectBody: false,
+          timeout: const Duration(seconds: 30),
+        );
+      });
 
   Future<void> healthcheckProxyProvider(
     String providerName, {
     String? testUrl,
     int timeoutMs = 5000,
-  }) async {
+  }) => AppLogger.instance.trace('mihomo.healthcheckProxyProvider', () async {
     await _requestJson(
       'GET',
       '',
@@ -482,65 +615,79 @@ class MihomoClient {
       expectBody: false,
       timeout: Duration(milliseconds: timeoutMs + 10000),
     );
-  }
+  });
 
   // ==================== Rules & Rule Providers ====================
 
-  Future<List<MihomoRule>> getRules() async {
-    final data = await _requestJson('GET', '/rules');
-    final list = asList(asMap(data)['rules']);
-    final out = <MihomoRule>[];
-    for (var i = 0; i < list.length; i++) {
-      final item = list[i];
-      if (item is Map) {
-        out.add(MihomoRule.fromJson(i + 1, asMap(item)));
-      }
-    }
-    return out;
-  }
+  // Some Clash-compatible cores (including sing-box) return null rather
+  // than an actual rule list. Do not misrepresent that as a zero-rule router.
+  bool rulesUnreported = false;
 
-  Future<List<MihomoRuleProvider>> getRuleProviders() async {
-    final data = await _requestJson('GET', '/providers/rules');
-    final raw = asMap(asMap(data)['providers']);
-    final out = <MihomoRuleProvider>[];
-    raw.forEach((key, value) {
-      if (value is Map) {
-        out.add(MihomoRuleProvider.fromJson(key, asMap(value)));
-      }
-    });
-    out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    return out;
-  }
+  Future<List<MihomoRule>> getRules() =>
+      AppLogger.instance.trace('mihomo.getRules', () async {
+        final data = await _requestJson('GET', '/rules');
+        final raw = asMap(data)['rules'];
+        rulesUnreported = raw is! List;
+        final list = asList(raw);
+        final out = <MihomoRule>[];
+        for (var i = 0; i < list.length; i++) {
+          final item = list[i];
+          if (item is Map) {
+            out.add(MihomoRule.fromJson(i + 1, asMap(item)));
+          }
+        }
+        return out;
+      });
 
-  Future<void> updateRuleProvider(String providerName) async {
-    await _requestJson(
-      'PUT',
-      '',
-      pathSegments: ['providers', 'rules', providerName],
-      expectBody: false,
-      timeout: const Duration(seconds: 30),
-    );
-  }
+  Future<List<MihomoRuleProvider>> getRuleProviders() =>
+      AppLogger.instance.trace('mihomo.getRuleProviders', () async {
+        final data = await _requestJson('GET', '/providers/rules');
+        final raw = asMap(asMap(data)['providers']);
+        final out = <MihomoRuleProvider>[];
+        raw.forEach((key, value) {
+          if (value is Map) {
+            out.add(MihomoRuleProvider.fromJson(key, asMap(value)));
+          }
+        });
+        out.sort(
+          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+        );
+        return out;
+      });
+
+  Future<void> updateRuleProvider(String providerName) =>
+      AppLogger.instance.trace('mihomo.updateRuleProvider', () async {
+        await _requestJson(
+          'PUT',
+          '',
+          pathSegments: ['providers', 'rules', providerName],
+          expectBody: false,
+          timeout: const Duration(seconds: 30),
+        );
+      });
 
   // ==================== Connections ====================
 
-  Future<MihomoConnectionsSnapshot> getConnections() async {
-    final data = await _requestJson('GET', '/connections');
-    return MihomoConnectionsSnapshot.fromJson(asMap(data));
-  }
+  Future<MihomoConnectionsSnapshot> getConnections() =>
+      AppLogger.instance.trace('mihomo.getConnections', () async {
+        final data = await _requestJson('GET', '/connections');
+        return MihomoConnectionsSnapshot.fromJson(asMap(data));
+      });
 
-  Future<void> closeAllConnections() async {
-    await _requestJson('DELETE', '/connections', expectBody: false);
-  }
+  Future<void> closeAllConnections() =>
+      AppLogger.instance.trace('mihomo.closeAllConnections', () async {
+        await _requestJson('DELETE', '/connections', expectBody: false);
+      });
 
-  Future<void> closeConnection(String id) async {
-    await _requestJson(
-      'DELETE',
-      '',
-      pathSegments: ['connections', id],
-      expectBody: false,
-    );
-  }
+  Future<void> closeConnection(String id) =>
+      AppLogger.instance.trace('mihomo.closeConnection', () async {
+        await _requestJson(
+          'DELETE',
+          '',
+          pathSegments: ['connections', id],
+          expectBody: false,
+        );
+      });
 
   // ==================== WebSocket Streams ====================
 
@@ -556,29 +703,34 @@ class MihomoClient {
   Future<WebSocket> _openSocket(
     String path, [
     Map<String, String>? query,
-  ]) async {
+  ]) => AppLogger.instance.trace('mihomo.openSocket', () async {
     if (_closed) throw const MihomoException('Mihomo 客户端已关闭');
+    AppLogger.instance.event('mihomo.ws.connect', {'resource': path});
     final uri = _buildWsUri(path, query);
+    await _checkOwner(ControllerProofStage.beforeConnect);
     var timedOutOrClosed = false;
     final connectFuture = WebSocket.connect(
       uri.toString(),
       headers: _wsHeaders(),
-      customClient: _http,
+      customClient: _UpgradeClient(_http, _prepare),
     );
     // Ensure a late handshake that resolves after timeout or client close is
     // immediately closed instead of leaking an unreferenced WebSocket.
     unawaited(
-      connectFuture.then(
-        (ws) {
-          if (timedOutOrClosed || _closed) {
-            unawaited(ws.close().catchError((_) {}));
-          }
-        },
-        onError: (_) {},
-      ),
+      connectFuture.then((ws) {
+        if (timedOutOrClosed || _closed) {
+          unawaited(ws.close().catchError((_) {}));
+        }
+      }, onError: (_) {}),
     );
     try {
       final ws = await connectFuture.timeout(_connectTimeout);
+      try {
+        await _checkOwner(ControllerProofStage.afterResponse);
+      } catch (_) {
+        unawaited(ws.close());
+        rethrow;
+      }
       if (_closed) {
         timedOutOrClosed = true;
         unawaited(ws.close().catchError((_) {}));
@@ -589,11 +741,29 @@ class MihomoClient {
       timedOutOrClosed = true;
       rethrow;
     }
-  }
+  });
 
   void close() {
     if (_closed) return;
     _closed = true;
     _http.close(force: true);
   }
+}
+
+/// WebSocket.connect calls openUrl and otherwise follows HTTP redirects.
+/// Keep the TLS policy of the original client and guard the upgrade itself.
+class _UpgradeClient implements HttpClient {
+  _UpgradeClient(this.client, this.prepare);
+  final HttpClient client;
+  final Future<void> Function(HttpClientRequest) prepare;
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    final request = await client.openUrl(method, url);
+    await prepare(request);
+    return request;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

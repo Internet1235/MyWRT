@@ -659,10 +659,7 @@ Future<void> showErrorCodeDialog(
   final hint = ErrorCodeHint.resolve(message, explicitCode: code);
   if (hint == null) return;
 
-  AppLogger.instance.warn(
-    'ErrorDialog',
-    tr("弹出错误提示 [{0}] {1} | {2}", [hint.codeLabel, hint.title, message.trim()]),
-  );
+  AppLogger.instance.event('ui.errorDialog', {'code': hint.codeLabel});
   _errorCodeDialogOpen = true;
   try {
     if (IOSControl.enabled) {

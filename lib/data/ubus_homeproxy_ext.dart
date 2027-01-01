@@ -1,3 +1,4 @@
+import 'app_logger.dart';
 import 'homeproxy_models.dart';
 import 'models.dart';
 import 'ubus_client.dart';
@@ -11,37 +12,19 @@ extension UbusHomeProxyExtensions on UbusClient {
   static const _uciConfig = 'homeproxy';
   static const _runDir = '/var/run/homeproxy';
 
-  Future<({bool clientRunning, bool serverRunning, bool known})>
-  _fetchHomeProxyInstanceState() async {
-    try {
-      final res = await call('service', 'list', {'name': _uciConfig});
-      final hp = asMap(res[_uciConfig]);
-      if (hp.isEmpty) {
-        return (clientRunning: false, serverRunning: false, known: false);
-      }
-      final instances = asMap(hp['instances']);
-      final client = asMap(instances['sing-box-c']);
-      final server = asMap(instances['sing-box-s']);
-      return (
-        clientRunning: asBool(client['running']),
-        serverRunning: asBool(server['running']),
-        known: true,
-      );
-    } catch (_) {
-      return (clientRunning: false, serverRunning: false, known: false);
-    }
-  }
+  Future<HomeProxyProcessStatus> _fetchHomeProxyInstanceState() =>
+      fetchHomeProxyProcessStatus();
 
-  Future<HomeProxyFeatures> fetchHomeProxyFeatures() async {
+  Future<HomeProxyFeatures> fetchHomeProxyFeatures() => AppLogger.instance.trace('homeproxy.fetchHomeProxyFeatures', () async {
     try {
       final res = await call('luci.homeproxy', 'singbox_get_features');
       return HomeProxyFeatures.fromJson(res);
     } catch (_) {
       return const HomeProxyFeatures();
     }
-  }
+  });
 
-  Future<List<HomeProxyResourceInfo>> fetchHomeProxyResources() async {
+  Future<List<HomeProxyResourceInfo>> fetchHomeProxyResources() => AppLogger.instance.trace('homeproxy.fetchHomeProxyResources', () async {
     final futures = <Future<HomeProxyResourceInfo>>[
       for (final (type, label) in HomeProxyResourceInfo.allTypes)
         call('luci.homeproxy', 'resources_get_version', {'type': type})
@@ -64,12 +47,12 @@ extension UbusHomeProxyExtensions on UbusClient {
             ),
     ];
     return Future.wait(futures);
-  }
+  });
 
   Future<HomeProxySummary> fetchHomeProxySummary(
     List<RouterService> services, {
     HomeProxySummary? previous,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.fetchHomeProxySummary', () async {
     RouterService? svc;
     for (final s in services) {
       if (s.name == _uciConfig) {
@@ -82,7 +65,9 @@ extension UbusHomeProxyExtensions on UbusClient {
       return const HomeProxySummary(installed: false);
     }
 
-    final instFuture = _fetchHomeProxyInstanceState();
+    final instFuture = svc?.homeProxyStatus != null
+        ? Future.value(svc!.homeProxyStatus!)
+        : _fetchHomeProxyInstanceState();
     final needCore = (previous?.coreVersion ?? '').isEmpty;
     final featuresFuture = needCore
         ? fetchHomeProxyFeatures()
@@ -104,12 +89,12 @@ extension UbusHomeProxyExtensions on UbusClient {
       version: version,
       resources: const [],
     ).toSummary();
-  }
+  });
 
   Future<HomeProxyConfig> fetchHomeProxyConfig({
     HomeProxyConfig? previous,
     bool includeStatic = true,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.fetchHomeProxyConfig', () async {
     final reuseStatic = !includeStatic && previous != null && previous.installed;
     final servicesFuture = reuseStatic
         ? Future.value(<RouterService>[
@@ -121,7 +106,13 @@ extension UbusHomeProxyExtensions on UbusClient {
           ])
         : fetchServices().catchError((_) => const <RouterService>[]);
     final valuesFuture = tryUciGet(_uciConfig);
-    final instFuture = _fetchHomeProxyInstanceState();
+    final instFuture = reuseStatic
+        ? _fetchHomeProxyInstanceState()
+        : servicesFuture.then((services) {
+            final state = services.where((s) => s.name == _uciConfig)
+                .firstOrNull?.homeProxyStatus;
+            return state == null ? _fetchHomeProxyInstanceState() : Future.value(state);
+          });
     final featuresFuture = (reuseStatic && previous.features.loaded)
         ? Future.value(previous.features)
         : fetchHomeProxyFeatures();
@@ -148,7 +139,7 @@ extension UbusHomeProxyExtensions on UbusClient {
       version: await verFuture,
       resources: await resFuture,
     );
-  }
+  });
 
   static List<String> _readStringList(Object? raw) {
     if (raw is List) {
@@ -166,7 +157,7 @@ extension UbusHomeProxyExtensions on UbusClient {
   HomeProxyConfig _parseConfigFromUci({
     required Map<String, dynamic> values,
     required RouterService? svc,
-    required ({bool clientRunning, bool serverRunning, bool known}) inst,
+    required HomeProxyProcessStatus inst,
     required HomeProxyFeatures features,
     required String? version,
     required List<HomeProxyResourceInfo> resources,
@@ -233,13 +224,12 @@ extension UbusHomeProxyExtensions on UbusClient {
     });
 
     final installed = svc != null || values.isNotEmpty;
-    final running = inst.known
-        ? inst.clientRunning
-        : (svc != null ? svc.running : false);
+    final running = inst.known && inst.clientRunning;
 
     return HomeProxyConfig(
       installed: installed,
       running: running,
+      statusKnown: inst.known,
       serverRunning: inst.known && inst.serverRunning,
       enabled: svc?.enabled ?? false,
       version: version,
@@ -281,39 +271,43 @@ extension UbusHomeProxyExtensions on UbusClient {
   Future<void> controlHomeProxyService(String action) =>
       controlService(_uciConfig, action);
 
+  // uciCommit can use the authorized uci.apply fallback, which already
+  // restarts the service. Keep all post-commit writers on one restart policy.
+  Future<void> _restartAfterCommit(bool restart) async {
+    if (restart && !lastUciCommitTriggeredReload) {
+      await controlHomeProxyService('restart');
+    }
+  }
+
   Future<void> selectHomeProxyNode({
     String? mainNode,
     String? mainUdpNode,
     bool restart = true,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.selectHomeProxyNode', () async {
     final updates = <String, dynamic>{
       'main_node': ?mainNode,
       'main_udp_node': ?mainUdpNode,
     };
     if (updates.isEmpty) return;
     await uciSetAndCommit(_uciConfig, 'config', updates);
-    if (restart && !lastUciCommitTriggeredReload) {
-      await controlService(_uciConfig, 'restart');
-    }
-  }
+    await _restartAfterCommit(restart);
+  });
 
   Future<void> setHomeProxyRoutingMode(
     String routingMode, {
     bool restart = true,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.setHomeProxyRoutingMode', () async {
     await uciSetAndCommit(_uciConfig, 'config', {'routing_mode': routingMode});
-    if (restart && !lastUciCommitTriggeredReload) {
-      await controlService(_uciConfig, 'restart');
-    }
-  }
+    await _restartAfterCommit(restart);
+  });
 
-  Future<void> _tryDeleteOption(String section, String option) async {
+  Future<void> _tryDeleteOption(String section, String option) => AppLogger.instance.trace('homeproxy.tryDeleteOption', () async {
     try {
       await uciDeleteOptionOrSection(_uciConfig, section, option: option);
     } on UbusException catch (e) {
       if (e.code != 4 && e.code != 5) rethrow;
     }
-  }
+  });
 
   /// Saves TCP (`main_urltest_*`) or UDP (`main_udp_urltest_*`) URLTest group
   /// configuration in `homeproxy.config`.
@@ -324,7 +318,7 @@ extension UbusHomeProxyExtensions on UbusClient {
     String tolerance = '',
     bool activateUrltest = false,
     bool restart = true,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.saveHomeProxyUrltestConfig', () async {
     final prefix = isUdp ? 'main_udp_urltest' : 'main_urltest';
     final cleanNodes = nodeIds
         .map((e) => e.trim())
@@ -353,23 +347,19 @@ extension UbusHomeProxyExtensions on UbusClient {
       await _tryDeleteOption('config', '${prefix}_tolerance');
     }
     await uciCommit(_uciConfig);
-    if (restart && !lastUciCommitTriggeredReload) {
-      await controlService(_uciConfig, 'restart');
-    }
-  }
+    await _restartAfterCommit(restart);
+  });
 
   /// Sets `homeproxy.routing.default_outbound` used in `custom` routing mode.
   Future<void> setHomeProxyDefaultOutbound(
     String outbound, {
     bool restart = true,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.setHomeProxyDefaultOutbound', () async {
     await uciSetAndCommit(_uciConfig, 'routing', {
       'default_outbound': outbound.trim(),
     });
-    if (restart && !lastUciCommitTriggeredReload) {
-      await controlService(_uciConfig, 'restart');
-    }
-  }
+    await _restartAfterCommit(restart);
+  });
 
   /// Creates or updates a `config routing_node` outbound group section used in
   /// HomeProxy's `custom` routing mode.
@@ -383,7 +373,7 @@ extension UbusHomeProxyExtensions on UbusClient {
     String urltestInterval = '',
     String urltestTolerance = '',
     bool restart = true,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.saveHomeProxyRoutingNode', () async {
     final cleanLabel = label.trim();
     final cleanNode = node.trim();
     final cleanOutbound = cleanNode == 'urltest' ? '' : outbound.trim();
@@ -429,25 +419,21 @@ extension UbusHomeProxyExtensions on UbusClient {
       await _tryDeleteOption(targetSection, 'urltest_tolerance');
     }
     await uciCommit(_uciConfig);
-    if (restart && !lastUciCommitTriggeredReload) {
-      await controlService(_uciConfig, 'restart');
-    }
+    await _restartAfterCommit(restart);
     return targetSection;
-  }
+  });
 
   /// Toggles `enabled` on an existing `config routing_node` section.
   Future<void> toggleHomeProxyRoutingNode(
     String section,
     bool enabled, {
     bool restart = true,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.toggleHomeProxyRoutingNode', () async {
     await uciSetAndCommit(_uciConfig, section, {
       'enabled': enabled ? '1' : '0',
     });
-    if (restart && !lastUciCommitTriggeredReload) {
-      await controlService(_uciConfig, 'restart');
-    }
-  }
+    await _restartAfterCommit(restart);
+  });
 
   /// Deletes a `config routing_node` section (and falls back `default_outbound`
   /// to `direct-out` if it pointed at the removed section).
@@ -455,7 +441,7 @@ extension UbusHomeProxyExtensions on UbusClient {
     String section, {
     required HomeProxyConfig config,
     bool restart = true,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.deleteHomeProxyRoutingNode', () async {
     await uciDeleteOptionOrSection(_uciConfig, section);
     if (config.defaultOutbound == section) {
       await uciSetValues(_uciConfig, 'routing', {
@@ -463,10 +449,8 @@ extension UbusHomeProxyExtensions on UbusClient {
       });
     }
     await uciCommit(_uciConfig);
-    if (restart && !lastUciCommitTriggeredReload) {
-      await controlService(_uciConfig, 'restart');
-    }
-  }
+    await _restartAfterCommit(restart);
+  });
 
   Future<void> saveHomeProxySettings({
     required String proxyMode,
@@ -476,7 +460,7 @@ extension UbusHomeProxyExtensions on UbusClient {
     required bool ipv6Support,
     required String logLevel,
     bool restart = true,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.saveHomeProxySettings', () async {
     await uciSetValues(_uciConfig, 'config', {
       'proxy_mode': proxyMode,
       'routing_port': routingPort.trim(),
@@ -488,10 +472,8 @@ extension UbusHomeProxyExtensions on UbusClient {
       'log_level': logLevel,
     });
     await uciCommit(_uciConfig);
-    if (restart && !lastUciCommitTriggeredReload) {
-      await controlService(_uciConfig, 'restart');
-    }
-  }
+    await _restartAfterCommit(restart);
+  });
 
   Future<void> saveHomeProxySubscriptions({
     required List<String> urls,
@@ -500,7 +482,7 @@ extension UbusHomeProxyExtensions on UbusClient {
     required bool updateViaProxy,
     required bool allowInsecure,
     required String filterNodes,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.saveHomeProxySubscriptions', () async {
     final cleanUrls = urls
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
@@ -517,20 +499,12 @@ extension UbusHomeProxyExtensions on UbusClient {
     };
     await uciSetValues(_uciConfig, 'subscription', values);
     if (cleanUrls.isEmpty) {
-      try {
-        await uciDeleteOptionOrSection(
-          _uciConfig,
-          'subscription',
-          option: 'subscription_url',
-        );
-      } on UbusException catch (e) {
-        if (e.code != 4 && e.code != 5) rethrow;
-      }
+      await _tryDeleteOption('subscription', 'subscription_url');
     }
     await uciCommit(_uciConfig);
-  }
+  });
 
-  Future<String> updateHomeProxySubscriptions() async {
+  Future<String> updateHomeProxySubscriptions() => AppLogger.instance.trace('homeproxy.updateHomeProxySubscriptions', () async {
     final res = await execCommand(
       '/etc/homeproxy/scripts/update_subscriptions.uc',
     );
@@ -545,9 +519,9 @@ extension UbusHomeProxyExtensions on UbusClient {
       );
     }
     return combined.isEmpty ? '订阅更新任务已执行' : combined;
-  }
+  });
 
-  Future<int> removeHomeProxySubscriptionNodes(HomeProxyConfig config) async {
+  Future<int> removeHomeProxySubscriptionNodes(HomeProxyConfig config) => AppLogger.instance.trace('homeproxy.removeHomeProxySubscriptionNodes', () async {
     final subSections = config.nodes
         .where((n) => n.groupHash.isNotEmpty)
         .map((n) => n.section)
@@ -565,20 +539,20 @@ extension UbusHomeProxyExtensions on UbusClient {
     }
     await uciCommit(_uciConfig);
     return subSections.length;
-  }
+  });
 
   /// Checks connectivity for `'baidu'` or `'google'` via `luci.homeproxy.connection_check`.
-  Future<bool> checkHomeProxyConnection(String site) async {
+  Future<bool> checkHomeProxyConnection(String site) => AppLogger.instance.trace('homeproxy.checkHomeProxyConnection', () async {
     final res = await call('luci.homeproxy', 'connection_check', {
       'site': site,
     });
     return asBool(res['result']);
-  }
+  });
 
   /// Triggers rule resource update via `luci.homeproxy.resources_update`.
   Future<({bool ok, int status, String message})> updateHomeProxyResource(
     String type,
-  ) async {
+  ) => AppLogger.instance.trace('homeproxy.updateHomeProxyResource', () async {
     final res = await call('luci.homeproxy', 'resources_update', {
       'type': type,
     });
@@ -590,12 +564,12 @@ extension UbusHomeProxyExtensions on UbusClient {
       1 => (ok: false, status: 1, message: '更新失败，请检查网络'),
       _ => (ok: false, status: status, message: asStr(res['error']) ?? '未知错误'),
     };
-  }
+  });
 
   Future<List<String>> fetchHomeProxyRunLog({
     String type = 'homeproxy', // homeproxy | sing-box-c | sing-box-s
     int maxLines = 200,
-  }) async {
+  }) => AppLogger.instance.trace('homeproxy.fetchHomeProxyRunLog', () async {
     final raw = await tryReadTextFile('$_runDir/$type.log');
     if (raw == null) return const [];
     final lines = raw
@@ -607,9 +581,9 @@ extension UbusHomeProxyExtensions on UbusClient {
       return lines.sublist(lines.length - maxLines);
     }
     return lines;
-  }
+  });
 
-  Future<void> clearHomeProxyRunLog({String type = 'homeproxy'}) async {
+  Future<void> clearHomeProxyRunLog({String type = 'homeproxy'}) => AppLogger.instance.trace('homeproxy.clearHomeProxyRunLog', () async {
     try {
       final res = await call('luci.homeproxy', 'log_clean', {'type': type});
       if (asBool(res['result'])) return;
@@ -620,7 +594,7 @@ extension UbusHomeProxyExtensions on UbusClient {
         ': > $_runDir/$type.log 2>/dev/null || true',
       ]);
     }
-  }
+  });
 
   Future<int> probeHomeProxyNodeLatency(HomeProxyNode node) =>
       probeTcpLatency(node.address, node.port, mockKey: node.section);

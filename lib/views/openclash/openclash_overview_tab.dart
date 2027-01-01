@@ -9,11 +9,13 @@ import 'package:prism_ui/prism_ui.dart' as ui;
 import '../../data/format_utils.dart';
 import '../../data/openclash_controller.dart';
 import '../../data/openclash_models.dart';
+import '../../ui/plugin_brand.dart';
 import '../../ui/app_icons.dart';
 import '../../ui/dashboard_chrome.dart';
 import '../../ui/perf_utils.dart';
 import 'flclash_components.dart';
 import 'openclash_sheets.dart';
+
 import 'package:maofan_router/ui/language.dart';
 
 /// Tab 0: OpenClash Overview & LuCI Homepage Controls (FlClash Hero + Zashboard Overview).
@@ -90,19 +92,27 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
   }
 
   Future<void> _toggleService() async {
-    final running = widget.ctrl.uci.running;
+    final ctrl = widget.ctrl;
+    final expected = ctrl.plugin;
+    final running = ctrl.serviceRunning;
+    if (!ctrl.serviceStatusKnown) return;
     if (running) {
       final ok = await showConfirmDialog(
         context,
-        title: tr("停止 OpenClash"),
-        message: tr("确定要停止路由器上的 OpenClash 代理服务吗？"),
+        title: ctrl.isPlugin ? tr("停止服务") : tr("停止 OpenClash"),
+        message: ctrl.isPlugin
+            ? tr("确定要停止此服务吗？")
+            : tr("确定要停止路由器上的 OpenClash 代理服务吗？"),
         confirmLabel: tr("停止"),
         destructive: true,
       );
       if (!ok || !mounted) return;
     }
     setState(() => _serviceBusy = true);
-    final res = await widget.ctrl.controlService(running ? 'stop' : 'start');
+    final res = await ctrl.controlService(
+      running ? 'stop' : 'start',
+      expectedPlugin: expected,
+    );
     if (mounted) {
       setState(() => _serviceBusy = false);
       showActionToast(context, res);
@@ -111,7 +121,10 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
 
   Future<void> _restartService() async {
     setState(() => _serviceBusy = true);
-    final res = await widget.ctrl.controlService('restart');
+    final res = await widget.ctrl.controlService(
+      'restart',
+      expectedPlugin: widget.ctrl.plugin,
+    );
     if (mounted) {
       setState(() => _serviceBusy = false);
       showActionToast(context, res);
@@ -148,7 +161,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
           padding: EdgeInsets.fromLTRB(16, topPad + 8, 16, 114),
           children: [
             // 0. Auto-Update Available Banner Strip (Item 12)
-            if (ctrl.hasAnyUpdate) ...[
+            if (!ctrl.isPlugin && ctrl.hasAnyUpdate) ...[
               _buildUpdateBanner(context, ctrl),
               const SizedBox(height: 12),
             ],
@@ -158,62 +171,104 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
             const SizedBox(height: 12),
 
             // Connection troubleshooting banner when service runs but Mihomo API unreachable
-            if (uci.running && !ctrl.mihomoConnected && !ctrl.connectingMihomo) ...[
-              _buildConnectErrorBanner(context, ctrl),
+            if (ctrl.serviceRunning &&
+                !ctrl.mihomoConnected &&
+                !ctrl.connectingMihomo) ...[
+              if (ctrl.isPlugin)
+                DashboardCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
+                    children: [
+                      Text(
+                        tr('面板未连接'),
+                        style: ui.AppTextStyle.headline.of(context),
+                      ),
+                      Text(ctrl.mihomoError ?? tr('未确认控制器归属或未启用 API')),
+                      ui.TonalButton(
+                        label: tr("重连"),
+                        size: ui.TonalButtonSize.section,
+                        onPressed: () =>
+                            unawaited(ctrl.refreshAll(showIndicator: true)),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                _buildConnectErrorBanner(context, ctrl),
               const SizedBox(height: 12),
             ],
 
-            // 2. Outbound Mode Switcher (Rule / Global / Direct)
-            DashboardCard(
-              radius: 24,
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 10,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        spacing: 6,
-                        children: [
-                          ui.GlyphIcon(
-                            AppIcons.rules,
-                            size: 16,
-                            color: context.colorScheme.primary,
-                          ),
-                          Text(
-                            tr("出站模式"),
-                            style: ui.AppTextStyle.footnote.of(
-                              context,
-                              emphasized: true,
+            // Nikki mode changes are live API calls only.
+            if (!ctrl.isPlugin || ctrl.mihomoConnected)
+              DashboardCard(
+                radius: 24,
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 10,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          spacing: 6,
+                          children: [
+                            ui.GlyphIcon(
+                              AppIcons.rules,
+                              size: 16,
+                              color: context.colorScheme.primary,
                             ),
-                          ),
+                            Text(
+                              tr("出站模式"),
+                              style: ui.AppTextStyle.footnote.of(
+                                context,
+                                emphasized: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          ctrl.plugin?.core ?? uci.enModeLabel,
+                          style: ui.AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(
+                                color: context.colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                      ],
+                    ),
+                    if (ctrl.outboundModes.length > 1)
+                      ui.SegmentedControl<String>(
+                        value: ctrl.isMomo
+                            ? ctrl.outboundModes.firstWhere(
+                                (m) =>
+                                    m.toLowerCase() ==
+                                    ctrl.configs.mode.toLowerCase(),
+                                orElse: () => ctrl.outboundModes.first,
+                              )
+                            : (mode == 'global' || mode == 'direct')
+                            ? mode
+                            : 'rule',
+                        onChanged: (v) async {
+                          final res = await ctrl.setOutboundMode(v);
+                          if (context.mounted) showActionToast(context, res);
+                        },
+                        segments: [
+                          for (final m in ctrl.outboundModes)
+                            (m, _modeLabel(m)),
                         ],
+                      )
+                    else
+                      KeyValueRow(
+                        label: tr("当前模式"),
+                        value: ctrl.configs.mode.isEmpty
+                            ? '—'
+                            : _modeLabel(ctrl.configs.mode),
                       ),
-                      Text(
-                        uci.enModeLabel,
-                        style: ui.AppTextStyle.caption1
-                            .of(context)
-                            .copyWith(color: context.colorScheme.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                  ui.SegmentedControl<String>(
-                    value: (mode == 'global' || mode == 'direct') ? mode : 'rule',
-                    onChanged: (v) async {
-                      final res = await ctrl.setOutboundMode(v);
-                      if (context.mounted) showActionToast(context, res);
-                    },
-                    segments: [
-                      ('rule', tr("规则")),
-                      ('global', tr("全局")),
-                      ('direct', tr("直连")),
-                    ],
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
             const SizedBox(height: 12),
 
             // 3. Zashboard Live Speed & Memory Card (scoped telemetry rebuild only!)
@@ -257,7 +312,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
             ],
 
             // 5. Zashboard Proxy Provider Subscription Quota Cards
-            if (providers.isNotEmpty) ...[
+            if (providers.isNotEmpty && ctrl.supportsProviderActions) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
                 child: Row(
@@ -267,10 +322,13 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                       tr("订阅流量概览"),
                       style: ui.AppTextStyle.footnote
                           .of(context, emphasized: true)
-                          .copyWith(color: context.colorScheme.onSurfaceVariant),
+                          .copyWith(
+                            color: context.colorScheme.onSurfaceVariant,
+                          ),
                     ),
                     ui.PressRegion(
-                      onTap: () => showOpenClashProxyProvidersSheet(context, ctrl),
+                      onTap: () =>
+                          showOpenClashProxyProvidersSheet(context, ctrl),
                       child: Text(
                         tr("管理 ({0})", [providers.length]),
                         style: ui.AppTextStyle.caption1
@@ -289,12 +347,19 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
             ],
 
             // 6. OpenClash LuCI Homepage Controls (Configs, Subscriptions, Maintenance, DNS, Settings)
-            _buildHomepageControlsCard(context, ctrl),
+            if (!ctrl.isPlugin) _buildHomepageControlsCard(context, ctrl),
           ],
         );
       },
     );
   }
+
+  String _modeLabel(String mode) => switch (mode.toLowerCase()) {
+    'rule' => tr("规则"),
+    'global' => tr("全局"),
+    'direct' => tr("直连"),
+    _ => mode,
+  };
 
   Widget _buildUpdateBanner(BuildContext context, OpenClashController ctrl) {
     final cs = context.colorScheme;
@@ -304,7 +369,9 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
       if (ctrl.coreUpdateAvailable && ctrl.latestCoreVersion != null)
         tr("内核 {0}", [ctrl.latestCoreVersion]),
     ];
-    final label = parts.isEmpty ? tr("发现 OpenClash 新版本") : tr("可更新！{0}", [parts.join(' · ')]);
+    final label = parts.isEmpty
+        ? tr("发现 OpenClash 新版本")
+        : tr("可更新！{0}", [parts.join(' · ')]);
     return DashboardCard(
       radius: 20,
       fill: cs.primaryContainer.withValues(
@@ -323,11 +390,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
               shape: ui.AppShape.full,
             ),
             alignment: Alignment.center,
-            child: ui.GlyphIcon(
-              AppIcons.bolt,
-              size: 16,
-              color: cs.onPrimary,
-            ),
+            child: ui.GlyphIcon(AppIcons.bolt, size: 16, color: cs.onPrimary),
           ),
           Expanded(
             child: Text(
@@ -352,9 +415,13 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
   Widget _buildHeroCard(BuildContext context, OpenClashController ctrl) {
     final cs = context.colorScheme;
     final uci = ctrl.uci;
-    final running = uci.running;
-    final versionLabel = ctrl.version?.version ??
-        (uci.enableMetaCore ? 'Mihomo Meta' : 'Clash Core');
+    final running = ctrl.serviceRunning;
+    final plugin = ctrl.plugin;
+    final known = ctrl.serviceStatusKnown;
+    final versionLabel = ctrl.isPlugin
+        ? ctrl.pluginVersionLabel
+        : ctrl.version?.version ??
+              (uci.enableMetaCore ? 'Mihomo Meta' : 'Clash Core');
 
     return FlClashHeroDecorationCard(
       running: running,
@@ -374,16 +441,33 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                     Row(
                       spacing: 8,
                       children: [
-                        const OpenClashBrandIcon(size: 24, radius: 7),
+                        if (ctrl.isPlugin)
+                          PluginMonogram(
+                            id: ctrl.initialPlugin!.id,
+                            size: 18,
+                            color: cs.primary,
+                          )
+                        else
+                          const OpenClashBrandIcon(size: 24, radius: 7),
                         StatusPill(
-                          label: running ? tr("运行中") : tr("已停止"),
-                          tone: running ? StatusTone.success : StatusTone.muted,
+                          label: !known
+                              ? tr('状态未知')
+                              : running
+                              ? tr("运行中")
+                              : tr("已停止"),
+                          tone: !known
+                              ? StatusTone.warning
+                              : running
+                              ? StatusTone.success
+                              : StatusTone.muted,
                           showDot: true,
                           compact: true,
                         ),
                         if (ctrl.mihomoConnected)
                           StatusPill(
-                            label: ctrl.usingSshTunnel ? tr("SSH 隧道") : tr("面板已连"),
+                            label: ctrl.usingSshTunnel
+                                ? tr("SSH 隧道")
+                                : tr("面板已连"),
                             tone: StatusTone.info,
                             compact: true,
                           )
@@ -406,10 +490,14 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                     ),
                     Text(
                       [
-                        ctrl.resolvedEndpointLabel.isNotEmpty
-                            ? ctrl.resolvedEndpointLabel
-                            : tr("控制端口 :{0}", [uci.cnPort]),
-                        if (uci.pluginVersion != null &&
+                        if (ctrl.resolvedEndpointLabel.isNotEmpty)
+                          ctrl.resolvedEndpointLabel
+                        else if (ctrl.isPlugin)
+                          ctrl.panelTitle
+                        else
+                          tr("控制端口 :{0}", [uci.cnPort]),
+                        if (!ctrl.isPlugin &&
+                            uci.pluginVersion != null &&
                             uci.pluginVersion!.isNotEmpty)
                           tr("插件 {0}", [uci.pluginVersion]),
                       ].join(' · '),
@@ -428,14 +516,18 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                 running: running,
                 busy: _serviceBusy,
                 size: 82,
-                onPressed: _serviceBusy ? null : _toggleService,
+                onPressed: _serviceBusy || !known || ctrl.busyNotifier.value
+                    ? null
+                    : _toggleService,
               ),
             ],
           ),
           // Active config & quick restart row
           DashboardBlock(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            onPressed: () => showOpenClashConfigsSheet(context, ctrl),
+            onPressed: ctrl.isPlugin
+                ? null
+                : () => showOpenClashConfigsSheet(context, ctrl),
             child: Row(
               spacing: 10,
               children: [
@@ -452,7 +544,11 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                             .copyWith(color: cs.onSurfaceVariant),
                       ),
                       Text(
-                        uci.activeConfigFileName,
+                        ctrl.isPlugin
+                            ? (plugin?.profile.isNotEmpty == true
+                                  ? plugin!.profile
+                                  : '—')
+                            : uci.activeConfigFileName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: ui.AppTextStyle.subheadline.of(
@@ -463,43 +559,58 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
                     ],
                   ),
                 ),
-                if (uci.configFiles.length > 1)
+                if (!ctrl.isPlugin && uci.configFiles.length > 1)
                   StatusPill(
                     label: tr("{0} 个配置", [uci.configFiles.length]),
                     tone: StatusTone.muted,
                     compact: true,
                   ),
-                ui.GlyphIcon(
-                  ui.Glyphs.chevronForward,
-                  size: 15,
-                  color: cs.onSurfaceVariant,
-                ),
+                if (!ctrl.isPlugin)
+                  ui.GlyphIcon(
+                    ui.Glyphs.chevronForward,
+                    size: 15,
+                    color: cs.onSurfaceVariant,
+                  ),
               ],
             ),
           ),
+          if (ctrl.isPlugin &&
+              (plugin?.message.isNotEmpty == true || plugin == null))
+            Text(
+              tr(plugin?.message ?? '服务状态已变化或无操作权限，请刷新'),
+              style: ui.AppTextStyle.footnote.of(context),
+            ),
           if (running)
             Row(
               spacing: 8,
               children: [
-                Expanded(
-                  child: ui.TonalButton(
-                    label: tr("热重载配置"),
-                    glyph: AppIcons.refresh,
-                    size: ui.TonalButtonSize.section,
-                    onPressed: ctrl.mihomoConnected
-                        ? () async {
-                            final res = await ctrl.reloadCoreConfig();
-                            if (context.mounted) showActionToast(context, res);
-                          }
-                        : null,
+                if (!ctrl.isPlugin)
+                  Expanded(
+                    child: ui.TonalButton(
+                      label: tr("热重载配置"),
+                      glyph: AppIcons.refresh,
+                      size: ui.TonalButtonSize.section,
+                      onPressed: ctrl.mihomoConnected
+                          ? () async {
+                              final res = await ctrl.reloadCoreConfig();
+                              if (context.mounted)
+                                showActionToast(context, res);
+                            }
+                          : null,
+                    ),
                   ),
-                ),
                 Expanded(
                   child: ui.TonalButton(
                     label: _serviceBusy ? tr("重启中…") : tr("重启服务"),
                     glyph: AppIcons.reset,
                     size: ui.TonalButtonSize.section,
-                    onPressed: _serviceBusy ? null : _restartService,
+                    onPressed:
+                        _serviceBusy ||
+                            !known ||
+                            !running ||
+                            ctrl.busyNotifier.value
+                        ? null
+                        : _restartService,
                   ),
                 ),
               ],
@@ -556,7 +667,10 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
             children: [
               ui.FilledButton(
                 onPressed: () => unawaited(
-                  ctrl.connectMihomo(forceReconnect: true, forceSshTunnel: true),
+                  ctrl.connectMihomo(
+                    forceReconnect: true,
+                    forceSshTunnel: true,
+                  ),
                 ),
                 child: Text(tr("SSH 隧道连接")),
               ),
@@ -754,7 +868,7 @@ class _OpenClashOverviewTabState extends State<OpenClashOverviewTab> {
           glyph: AppIcons.logs,
           color: const Color(0xFF3B82F6),
           label: tr("配置文件管理"),
-          trailingText: tr("{0} 个", [uci.configFiles.length]),
+          trailingText: ctrl.loadingConfigInventory ? "…" : tr("{0} 个", [uci.configFiles.length]),
           onTap: () => showOpenClashConfigsSheet(context, ctrl),
         ),
         const ui.Divider(height: 1),
@@ -871,7 +985,10 @@ class _OverviewMenuRow extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: ui.AppTextStyle.subheadline.of(context, emphasized: true),
+                style: ui.AppTextStyle.subheadline.of(
+                  context,
+                  emphasized: true,
+                ),
               ),
             ),
             Text(
@@ -923,11 +1040,7 @@ class _OpenClashTrafficChartPainter extends CustomPainter {
     }
     peak *= 1.15;
 
-    void drawSeries(
-      List<double> values,
-      Color color,
-      bool fillArea,
-    ) {
+    void drawSeries(List<double> values, Color color, bool fillArea) {
       final line = Path();
       final stepX = size.width / math.max(1, values.length - 1);
       for (var i = 0; i < values.length; i++) {
@@ -952,10 +1065,7 @@ class _OpenClashTrafficChartPainter extends CustomPainter {
         final shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            color.withValues(alpha: 0.24),
-            color.withValues(alpha: 0.0),
-          ],
+          colors: [color.withValues(alpha: 0.24), color.withValues(alpha: 0.0)],
         ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
         canvas.drawPath(area, Paint()..shader = shader);
       }

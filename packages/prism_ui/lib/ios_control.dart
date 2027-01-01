@@ -13,6 +13,7 @@ import 'deferred_push.dart';
 import 'icons/glyph.dart';
 import 'icons/glyph_painter.dart';
 import 'page_transition.dart';
+import 'press_region.dart';
 import 'sheet_navigator.dart';
 
 /// Hosts opt in only when the matching factory is registered with their engine.
@@ -70,6 +71,7 @@ class _IOSControlState extends State<IOSControl> {
     final channel = _channel = MethodChannel('mywrt/control/$id');
     channel.setMethodCallHandler((call) async {
       if (!mounted) return null;
+      PressNotification(context, control: widget.kind, action: call.method).dispatch(context);
       if (call.method == 'loadMenu') return widget.loadMenu?.call();
       widget.onEvent?.call(call.method, call.arguments);
       if (widget.kind == 'segmented' && call.method == 'change') {

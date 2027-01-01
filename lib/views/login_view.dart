@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as ui;
 
+import 'diagnostic_capture.dart';
 import '../data/models.dart';
 import '../data/router_store.dart';
 import '../data/ssh_service.dart';
@@ -536,6 +537,7 @@ class _LoginViewState extends State<LoginView> {
                         const SizedBox(height: 16),
                         Center(child: demoButton),
                       ],
+                      Center(child: LoginDiagnosticButton(store: widget.store)),
                     ],
                   ),
                 ),

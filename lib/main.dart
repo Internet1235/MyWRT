@@ -12,6 +12,7 @@ import 'package:prism_ui/ios_scroll.dart';
 import 'data/app_logger.dart';
 import 'data/router_store.dart';
 import 'ui/app_icons.dart';
+import 'ui/diagnostic_observer.dart';
 import 'ui/dashboard_chrome.dart';
 import 'ui/localizations.dart';
 import 'ui/language.dart';
@@ -35,15 +36,10 @@ void main() {
   final prevFlutterError = FlutterError.onError;
   FlutterError.onError = (details) {
     prevFlutterError?.call(details);
-    // Settings observes the log. Notifying its listeners during build would
-    // recursively report setState-during-build errors and mask the first error.
-    final message = details.exceptionAsString();
-    scheduleMicrotask(() => AppLogger.instance.error(
-      'Flutter', message, null, details.stack,
-    ));
+    AppLogger.instance.failure('flutter.error', details.exception, details.stack);
   };
   PlatformDispatcher.instance.onError = (error, stack) {
-    AppLogger.instance.error('Zone', tr("未捕获异常"), error, stack);
+    AppLogger.instance.failure('app.unhandled', error, stack);
     return false;
   };
   runApp(const MaofanRouterApp());
@@ -60,6 +56,7 @@ class MaofanRouterApp extends StatefulWidget {
 
 class _MaofanRouterAppState extends State<MaofanRouterApp>
     with WidgetsBindingObserver {
+  final _observers = <NavigatorObserver>[DiagnosticObserver()];
   late final RouterStore _store = widget.store ?? RouterStore();
   late final bool _ownsStore = widget.store == null;
 
@@ -123,12 +120,7 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      AppLogger.instance.info('Lifecycle', tr("应用进入后台，刷新日志持久化"));
-      unawaited(AppLogger.instance.flush());
-    } else if (state == AppLifecycleState.resumed) {
-      AppLogger.instance.info('Lifecycle', tr("应用回到前台"));
-    }
+    AppLogger.instance.event('app.lifecycle', {'state': state.name});
     if (!_store.loggedIn) return;
     if (state == AppLifecycleState.resumed) {
       unawaited(_store.refreshSnapshot());
@@ -140,7 +132,7 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
 
   @override
   void didHaveMemoryPressure() {
-    AppLogger.instance.warn('Lifecycle', tr("收到系统内存紧张通知，清理图片与列表缓存"));
+    AppLogger.instance.event('app.memoryPressure');
     _store.handleMemoryPressure();
     PaintingBinding.instance.imageCache.clear();
   }
@@ -178,6 +170,7 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
         appLanguage = locale;
         return ui.PrismApp(
           title: 'MyWRT',
+          navigatorObservers: _observers,
           debugShowCheckedModeBanner: false,
           theme: _lightTheme,
           darkTheme: _darkTheme,
@@ -194,7 +187,7 @@ class _MaofanRouterAppState extends State<MaofanRouterApp>
             final content = ui.ViewScope(
               size: size,
               isMobile: size.width < 700,
-              child: ui.KeyboardInsetHold(child: child!),
+              child: DiagnosticInteractions(child: ui.KeyboardInsetHold(child: child!)),
             );
             if (!IOSControl.enabled) return content;
             final media = MediaQuery.of(context);
@@ -346,6 +339,7 @@ class _RouterShellState extends State<RouterShell>
   }
 
   void _toggleClientsSearch() {
+    AppLogger.instance.event('ui.toggleClientsSearch', {'index': _selected});
     final next = !_clientsSearchVisible.value;
     _clientsSearchVisible.value = next;
     if (!next) {
@@ -378,6 +372,7 @@ class _RouterShellState extends State<RouterShell>
   }
 
   void _selectTab(int index) {
+    AppLogger.instance.event('ui.selectTab', {'from': _selected, 'to': index});
     _closeClientsSearch();
     _dockCollapse.expand();
     if (index == _selected) {
@@ -421,6 +416,7 @@ class _RouterShellState extends State<RouterShell>
   }
 
   void _onTabSettled(int index) {
+    AppLogger.instance.event('ui.onTabSettled', {'index': index});
     if (index == 2 && !_appsLoaded) {
       if (widget.store.autoConnecting) return;
       _appsLoaded = true;
@@ -435,6 +431,7 @@ class _RouterShellState extends State<RouterShell>
   }
 
   void _refreshActiveTab() {
+    AppLogger.instance.event('ui.refreshActiveTab', {'index': _selected});
     dismissKeyboardFocus();
     switch (_selected) {
       case 0:
@@ -452,6 +449,7 @@ class _RouterShellState extends State<RouterShell>
   }
 
   void _openAppSettings() {
+    AppLogger.instance.event('ui.openAppSettings', {'from': _selected});
     dismissKeyboardFocus();
     Navigator.of(context).push(
       ui.CardPageRoute<void>(
@@ -461,11 +459,13 @@ class _RouterShellState extends State<RouterShell>
   }
 
   void _openRouterSwitcher() {
+    AppLogger.instance.event('ui.openRouterSwitcher', {'from': _selected});
     dismissKeyboardFocus();
     showRouterManagerSheet(context, widget.store);
   }
 
   void _openPackageManagerSheet() {
+    AppLogger.instance.event('ui.openPackageManagerSheet', {'from': _selected});
     dismissKeyboardFocus();
     showPackageManagerSheet(context, widget.store);
   }
